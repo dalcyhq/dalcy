@@ -91,7 +91,7 @@ var PictureMembers = []PictureMember{
 }
 
 // PictureChange scans every decoded frame of the file's first video stream and returns "" when every frame has the
-// same value of every member of PictureMembers, or says where the first change is. A change makes FFmpeg rebuild the
+// same value of every member of PictureMembers, or says where the first change is. A change of a measured member makes FFmpeg rebuild the
 // filter graph, which restarts the frame counts of the clip's trim, so a change after the clip's end spoils it too. It
 // also returns the time of the first changed frame, in seconds. The caller bounds the file's length, and so the number
 // of frames scanned.

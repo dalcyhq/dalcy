@@ -176,8 +176,8 @@ tracks:
   The check also decodes every frame of the file, which has at most 3600 frames, and refuses a clip when any member of
   `ffmpeg.PictureMembers` (size, pixel format, color matrix, color range, chroma location, and as precautions that no
   run measured: primaries, transfer, pixel aspect ratio, field order, rotation) changes before 2 frames past the clip's
-  end. The list starts from what FFmpeg's input-change check reads (`send_frame` in fftools/ffmpeg_filter.c). FFmpeg
-  rebuilds its filters at a change and counts frames
+  end. The list starts from what FFmpeg's input-change check reads (`send_frame` in fftools/ffmpeg_filter.c). A change of
+  size, pixel format, color matrix, color range or chroma location was run: FFmpeg rebuilt its filters and counted frames
   again, so the clip would get the wrong frames. Output frame j
   shows the source at j*P/Q (the speed is P/Q), made by `minterpolate` from the two source frames around it. The
   source frames are put on the stretched time line before the scale and interpolated after it, at the output size.

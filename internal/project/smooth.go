@@ -112,7 +112,7 @@ var SmoothRules = []SmoothRule{
 	{"constant picture", fmt.Sprintf("the same %s in every frame, from the start of the file to %d frames after the clip's end", pictureMemberNames(), SmoothChangeMargin),
 		func(pc *PlacedClip) string {
 			if pc.PictureChange != "" {
-				return fmt.Sprintf("needs the same picture in every frame from the start of its file to %d frames after the clip's end, because FFmpeg rebuilds its filters at a change and counts frames again; %s: %s", SmoothChangeMargin, pc.Name(), pc.PictureChange)
+				return fmt.Sprintf("needs the same picture in every frame from the start of its file to %d frames after the clip's end, because a change of size, pixel format, color matrix, color range or chroma location makes FFmpeg rebuild its filters and count frames again, and the other members are refused as a precaution, not measured; %s: %s", SmoothChangeMargin, pc.Name(), pc.PictureChange)
 			}
 			return ""
 		}},
