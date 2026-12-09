@@ -92,7 +92,7 @@ type Effects struct {
 	FadeIn, FadeOut int
 	// Grades are applied to the source picture in this order.
 	Grades []Grade
-	// EQ is applied to the clip's source sound in this order, then Denoise (0 for none, up to 1), before the fades and
+	// EQ is applied to the clip's source sound in this order, then Denoise (0 for none, else MinDenoise to 1), before the fades and
 	// the volume.
 	EQ []Band
 	// Denoise is the strength, and DenoiseFloor the noise level in dB that it is set for.
@@ -105,6 +105,9 @@ type Band struct {
 	Type          string
 	Freq, Gain, Q float64
 }
+
+// MinDenoise is the smallest denoise strength: 40 dB of reduction times it is afftdn's least, 0.4 dB.
+const MinDenoise = 0.01
 
 // maxBands is the most bands one audio_eq has.
 const maxBands = 8
@@ -316,8 +319,8 @@ func (r *resolver) effect(tl *Timeline, p fieldPath, name string, body any, pc *
 			return false
 		}
 		s, good := number(fields["strength"])
-		if !good || s <= 0 || s > 1 {
-			r.d.errorf(CodeEffect, p.child("strength"), "write a strength above 0 and up to 1")
+		if !good || s < MinDenoise || s > 1 {
+			r.d.errorf(CodeEffect, p.child("strength"), "write a strength from %g to 1", MinDenoise)
 			return false
 		}
 		pc.DenoiseFloor = -50
