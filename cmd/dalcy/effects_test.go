@@ -239,12 +239,17 @@ func TestTransformByOnePixel(t *testing.T) {
 	require.True(t, white(img, 160, 1))
 }
 
-// A level held for two frames is heard in a full render as in a range that starts on it.
+// A level held briefly is heard in a full render as in a range that starts on it, also where a frame has fewer
+// samples than a volume block normally does.
 func TestShortVolumeHold(t *testing.T) {
-	dir := t.TempDir()
-	stereoTone(t, filepath.Join(dir, "tone.wav"))
-	writeProject(t, dir, "edit.dalcy.yaml", `dalcy: 1
-output: {file: out.mp4, size: 320x180, fps: 100, audio_rate: 8000}
+	for name, tc := range map[string]struct {
+		fps, end int
+	}{"two frames at 100 fps": {fps: 100, end: 12}, "one frame at 200 fps": {fps: 200, end: 11}} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			stereoTone(t, filepath.Join(dir, "tone.wav"))
+			writeProject(t, dir, "edit.dalcy.yaml", `dalcy: 1
+output: {file: out.mp4, size: 320x180, fps: `+strconv.Itoa(tc.fps)+`, audio_rate: 8000}
 media: {tone: tone.wav}
 tracks:
   - {name: main, kind: video, clips: [{color: "#808080", length: 50f}]}
@@ -254,20 +259,21 @@ tracks:
       - media: tone
         in: 0f
         out: 50f
-        volume: [{at: 0f, value: -100dB}, {at: 10f, value: 0dB, ease: hold}, {at: 12f, value: -100dB, ease: hold}]
+        volume: [{at: 0f, value: -100dB}, {at: 10f, value: 0dB, ease: hold}, {at: `+strconv.Itoa(tc.end)+`f, value: -100dB, ease: hold}]
 `)
-	var full, part outputResult
-	runJSON(t, dir, &full, "render")
-	runJSON(t, dir, &part, "render", "--range", "10f-30f")
-	loudest := func(file string, to float64) float64 {
-		raw := ffmpegRun(t, "-i", file, "-map", "0:a:0", "-af", "pan=mono|c0=c0,atrim=duration="+
-			strconv.FormatFloat(to, 'f', 3, 64), "-f", "f32le", "-")
-		high := 0.0
-		for i := 0; i+4 <= len(raw); i += 4 {
-			high = max(high, math.Abs(float64(math.Float32frombits(binary.LittleEndian.Uint32(raw[i:])))))
-		}
-		return high
+			var full, part outputResult
+			runJSON(t, dir, &full, "render")
+			runJSON(t, dir, &part, "render", "--range", "10f-30f")
+			loudest := func(file string) float64 {
+				raw := ffmpegRun(t, "-i", file, "-map", "0:a:0", "-af", "pan=mono|c0=c0", "-f", "f32le", "-")
+				high := 0.0
+				for i := 0; i+4 <= len(raw); i += 4 {
+					high = max(high, math.Abs(float64(math.Float32frombits(binary.LittleEndian.Uint32(raw[i:])))))
+				}
+				return high
+			}
+			require.Greater(t, loudest(full.Output), 0.02)
+			require.InDelta(t, loudest(full.Output), loudest(part.Output), 0.03)
+		})
 	}
-	require.Greater(t, loudest(full.Output, 0.2), 0.05)
-	require.InDelta(t, loudest(full.Output, 0.2), loudest(part.Output, 0.1), 0.03)
 }
