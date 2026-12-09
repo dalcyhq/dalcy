@@ -27,7 +27,7 @@ type ClipKey struct {
 	Spill float64
 	// Garbage is the garbage matte: the window of the picture the key keeps, or with Invert the window it clears. Nil for
 	// none. Its window is placed as the window of a mask is, in output pixels, with keys counted in the clip's frames.
-	Garbage *Mask
+	Garbage *Mask `json:",omitempty"`
 }
 
 // Defaults and limits of a chroma key.

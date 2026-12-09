@@ -745,7 +745,8 @@ the key found there: `garbage: {shape: rect, x: 400, y: 0, w: 1100, h: 1080, fea
 `mask` window (`shape`, `x`, `y`, `w`, `h`, `feather`), placed in output pixels, with `x`, `y`, `w` and `h` taking keyframes
 counted in the clip's frames, so the matte can follow a moving subject. `invert: true` clears the inside of the window
 instead, which drops something that stands within the frame. The window has a size and lies inside the output picture, so no
-window is empty. A window over the whole picture changes nothing, and the same window inverted clears all of it. The matte
+window is empty. An unfeathered rectangle over the whole picture changes nothing, and the same rectangle inverted clears all of it; a
+feather fades the picture's own edge too. The matte
 multiplies the key's alpha: one `geq` on the alpha plane, after the key and its despill, copies the other planes as they are
 and gives the pixels inside the window the alpha the key left and the pixels outside it 0, with a linear ramp inside the
 edge as wide as `feather`. The keys are counted from the clip's own frames, as a mask's are, so a cut or a part of a chunked
