@@ -12,26 +12,27 @@ import (
 // frames say which of the clip's frames the pad holds. With keepAlpha the picture's transparency is kept.
 func (g *graph) grade(c *project.PlacedClip, from, label string, first, frames int, keepAlpha bool) string {
 	masked := slices.ContainsFunc(c.Grades, func(gr project.Grade) bool { return gr.Mask != nil })
+	// native is the format the pad is in, so that a mask does not convert the picture it leaves as it is: the source's own
+	// at first, 4:2:0 after a mask, and full resolution after a change that is not masked.
+	native := sourceFormat(c, keepAlpha)
 	for i, gr := range c.Grades {
 		name := fmt.Sprintf("%s_g%d", label, i)
 		if gr.Mask == nil {
 			from = g.change(gr, from, name, first, frames, keepAlpha)
+			native = "yuv444p"
+			if keepAlpha {
+				native = "yuva444p"
+			}
 			continue
 		}
 		format := "yuv420p"
 		if keepAlpha {
 			format = "yuva420p"
 		}
-		native := "yuv420p"
-		switch {
-		case keepAlpha:
-			native = "yuva420p"
-		case c.Info != nil && c.Info.Video != nil && c.Info.Video.PixFmt != "":
-			native = c.Info.Video.PixFmt
-		}
 		from = g.masked(gr.Mask, from, name, native, format, "", func(in string) string {
 			return g.change(gr, in, name+"_c", first, frames, keepAlpha)
 		})
+		native = format
 	}
 	if masked {
 		// A grade after a mask may leave full-resolution color, which the pad would place on any pixel; 4:2:0, which
@@ -127,4 +128,23 @@ func escape(value string) string {
 	}
 	const space = " \t\r\n"
 	return quote(quote(value, `\':`+space), `\'[],;`+space)
+}
+
+// sourceFormat is the format of a clip's picture as it comes from the source, with an alpha plane if keepAlpha, at the
+// source's own chroma resolution.
+func sourceFormat(c *project.PlacedClip, keepAlpha bool) string {
+	pix := "yuv420p"
+	if c.Info != nil && c.Info.Video != nil && c.Info.Video.PixFmt != "" {
+		pix = c.Info.Video.PixFmt
+	}
+	if !keepAlpha {
+		return pix
+	}
+	switch {
+	case strings.Contains(pix, "444"):
+		return "yuva444p"
+	case strings.Contains(pix, "422"):
+		return "yuva422p"
+	}
+	return "yuva420p"
 }
