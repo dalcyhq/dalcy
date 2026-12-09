@@ -14,7 +14,6 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"syscall"
 
 	"github.com/dalcyhq/dalcy/internal/compile"
 	"github.com/dalcyhq/dalcy/internal/ffmpeg"
@@ -91,11 +90,19 @@ func (a *app) chunkedRender(ctx context.Context, tools *ffmpeg.Tools, tl *projec
 	}
 	args := []string{"-hide_banner", "-nostdin", "-y", "-f", "concat", "-i", listFile, "-i", jobs[0].final,
 		"-map", "0:v:0", "-map", "1:a:0", "-c", "copy", "-movflags", "+faststart", "-progress", "pipe:1", "-nostats", output}
+	// The join is made beside the output and published only when it checks out, so a failure leaves an earlier output.
+	staged := strings.TrimSuffix(output, filepath.Ext(output)) + ".part" + filepath.Ext(output)
+	args[len(args)-1] = staged
 	if err := tools.Run(ctx, tl.Dir, args, log, nil); err != nil {
+		_ = os.Remove(resolve(dir, staged))
 		return err
 	}
-	if err := checkJoin(ctx, tools, dir, output, tl, windows); err != nil {
+	if err := checkJoin(ctx, tools, dir, staged, tl, windows); err != nil {
+		_ = os.Remove(resolve(dir, staged))
 		return err
+	}
+	if err := os.Rename(resolve(dir, staged), resolve(dir, output)); err != nil {
+		return fmt.Errorf("failed to publish %s: %w", output, err)
 	}
 	for _, j := range jobs {
 		_ = os.Remove(resolve(dir, j.final))
@@ -208,41 +215,28 @@ func (a *app) chunkIdentity(tools *ffmpeg.Tools, tl *project.Timeline, loudness 
 }
 
 // chunkLock takes the lock of the work directory's chunked render, which refuses a second run there: parts, graphs and
-// the join list are shared by name. The lock is a file holding the owner's process ID, and a file whose owner has
-// ended is taken over. release removes it.
+// the join list are shared by name. The lock is a file created only if it does not exist and holding the owner's
+// process ID. It is not taken over: a run that ends without removing it leaves it, and the refusal says to delete it
+// once that process is gone. release removes it.
 func chunkLock(path string) (release func(), err error) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return nil, fmt.Errorf("failed to create %s: %w", filepath.Dir(path), err)
 	}
-	for range 2 {
-		f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644)
-		if err == nil {
-			_, werr := fmt.Fprintf(f, "%d\n", os.Getpid())
-			if cerr := errors.Join(werr, f.Close()); cerr != nil {
-				_ = os.Remove(path)
-				return nil, fmt.Errorf("failed to write %s: %w", path, cerr)
-			}
-			return func() { _ = os.Remove(path) }, nil
-		}
-		if !errors.Is(err, os.ErrExist) {
-			return nil, fmt.Errorf("failed to take the chunk lock %s: %w", path, err)
-		}
-		b, rerr := os.ReadFile(path)
-		pid, perr := strconv.Atoi(strings.TrimSpace(string(b)))
-		if rerr == nil && perr == nil && processAlive(pid) {
-			return nil, fmt.Errorf("another chunked render is running in this directory (process %d, lock %s)", pid, path)
-		}
-		// The owner is gone, or the file is unreadable: take it over.
-		if rerr := os.Remove(path); rerr != nil && !errors.Is(rerr, os.ErrNotExist) {
-			return nil, fmt.Errorf("failed to remove the stale chunk lock %s: %w", path, rerr)
-		}
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644)
+	if errors.Is(err, os.ErrExist) {
+		owner, _ := os.ReadFile(path)
+		return nil, fmt.Errorf("another chunked render holds %s (process %s); delete it if that process is gone",
+			path, strings.TrimSpace(string(owner)))
 	}
-	return nil, fmt.Errorf("failed to take the chunk lock %s", path)
-}
-
-func processAlive(pid int) bool {
-	p, err := os.FindProcess(pid)
-	return err == nil && p.Signal(syscall.Signal(0)) == nil
+	if err != nil {
+		return nil, fmt.Errorf("failed to take the chunk lock %s: %w", path, err)
+	}
+	_, werr := fmt.Fprintf(f, "%d\n", os.Getpid())
+	if cerr := errors.Join(werr, f.Close()); cerr != nil {
+		_ = os.Remove(path)
+		return nil, fmt.Errorf("failed to write %s: %w", path, cerr)
+	}
+	return func() { _ = os.Remove(path) }, nil
 }
 
 // checkPartLength refuses a window of less than two seconds. FFmpeg's concat reader estimates the length of a part
@@ -257,7 +251,8 @@ func checkPartLength(tl *project.Timeline, windows []compile.Window) error {
 	return nil
 }
 
-// checkJoin compares the joined file with the parts it was made from and names the parts when they differ.
+// checkJoin compares the joined file with the parts it was made from and names the parts when they differ. It checks the
+// picture's packet count and its duration to within one frame; it does not check each frame's time.
 func checkJoin(ctx context.Context, tools *ffmpeg.Tools, dir, output string, tl *project.Timeline,
 	windows []compile.Window) error {
 	out, err := exec.CommandContext(ctx, tools.FFprobe, "-v", "error", "-count_packets", "-select_streams", "v:0",
@@ -285,6 +280,6 @@ func checkJoin(ctx context.Context, tools *ffmpeg.Tools, dir, output string, tl 
 	for i, w := range windows {
 		parts = append(parts, fmt.Sprintf("part-%d frames %d-%d", i, w.From, w.To))
 	}
-	return fmt.Errorf("the joined %s has %d picture frames and lasts %.3f s; its parts have %d frames and last %.3f s (%s)",
+	return fmt.Errorf("the joined file %s has %d picture frames and lasts %.3f s; its parts have %d frames and last %.3f s (%s)",
 		output, packets, duration, frames, want, strings.Join(parts, ", "))
 }

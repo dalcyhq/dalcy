@@ -175,7 +175,11 @@ func (a *app) render(ctx context.Context) int {
 		if err := checkPartLength(tl, windows); err != nil {
 			return a.fail(exitProject, "chunks", err)
 		}
-		release, err := chunkLock(resolve(tl.Dir, filepath.Join(a.workDir(), "chunks.lock")))
+		abs, err := filepath.Abs(tl.Dir)
+		if err != nil {
+			return a.fail(exitProject, "chunks", err)
+		}
+		release, err := chunkLock(resolve(abs, filepath.Join(a.workDir(), "chunks.lock")))
 		if err != nil {
 			return a.fail(exitProject, "chunks", err)
 		}

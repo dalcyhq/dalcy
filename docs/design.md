@@ -773,14 +773,17 @@ clip after it can give that clip's first frames other chroma than the whole rend
 project with ops, because the ops count frames from the start of the program and
 every window would compose all of it. It cannot be used with `--range` or `--draft`, and it refuses a count that gives a
 part of less than 2 seconds of picture, because FFmpeg's concat reader estimates the length of a part from its
-packets and compresses the time of one of a few frames. After the join, dalcy checks the picture's packet count and
-duration against the sum of the parts and stops with exit 2, naming the parts, when they differ.
+packets and compresses the time of one of a few frames. The join is written beside the output and replaces it only after dalcy checks the picture's packet count
+and duration (to within one frame) against the sum of the parts; when they differ it stops with exit 2, naming the
+parts, and leaves the earlier output. The check does not compare each frame's time: the join can differ from the
+nominal frame grid by a few ticks of the 90 kHz clock.
 
 Each part is written under `.dalcy/chunks/` as a temporary file and renamed when ffmpeg finishes, and its name is a
 hash of the project, the size and time of every file it reads, its filter graph and its arguments. A run that stops
 leaves the finished parts, and the next run with the same project renders only the others. A successful run removes
-the parts. The name also holds the FFmpeg version, and a lock file `.dalcy/chunks.lock` holding the process ID
-refuses a second chunked render in the same work directory; a lock whose process has ended is taken over. A media file or lookup table whose bytes change without its size or time changing leaves a stale part.
+the parts. The name also holds the FFmpeg version, and a lock file `.dalcy/chunks.lock`, created only if it does not exist and holding the process ID, refuses a
+second chunked render in the same work directory. A run that ends without removing it leaves it, and the refusal
+names the file and the process so that it can be deleted once that process is gone. A media file or lookup table whose bytes change without its size or time changing leaves a stale part.
 
 ## 6. How the AI sees and checks results
 
