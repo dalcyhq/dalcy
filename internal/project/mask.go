@@ -1,6 +1,9 @@
 package project
 
-import "slices"
+import (
+	"encoding/json"
+	"slices"
+)
 
 // Mask limits where a color change shows. Where its matte is 1 the changed picture shows, where it is 0 the picture as it
 // was, and between them a mix.
@@ -28,16 +31,53 @@ type Range struct {
 	Set    bool
 }
 
-// Window is a power window: a rectangle, or the ellipse that fills it, in output pixels from the upper left.
+// Window is a power window: a rectangle, or the ellipse that fills it, in output pixels from the upper left. Its box
+// is a curve of the clip's frames, so the window can move and change size.
 type Window struct {
 	Ellipse    bool
-	X, Y, W, H int
+	X, Y, W, H Curve
 	// Feather is how many pixels inside the edge the matte takes to rise from 0 to 1; 0 is a hard edge.
 	Feather float64
 }
 
-// splitMask takes the `mask` field out of the fields of a color change and reads it. fields is not changed.
-func (r *resolver) splitMask(tl *Timeline, p fieldPath, fields map[string]any) (*Mask, map[string]any, bool) {
+// MarshalJSON writes a window that does not move as it was written before windows had keys, with whole numbers for
+// the box, so that the OTIO export of a project is the same; a keyed edge is written as its keys.
+func (w Window) MarshalJSON() ([]byte, error) {
+	edge := func(c Curve) any {
+		if len(c) == 1 {
+			return int(c[0].Value)
+		}
+		return c
+	}
+	return json.Marshal(struct {
+		Ellipse    bool
+		X, Y, W, H any
+		Feather    float64
+	}{w.Ellipse, edge(w.X), edge(w.Y), edge(w.W), edge(w.H), w.Feather})
+}
+
+// Keyed reports whether the window's box changes over the clip.
+func (w *Window) Keyed() bool {
+	return len(w.X) > 1 || len(w.Y) > 1 || len(w.W) > 1 || len(w.H) > 1
+}
+
+// Moves reports whether any edge of the window has keys that differ.
+func (w *Window) Moves() bool {
+	return slices.ContainsFunc([]Curve{w.X, w.Y, w.W, w.H}, func(c Curve) bool {
+		return slices.ContainsFunc(c, func(k Key) bool { return k.Value != c[0].Value })
+	})
+}
+
+// Box returns the window's box at a frame of the clip.
+func (w *Window) Box(frame int) (x, y, bw, bh float64) {
+	f := float64(frame)
+	return w.X.At(f), w.Y.At(f), w.W.At(f), w.H.At(f)
+}
+
+// splitMask takes the `mask` field out of the fields of a color change and reads it. fields is not changed. length is
+// the frames of the clip the mask is on, which keys of its window are counted in; 0 when there is no clip, and keys
+// are refused.
+func (r *resolver) splitMask(tl *Timeline, p fieldPath, fields map[string]any, length int) (*Mask, map[string]any, bool) {
 	raw, set := fields["mask"]
 	if !set {
 		return nil, fields, true
@@ -48,11 +88,11 @@ func (r *resolver) splitMask(tl *Timeline, p fieldPath, fields map[string]any) (
 			rest[k] = v
 		}
 	}
-	mask, ok := r.mask(tl, p.child("mask"), raw)
+	mask, ok := r.mask(tl, p.child("mask"), raw, length)
 	return mask, rest, ok
 }
 
-func (r *resolver) mask(tl *Timeline, p fieldPath, v any) (*Mask, bool) {
+func (r *resolver) mask(tl *Timeline, p fieldPath, v any, length int) (*Mask, bool) {
 	fields, _ := v.(map[string]any)
 	if len(fields) == 0 || !r.onlyFields(p, fields, fieldSets["mask"]...) {
 		if len(fields) == 0 {
@@ -80,8 +120,13 @@ func (r *resolver) mask(tl *Timeline, p fieldPath, v any) (*Mask, bool) {
 	}
 	if hasW {
 		var good bool
-		m.Window, good = r.window(tl, p.child("window"), w)
+		m.Window, good = r.window(tl, p.child("window"), w, length)
 		ok = ok && good
+	}
+	if m.Qualifier != nil && m.Window != nil && m.Window.Keyed() {
+		// The matte expression has ten slots and the qualifier uses seven of them.
+		r.d.errorf(CodeInvalid, p, "a mask with a keyed window takes no `qualifier`; use a fixed window or leave the qualifier out")
+		return nil, false
 	}
 	return m, ok
 }
@@ -132,7 +177,13 @@ func (r *resolver) qualifier(p fieldPath, v any) (*Qualifier, bool) {
 	return q, true
 }
 
-func (r *resolver) window(tl *Timeline, p fieldPath, v any) (*Window, bool) {
+// wholePixels is a window edge: a whole number of pixels, not negative.
+var wholePixels = valueKind{read: func(v any) (float64, bool) {
+	n, ok := number(v)
+	return n, ok && n == float64(int(n))
+}, min: 0, max: 1e5, want: "a whole number of pixels"}
+
+func (r *resolver) window(tl *Timeline, p fieldPath, v any, length int) (*Window, bool) {
 	fields, _ := v.(map[string]any)
 	if !r.onlyFields(p, fields, fieldSets["mask.window"]...) {
 		return nil, false
@@ -144,28 +195,40 @@ func (r *resolver) window(tl *Timeline, p fieldPath, v any) (*Window, bool) {
 		return nil, false
 	}
 	win.Ellipse = shape == "ellipse"
-	for _, f := range []struct {
-		name string
-		to   *int
-	}{{"x", &win.X}, {"y", &win.Y}, {"w", &win.W}, {"h", &win.H}} {
-		n, ok := number(fields[f.name])
-		if !ok || n != float64(int(n)) {
-			r.d.errorf(CodeInvalid, p.child(f.name), "write a whole number of pixels")
+	edges := map[string]*Curve{"x": &win.X, "y": &win.Y, "w": &win.W, "h": &win.H}
+	for _, name := range windowKeyed {
+		if _, keyed := fields[name].([]any); keyed && length == 0 {
+			r.d.errorf(CodeKeyframe, p.child(name), "only a clip's window can be keyed; write a whole number of pixels")
 			return nil, false
 		}
-		*f.to = int(n)
-	}
-	if win.X < 0 || win.Y < 0 || win.W <= 0 || win.H <= 0 || win.W > tl.Width-win.X || win.H > tl.Height-win.Y {
-		r.d.errorf(CodeInvalid, p, "the window must be a part of the %dx%d picture", tl.Width, tl.Height)
-		return nil, false
+		var ok bool
+		if *edges[name], ok = r.curve(tl, p.child(name), fields[name], wholePixels, length); !ok {
+			return nil, false
+		}
 	}
 	if f, set := fields["feather"]; set {
 		n, ok := number(f)
-		if !ok || n < 0 || n > float64(min(win.W, win.H))/2 {
+		if !ok || n < 0 {
 			r.d.errorf(CodeInvalid, p.child("feather"), "write a number of pixels from 0 to half the window's smaller side")
 			return nil, false
 		}
 		win.Feather = n
+	}
+	// Keys can differ between the four edges, so a keyed box is tested at every frame, not only at keys; a fixed one once.
+	frames := 1
+	if win.Keyed() {
+		frames = length
+	}
+	for frame := range frames {
+		x, y, bw, bh := win.Box(frame)
+		switch {
+		case bw <= 0 || bh <= 0 || x+bw > float64(tl.Width) || y+bh > float64(tl.Height):
+			r.d.errorf(CodeInvalid, p, "the window must be a part of the %dx%d picture; at frame %d of the clip it is not", tl.Width, tl.Height, frame)
+			return nil, false
+		case win.Feather > min(bw, bh)/2:
+			r.d.errorf(CodeInvalid, p.child("feather"), "write a number of pixels from 0 to half the window's smaller side; at frame %d the window is smaller", frame)
+			return nil, false
+		}
 	}
 	return win, true
 }

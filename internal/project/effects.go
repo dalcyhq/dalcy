@@ -365,7 +365,7 @@ func (r *resolver) effect(tl *Timeline, p fieldPath, name string, body any, pc *
 	case "opacity":
 		pc.Opacity, ok = r.curve(tl, p, body, opacity, pc.Length())
 	case "color", "curves", "lut", "balance", "vignette":
-		mask, rest, good := r.splitMask(tl, p, fields)
+		mask, rest, good := r.splitMask(tl, p, fields, pc.Length())
 		if !good {
 			return false
 		}

@@ -627,6 +627,15 @@ is how far inside the edge the matte takes to rise from 0 to 1. A hard rectangle
 `x+w` and from `y` to `y+h`, not including the far edges. `invert: true` swaps inside and outside. A window is placed
 in the output picture, whatever the size of the clip's own picture, so bars from fitting do not move it.
 
+On a clip's effect, `x`, `y`, `w` and `h` of a window may each be a list of keys `{at, value, ease}`, with whole pixels as
+values and `at` from the clip's start, as for any animatable value. The window then moves and changes size with them. It
+must stay inside the picture at every frame, which `check` tests frame by frame, since the four edges may have keys
+at different times. `shape` and `feather` do not change over the clip. A mask with a keyed window takes no `qualifier`
+(an ffmpeg expression has ten slots, and the qualifier uses seven), and a window of a `layer.add` effect takes no keys.
+A moving edge is placed between pixels, so it stays hard-edged only on whole pixels: set a `feather` for a soft edge. The
+matte costs more with keys, because `geq` works the curves out for every pixel: about twice the render time of a fixed window
+at 1920x1080.
+
 The matte is made for each frame with `geq` on a copy of the picture, and each masked change is merged with the picture
 as it was by `maskedmerge`. The merge is done in 4:2:0, the format the picture is padded and encoded in, and the matte
 is copied to every plane, at half size for chroma. The samples the matte leaves out are not converted, so they come out
@@ -928,6 +937,7 @@ and writes JSON:
 | Key coverage | a keyed clip (`chroma_key` or `luma_key`) clears less than 2% or more than 98% of its picture at its first, middle or last frame (warning). The share is measured on the clip's source frames through the filters of the render. |
 | Hum | a clip with `hum` has a stretch of 1 s or more, outside its fades, not retimed, with no other clip's sound (stretches are what is left of the clip after every overlap) and starting after the notch has settled (twice `width`/(pi * `freq`) seconds into the source file), where the source's loudest notch band (Q 10) falls less than 10 dB in the render, or where the source has no hum (under -70 dB in every notch band), which means `freq` is wrong (warning). The clip's own `volume` is taken out of the fall. Without such a stretch the check passes and says so. Only projects with `hum` have this check. |
 | Grade effect | a `balance` or `vignette` on a media clip does not move the clip's middle frame: the corners do not fall by at least 2% of their share of the centre, or a colour of the zone moves the wrong way or by under 0.5 of 255 (warning). The effect is compared with the same frame without it, in the pixels of the zone. |
+| Window motion | a clip's keyed mask window has a compiled matte whose position (the middle of its box) or size, at the first, middle or last shown frame of the clip, is off the window its keys give by more than the raster step, or its keys all have one value (warning). Size is judged only where the window is at least 8 px on both sides; a thinner one reports "size not measured: window too thin" and only its position is judged. The matte is drawn from the expression the render uses, not read from the footage. |
 | Loudness | `output.loudness` is set and the result is more than 1 LU away, or true peak is above -1 dB |
 
 A full `render` always writes `out.verify.json` and `out.sheet.png`, the sheet showing frames of the rendered
