@@ -1,4 +1,8 @@
 version: "2"
+run:
+  # Lint the tests that need real ffmpeg too; they build only with this tag.
+  build-tags:
+    - ffmpeg
 linters:
   settings:
     errcheck:

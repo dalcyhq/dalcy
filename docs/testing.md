@@ -26,9 +26,23 @@ Run the overlay commands first.
 2. Fast-forward dalcy-test `main` to that branch, so the revision survives the branch being deleted.
 3. Put the new `main` revision in `.github/private-tests-ref` in the dalcy change.
 
+## Real and fake ffmpeg
+
+Most tests run dalcy against a fake ffmpeg and ffprobe that record each call and give canned answers, so they check the
+commands dalcy builds and what it does with the answers. The tests that need real ffmpeg (decoded frames and sound, and
+what ffmpeg measures) build only with `-tags ffmpeg` and skip under `-short`:
+
+```sh
+go test -race -short ./...      # fake only
+go test -tags ffmpeg ./...      # everything, with ffmpeg 9.1 or newer on PATH or in DALCY_FFMPEG
+```
+
 ## CI
 
-Both the `test` and `lint` jobs overlay the pinned tests first, so the test code stays linted.
+The `test` job runs `go test -race -short ./...`. The `test-ffmpeg` job installs the pinned FFmpeg and runs
+`go test -tags ffmpeg ./...` without `-race`. Both jobs and `lint` overlay the pinned tests first, so the test code
+stays linted.
+
 The `.github/actions/private-tests` action gets a token limited to dalcy-test from a GitHub App.
 It needs the `DALCY_TEST_APP_ID` variable and the `DALCY_TEST_APP_PRIVATE_KEY` secret.
 Pull requests from forks cannot read private tests, so CI fails them with an error.
