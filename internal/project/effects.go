@@ -126,6 +126,8 @@ type Effects struct {
 	Hum *Hum
 	// Pan places the clip's sound between the left (-1) and right (1) speaker; empty leaves it as it is.
 	Pan Curve
+	// Pitch shifts the clip's sound, or is nil.
+	Pitch *Pitch
 	// Denoise is the strength, and DenoiseFloor the noise level in dB that it is set for. DenoiseMethod is
 	// DenoiseFFT ("afftdn", which uses the floor) or DenoiseNLM ("anlmdn", which has none).
 	Denoise, DenoiseFloor float64
@@ -369,7 +371,7 @@ func (r *resolver) effects(tl *Timeline, trackKind string, p fieldPath, c Clip, 
 				continue
 			}
 			seen[name] = struct{}{}
-			if trackKind == KindAudio && name != "fade_in" && name != "fade_out" && name != "audio_eq" && name != "hum" && name != "denoise" && name != "compress" && name != "pan" {
+			if trackKind == KindAudio && name != "fade_in" && name != "fade_out" && name != "audio_eq" && name != "hum" && name != "denoise" && name != "compress" && name != "pan" && name != "pitch" {
 				r.d.errorf(CodeEffect, ep, "%s changes the picture; an audio track has none", name)
 				ok = false
 				continue
@@ -471,6 +473,8 @@ func (r *resolver) effect(tl *Timeline, p fieldPath, name string, body any, pc *
 			return false
 		}
 		pc.Pan, ok = r.curve(tl, p, body, panning, pc.Length())
+	case "pitch":
+		return r.pitch(tl, p, fields, pc)
 	case "denoise":
 		return r.denoise(p, fields, pc)
 	case "compress":

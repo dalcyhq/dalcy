@@ -184,7 +184,7 @@ func (r *Report) checkSilence(ctx context.Context, tools *ffmpeg.Tools, tl *proj
 		for _, c := range tl.Clips() {
 			heard := under(tl, c, parts)
 			// A retimed clip's sound is not the source's at the same time, so the two are not compared.
-			if !c.Audio || c.Retime != nil || length(heard) < RangeSeconds-1e-6 {
+			if !c.Audio || c.SoundChanged() || length(heard) < RangeSeconds-1e-6 {
 				continue
 			}
 			loudest := math.Inf(-1)

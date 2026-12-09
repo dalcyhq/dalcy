@@ -88,7 +88,7 @@ func levelSpreads(src, got []float64) (float64, float64, int) {
 // than a second.
 func aloneSpan(tl *project.Timeline, t *project.PlacedTrack, c *project.PlacedClip) (Span, bool) {
 	segs := tl.Segments()
-	if c.Retime != nil || len(c.Volume) > 1 || t.Duck != nil || len(segs) != 1 || segs[0].At != segs[0].From {
+	if c.SoundChanged() || len(c.Volume) > 1 || t.Duck != nil || len(segs) != 1 || segs[0].At != segs[0].From {
 		return Span{}, false
 	}
 	for _, ot := range tl.Tracks {

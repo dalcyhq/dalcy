@@ -64,7 +64,7 @@ func (r *Report) checkHum(ctx context.Context, tools *ffmpeg.Tools, tl *project.
 	parts := inBase(tl, []Span{{From: 0, To: float64(tl.Frames()) / fps}})[0]
 	hummed, measured, warned := false, false, false
 	for _, c := range tl.Clips() {
-		if c.Hum == nil || c.Retime != nil {
+		if c.Hum == nil || c.SoundChanged() {
 			continue
 		}
 		hummed = true

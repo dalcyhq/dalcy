@@ -14,7 +14,7 @@ var OpNames = []string{OpRangeCut, OpLayerAdd}
 // EffectNames lists the supported effects in the order the guide shows them.
 var EffectNames = []string{
 	"transform", "opacity", "color", "curves", "lut", "balance", "vignette", "blur", "sharpen", "chroma_key", "luma_key", "shape_mask", "stabilize",
-	"video_denoise", "fade_in", "fade_out", "audio_eq", "hum", "denoise", "compress", "pan",
+	"video_denoise", "fade_in", "fade_out", "audio_eq", "hum", "denoise", "compress", "pan", "pitch",
 }
 
 // maskWindowFields are the fields of a window, which a garbage matte and a shape mask take too.
@@ -49,6 +49,7 @@ var fieldSets = map[string][]string{
 	"audio_eq.band":  {"type", "freq", "gain", "q"},
 	"hum":            {"freq", "harmonics", "width"},
 	"denoise":        {"method", "strength", "floor"},
+	"pitch":          {"semitones", "keep"},
 	"compress":       {"threshold", "ratio", "attack", "release", "makeup"},
 	"keyframe":       {"at", "value", "ease"},
 	"mask":           {"qualifier", "window", "matte", "invert"},

@@ -716,13 +716,20 @@ func (g *graph) audioPiece(p piece, label string) {
 	base := at(c.In)
 	start := base + at(p.from) - at(c.Start)
 	g.chain("[%d:a:0]aresample=%d:async=1:first_pts=%d,aformat=sample_fmts=fltp:channel_layouts=%s,", g.input(c), tl.AudioRate, firstPTS, project.MixLayout)
-	if c.Retime != nil {
-		// The clip's whole source range is played at its speed first, and what follows counts samples of the clip.
+	if c.SoundChanged() {
+		// The clip's whole source range is played at its speed and pitch first, and what follows counts samples of the clip.
 		total := at(c.End()) - at(c.Start)
-		if c.Retime.P > 0 {
-			fmt.Fprintf(g, "%s,", retimeSound(tl.AudioRate, float64(c.Retime.P)/float64(c.Retime.Q), base, at(c.Out), total))
-		} else {
+		speed := 1.0
+		if c.Retime != nil {
+			speed = float64(c.Retime.P) / float64(c.Retime.Q)
+		}
+		if c.Retime != nil && c.Retime.P == 0 {
 			g.rampSound(c, label, base)
+			if c.Pitch != nil {
+				fmt.Fprintf(g, "%s,", shiftSound(c.Pitch.Factor(), total))
+			}
+		} else {
+			fmt.Fprintf(g, "%s,", PitchedSound(tl.AudioRate, speed, c.Pitch, base, at(c.Out), total))
 		}
 		base = 0
 		start = at(p.from) - at(c.Start)
