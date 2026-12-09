@@ -1,6 +1,7 @@
 # dalcy design
 
-Dalcy is at the design stage. See [Project file](#3-project-file) for the timeline format,
+The `probe`, `check` and `render` commands work for hard cuts on one video track ([task 1](#11-tasks)).
+See [Project file](#3-project-file) for the timeline format,
 [Recording and replaying a delivery](#recording-and-replaying-a-delivery) for reproducibility, and
 [Tasks](#11-tasks) for implementation milestones.
 
@@ -306,9 +307,14 @@ source. The chain converts the source to `output.fps` and then selects frames by
 [3:v] fps=24, trim=start_frame=24:end_frame=96, setpts=PTS-STARTPTS,
       scale=1920:1080:force_original_aspect_ratio=decrease, pad=1920:1080:-1:-1:black, setsar=1,
       format=yuv420p, <effects> [c3v];
-[3:a] aresample=48000, aformat=channel_layouts=stereo,
+[3:a] aresample=48000:async=1:first_pts=0, aformat=channel_layouts=stereo, apad=whole_len=192000,
       atrim=start_sample=48000:end_sample=192000, asetpts=PTS-STARTPTS, <audio effects> [c3a]
 ```
+
+Source sample 0 is the sound at the time of the first video frame. `first_pts` is that frame's offset from the
+start of the file in samples, so `aresample` pads or trims sound that starts at another time. `apad` fills sound
+that stops before the clip ends. A clip without sound gets `anullsrc` of the same length. A clip's sample count is
+the difference of the [sample boundaries](layering.md#evaluation-rules) of its first and end timeline frames.
 
 `start_frame` is `in` times `output.fps`, counted from the first frame of the source. Decoding from the start
 costs time on long sources: a cut 30 minutes into a file decodes those 30 minutes first. Input seeking (`-ss`)
@@ -320,6 +326,7 @@ frame-by-frame barcode test matches the decode-from-start result (section 6).
 A track becomes one video stream and one audio stream:
 
 - Hard cuts and gaps are joined with `concat` (gaps become `color` or `anullsrc` segments of the right length).
+  Picture and sound use separate `concat` filters, so neither is padded to the length of the other.
 - A transition joins two neighbours with `xfade=transition=<kind>:duration=<L>:offset=<O>` and
   `acrossfade=d=<L>`, where dalcy computes `O` as the length of the stream so far minus `L`.
 - Later video tracks are built in `yuva420p` so their gaps and text backgrounds stay transparent.
@@ -406,10 +413,10 @@ Test each compiler rule with a short render and check pixel values or audio leve
 
 ### Size limits
 
-The first version renders the whole timeline in one FFmpeg run. For sizing at 960×540, allow roughly 12 MB
-per input above process overhead. Set the `check` clip-count warning threshold from the task 1 measurements at
-1080p. A later task renders video in chunks of at most that many clips, cut where no transition crosses, audio in one
-pass (audio inputs are small), then joined without re-encoding the video. That task starts only when a real project reaches the limit.
+The first version renders the whole timeline in one FFmpeg run. At 1920×1080 a render takes about 1.1 GB plus
+40 MB per input, so `check` warns above 50 clips (about 3 GB). A later task renders video in chunks of at most
+that many clips, cut where no transition crosses, audio in one pass (audio inputs are small), then joined without
+re-encoding the video. That task starts only when a real project reaches the limit.
 
 ## 6. How the AI sees and checks results
 
@@ -455,8 +462,8 @@ section, written in task 3) require it to inspect both artifacts. A render can p
 
 ### Test footage for dalcy itself
 
-The repository's tests use generated clips only: `testsrc2` pictures with a frame barcode, a row of 16 black or
-white blocks drawn with `geq` from the bits of the frame number (`bitand(N, pow(2,k))`), and a tone per clip.
+The repository's tests generate their clips when they run: pictures that are a barcode, a row of 16 black or
+white blocks drawn with `geq` from a 4-bit clip number and a 12-bit frame number, and a tone per clip.
 A test renders a project, reads the blocks back from each output frame, and knows exactly which source frame
 landed at each timeline frame. That catches off-by-one trims, wrong transition offsets and wrong speed. Tones
 of different pitch per clip let tests find each clip's sound in the mix.
@@ -498,7 +505,6 @@ External tools exchange files with the editor as described in section 7.
 | `internal/fx` | Effect catalog and keyframe-to-formula conversion |
 | `internal/ffmpeg` | Find and version-check `ffmpeg`/`ffprobe`, run them, read progress, probe files |
 | `internal/inspect` | Stills, sheets, measure, verify |
-| `testdata/` | Script that generates barcode test clips; small projects with expected results |
 
 Dependencies: `github.com/goccy/go-yaml` (strict decoding that reports line and column), the standard library
 for the rest, including the command line. dalcy finds ffmpeg on `PATH` or through `DALCY_FFMPEG`, and refuses a
@@ -511,10 +517,10 @@ version older than its supported FFmpeg release.
 | Agent | An external agent operates the CLI. Dalcy requires no model API key or embedded prompt code. |
 | Project and commands | Strict YAML stores the project and its comments. The agent sends typed JSON operations and reads JSON results. |
 | Time | Accept seconds and project frames with explicit units, such as `2.5s` and `60f`. |
-| Runtime | Target FFmpeg and ffprobe 9.1. Pin the CI archive by URL and SHA-256. |
+| Runtime | Target FFmpeg and ffprobe 9.1. `.github/workflows/ci.yml` pins the CI archive by URL and SHA-256. |
 | Transcription | Invoke a separately installed whisper.cpp and local model. Preserve the actual timed transcript for replay. |
 | Raw clip filters | Allow raw FFmpeg text with a warning from `check`. Treat the effect as unknown in `verify`. Picture layers use their own allowlist. |
-| Test media | Keep generated test clips in the repository. Read the attributed *Tears of Steel* demo shots from an external directory. |
+| Test media | Tests generate their clips when they run. The attributed *Tears of Steel* demo shots are cut into a directory git ignores. |
 
 ## 11. Tasks
 

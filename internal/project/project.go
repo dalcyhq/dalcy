@@ -1,0 +1,183 @@
+// Package project loads and validates a dalcy project file, resolves its times to frames and places its clips on
+// the timeline.
+package project
+
+import (
+	"errors"
+	"fmt"
+	"strconv"
+	"strings"
+
+	"github.com/goccy/go-yaml"
+	"github.com/goccy/go-yaml/ast"
+	"github.com/goccy/go-yaml/parser"
+)
+
+// FormatVersion is the only `dalcy:` file format version this build reads.
+const FormatVersion = 1
+
+// DefaultFile is the project file name used when none is given.
+const DefaultFile = "edit.dalcy.yaml"
+
+// File is the project file as written. Times stay as text here; Resolve turns them into frames.
+type File struct {
+	Dalcy  int               `yaml:"dalcy"`
+	Output Output            `yaml:"output"`
+	Media  map[string]string `yaml:"media"`
+	Tracks []Track           `yaml:"tracks"`
+}
+
+// Output holds the render settings.
+type Output struct {
+	File      string      `yaml:"file"`
+	Size      string      `yaml:"size"`
+	FPS       int         `yaml:"fps"`
+	AudioRate int         `yaml:"audio_rate"`
+	Video     VideoOutput `yaml:"video"`
+	Audio     AudioOutput `yaml:"audio"`
+}
+
+// VideoOutput holds the video encoder settings.
+type VideoOutput struct {
+	Codec  string `yaml:"codec"`
+	CRF    *int   `yaml:"crf"`
+	Preset string `yaml:"preset"`
+}
+
+// AudioOutput holds the audio encoder settings.
+type AudioOutput struct {
+	Codec   string `yaml:"codec"`
+	Bitrate string `yaml:"bitrate"`
+}
+
+// Track is one track of clips.
+type Track struct {
+	Name  string `yaml:"name"`
+	Kind  string `yaml:"kind"`
+	Clips []Clip `yaml:"clips"`
+}
+
+// Clip is one clip as written.
+type Clip struct {
+	ID    string `yaml:"id"`
+	Media string `yaml:"media"`
+	In    string `yaml:"in"`
+	Out   string `yaml:"out"`
+	At    string `yaml:"at"`
+	Audio *bool  `yaml:"audio"`
+}
+
+// source holds a decoded project file with its syntax tree, used to find the line of a path.
+type source struct {
+	name string
+	ast  *ast.File
+}
+
+// decode parses data strictly. It returns nil and diagnostics when the file cannot be decoded.
+func decode(name string, data []byte) (*File, *source, []Diagnostic) {
+	src := &source{name: name}
+	tree, err := parser.ParseBytes(data, 0)
+	if err != nil {
+		return nil, src, []Diagnostic{yamlDiagnostic(name, err)}
+	}
+	src.ast = tree
+
+	var f File
+	if err := yaml.UnmarshalWithOptions(data, &f, yaml.DisallowUnknownField()); err != nil {
+		return nil, src, []Diagnostic{yamlDiagnostic(name, err)}
+	}
+	return &f, src, nil
+}
+
+func yamlDiagnostic(name string, err error) Diagnostic {
+	d := Diagnostic{Severity: SeverityError, Code: CodeSyntax, File: name, Message: err.Error()}
+	var yerr yaml.Error
+	if !errors.As(err, &yerr) {
+		return d
+	}
+	d.Message = yerr.GetMessage()
+	if tk := yerr.GetToken(); tk != nil && tk.Position != nil {
+		d.Line = tk.Position.Line
+		d.Column = tk.Position.Column
+	}
+	var unknown *yaml.UnknownFieldError
+	var typeErr *yaml.TypeError
+	switch {
+	case errors.As(err, &unknown):
+		d.Code = CodeUnknownField
+	case errors.As(err, &typeErr):
+		d.Code = CodeType
+	}
+	return d
+}
+
+// fieldPath names a place in the project file as a list of map keys (string) and list indices (int).
+type fieldPath []any
+
+func (p fieldPath) child(key string) fieldPath { return append(append(fieldPath(nil), p...), key) }
+func (p fieldPath) index(i int) fieldPath      { return append(append(fieldPath(nil), p...), i) }
+
+// String formats the path as `tracks[0].clips[2].out`.
+func (p fieldPath) String() string {
+	var sb strings.Builder
+	for _, seg := range p {
+		switch v := seg.(type) {
+		case int:
+			sb.WriteString("[" + strconv.Itoa(v) + "]")
+		case string:
+			if sb.Len() > 0 {
+				sb.WriteByte('.')
+			}
+			sb.WriteString(v)
+		}
+	}
+	return sb.String()
+}
+
+// position returns the line and column of the deepest existing node along p.
+func (s *source) position(p fieldPath) (int, int) {
+	if s == nil || s.ast == nil {
+		return 0, 0
+	}
+	for n := len(p); n > 0; n-- {
+		b := (&yaml.PathBuilder{}).Root()
+		for _, seg := range p[:n] {
+			switch v := seg.(type) {
+			case int:
+				b = b.Index(uint(v))
+			case string:
+				b = b.Child(v)
+			}
+		}
+		node, err := b.Build().FilterFile(s.ast)
+		if err != nil || node == nil {
+			continue
+		}
+		if tk := node.GetToken(); tk != nil && tk.Position != nil {
+			return tk.Position.Line, tk.Position.Column
+		}
+	}
+	return 0, 0
+}
+
+// diag builds diagnostics that carry the file name and the line of each path.
+type diag struct {
+	src *source
+	out []Diagnostic
+}
+
+func (d *diag) add(sev Severity, code string, p fieldPath, format string, args ...any) {
+	line, col := d.src.position(p)
+	d.out = append(d.out, Diagnostic{
+		Severity: sev, Code: code, File: d.src.name, Path: p.String(),
+		Line: line, Column: col, Message: fmt.Sprintf(format, args...),
+	})
+}
+
+func (d *diag) errorf(code string, p fieldPath, format string, args ...any) {
+	d.add(SeverityError, code, p, format, args...)
+}
+
+func (d *diag) warnf(code string, p fieldPath, format string, args ...any) {
+	d.add(SeverityWarning, code, p, format, args...)
+}
