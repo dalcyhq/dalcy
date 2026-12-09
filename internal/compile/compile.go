@@ -49,7 +49,20 @@ type Options struct {
 	MeasureLoudness bool
 	// Loudness is what that pass measured. A full render of a project with output.loudness uses it to normalize.
 	Loudness *Loudness
+	// Part renders only the picture or only the sound, for joining parts rendered apart. The zero value is both.
+	Part Part
 }
+
+// Part is the streams a render writes.
+type Part int
+
+const (
+	PartAll Part = iota
+	// PartPicture writes the Window's picture alone.
+	PartPicture
+	// PartSound writes the sound of the whole timeline alone.
+	PartSound
+)
 
 // Window is a range of timeline frames; To is not included.
 type Window struct{ From, To int }
@@ -80,23 +93,27 @@ func Build(tl *project.Timeline, graphFile string, o Options) (*Plan, error) {
 			picture = "fullv"
 		}
 	}
-	g.programPicture(w, picture)
-	// The picture is composed at the output size and only then scaled down.
-	if picture != "outv" {
-		g.chain("[%s]scale=-2:%d[outv]", picture, DraftHeight)
+	if o.Part != PartSound {
+		g.programPicture(w, picture)
+		// The picture is composed at the output size and only then scaled down.
+		if picture != "outv" {
+			g.chain("[%s]scale=-2:%d[outv]", picture, DraftHeight)
+		}
 	}
-	var finish []string
-	if o.Loudness != nil && tl.Output.Loudness != nil && o.Window == (Window{}) && !o.Draft {
-		finish = append(finish, LoudnessFilter(tl, o.Loudness))
-	}
-	if tl.Output.Limiter {
-		finish = append(finish, LimiterFilter(tl))
-	}
-	if len(finish) > 0 {
-		g.programSound(sound, "mixa")
-		g.chain("[mixa]%s[outa]", strings.Join(finish, ","))
-	} else {
-		g.programSound(sound, "outa")
+	if o.Part != PartPicture {
+		var finish []string
+		if o.Loudness != nil && tl.Output.Loudness != nil && o.Window == (Window{}) && !o.Draft {
+			finish = append(finish, LoudnessFilter(tl, o.Loudness))
+		}
+		if tl.Output.Limiter {
+			finish = append(finish, LimiterFilter(tl))
+		}
+		if len(finish) > 0 {
+			g.programSound(sound, "mixa")
+			g.chain("[mixa]%s[outa]", strings.Join(finish, ","))
+		} else {
+			g.programSound(sound, "outa")
+		}
 	}
 
 	output := o.Output
@@ -104,17 +121,30 @@ func Build(tl *project.Timeline, graphFile string, o Options) (*Plan, error) {
 		output = tl.Output.File
 	}
 	out := FileArg(output)
-	args := append(g.inputArgs(),
-		"-/filter_complex", graphFile,
-		"-map", "[outv]", "-map", "[outa]",
-		"-c:v", "libx264", "-preset", preset, "-crf", strconv.Itoa(tl.Output.CRF),
-		"-pix_fmt", "yuv420p", "-r", strconv.Itoa(tl.FPS), "-threads:v", strconv.Itoa(EncoderThreads),
-		"-c:a", tl.Output.AudioCodec, "-b:a", tl.Output.AudioBitrate, "-ar", strconv.Itoa(tl.AudioRate),
-		"-movflags", "+faststart",
-		"-progress", "pipe:1", "-nostats",
-		out,
-	)
-	return &Plan{Graph: g.String(), Args: args, Output: out, Frames: w.To - w.From, Notes: g.notes}, nil
+	args := append(g.inputArgs(), "-/filter_complex", graphFile)
+	if o.Part != PartSound {
+		args = append(args, "-map", "[outv]")
+	}
+	if o.Part != PartPicture {
+		args = append(args, "-map", "[outa]")
+	}
+	if o.Part != PartSound {
+		args = append(args, "-c:v", "libx264", "-preset", preset, "-crf", strconv.Itoa(tl.Output.CRF),
+			"-pix_fmt", "yuv420p", "-r", strconv.Itoa(tl.FPS), "-threads:v", strconv.Itoa(EncoderThreads))
+	}
+	if o.Part != PartPicture {
+		args = append(args, "-c:a", tl.Output.AudioCodec, "-b:a", tl.Output.AudioBitrate, "-ar", strconv.Itoa(tl.AudioRate))
+	}
+	// faststart is an MP4 muxer option; a part is written in another container.
+	if o.Part == PartAll {
+		args = append(args, "-movflags", "+faststart")
+	}
+	args = append(args, "-progress", "pipe:1", "-nostats", out)
+	frames := w.To - w.From
+	if o.Part == PartSound {
+		frames = 0 // the sound has no picture frames; it runs to the end of the sound
+	}
+	return &Plan{Graph: g.String(), Args: args, Output: out, Frames: frames, Notes: g.notes}, nil
 }
 
 // Picture returns the ffmpeg input arguments and the filter chains that produce the window's frames, at the output
