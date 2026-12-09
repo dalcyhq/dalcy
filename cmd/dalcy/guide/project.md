@@ -1,6 +1,5 @@
-The project file is YAML. This example is checked by `dalcy check` in the test suite, so its syntax is current. A time is
-written with a unit, as in the example. The fields, effects, transition kinds and ops follow it, printed from the loader's
-own tables.
+The project file is YAML. A test runs `dalcy check` on this example, so its syntax is current. The fields, effects,
+transition kinds and ops follow it, printed from the loader's own tables.
 
 ```yaml
 dalcy: 1
@@ -39,12 +38,3 @@ ops:
   - {op: layer.add, id: grade, from: 1s, to: 2s, effects: [{color: {saturation: 0}}]}
   - {op: range.cut, from: 2s, to: 2.5s}
 ```
-
-## Rules that hold for every project
-
-- A clip with a start time of its own is placed there. A clip without one follows the previous clip on its track.
-- Video tracks stack in file order: the first is the bottom. Gaps in the first video track are black and gaps in later
-  ones are transparent.
-- A video clip plays its own sound unless it turns it off.
-- Ops apply in order, each to the program the one before it left, so an op's times are the program's at that step.
-- `dalcy check` refuses a combination that cannot render and names the field. Read its message before you guess.

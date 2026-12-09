@@ -22,9 +22,9 @@ var EffectNames = []string{
 // keyframe list has no entry.
 var fieldSets = map[string][]string{
 	"transform":      {"x", "y", "scale", "rotate"},
-	"color":          {"exposure", "contrast", "saturation", "gamma", "temperature"},
-	"curves":         channels,
-	"lut":            {"file"},
+	"color":          {"exposure", "contrast", "saturation", "gamma", "temperature", "mask"},
+	"curves":         append(slices.Clone(channels), "mask"),
+	"lut":            {"file", "mask"},
 	"chroma_key":     {"color", "similarity", "softness", "spill"},
 	"luma_key":       {"luma", "tolerance", "softness"},
 	"stabilize":      {"smoothing", "zoom"},

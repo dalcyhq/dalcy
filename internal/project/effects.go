@@ -469,7 +469,7 @@ var channels = []string{"master", "red", "green", "blue"}
 const curveSteps = 255
 
 func (r *resolver) toneCurves(p fieldPath, fields map[string]any) (Grade, bool) {
-	if len(fields) == 0 || !r.onlyFields(p, fields, channels...) {
+	if len(fields) == 0 || !r.onlyFields(p, fields, fieldSets["curves"]...) {
 		if len(fields) == 0 {
 			r.d.errorf(CodeEffect, p, "curves takes master, red, green or blue")
 		}

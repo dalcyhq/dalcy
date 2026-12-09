@@ -65,8 +65,8 @@ var exitCodes = []struct {
 // checksText lists the checks of a verify report from the table the checks are written against.
 func checksText() (string, error) {
 	var b strings.Builder
-	b.WriteString("Verify writes one entry per check to `<output>.verify.json`. A `fail` makes render and verify exit " +
-		fmt.Sprint(exitVerify) + ". A `warn` does not, and you must still report or fix it.\n\n")
+	b.WriteString("A report holds one entry per check. Each entry below shows the status a problem gives it. A check marked " +
+		"\"runs only with\" is absent from a report unless that setting is on.\n\n")
 	for _, c := range inspect.Catalog() {
 		fmt.Fprintf(&b, "- `%s` (%s)", c.Name, c.Status)
 		if c.Needs != "" {
@@ -92,9 +92,8 @@ func schemaText() (string, error) {
 		}
 		fmt.Fprintf(&b, "- `%s`: %s\n", name, backticked(fields))
 	}
-	fmt.Fprintf(&b, "\nAn animatable value is a number or a list of keys with %s; `ease` is one of %s.\n",
-		backticked(project.NestedFields("keyframe")), backticked(project.Easings()))
-	for _, n := range []string{"audio_eq.band", "mask", "mask.qualifier", "mask.window", "layer.color"} {
+	fmt.Fprintf(&b, "\nA keyframe's `ease` is one of %s.\n\n", backticked(project.Easings()))
+	for _, n := range []string{"keyframe", "audio_eq.band", "mask", "mask.qualifier", "mask.window", "layer.color"} {
 		fmt.Fprintf(&b, "- `%s` takes %s\n", n, backticked(project.NestedFields(n)))
 	}
 	fmt.Fprintf(&b, "\n## Transition kinds\n\n%s\n\n## Ops\n\n%s\n\n## Track kinds\n\n%s\n",
