@@ -96,6 +96,15 @@ func schemaText() (string, error) {
 	for _, n := range []string{"keyframe", "audio_eq.band", "mask", "mask.qualifier", "mask.window", "layer.color"} {
 		fmt.Fprintf(&b, "- `%s` takes %s\n", n, backticked(project.NestedFields(n)))
 	}
+	fmt.Fprintf(&b, "\n## Title style\n\nA text clip's `style` takes the fields above. Sizes are in output pixels. "+
+		"`outline.width` is 1 to %d. `shadow.x` and `shadow.y` are -%d to %d, not both 0. `box.padding` is 0 to %d "+
+		"(default %d). `margin` is 0 to %d, the gap from the picture edge. The three colors take `#RRGGBB`, "+
+		"`#RRGGBBAA`, `white` or `black` (default %s). `position` is a vertical word (%s), `-`, then a horizontal "+
+		"word (%s); the default is `%s`. The outline, shadow and box are part of the title layer, so a grade effect "+
+		"on the clip changes them with the letters.\n",
+		project.MaxOutline, project.MaxShadow, project.MaxShadow, project.MaxBoxPadding, project.DefaultBoxPadding,
+		project.MaxMargin, project.DefaultDecorColor, backticked(project.PositionVertical),
+		backticked(project.PositionHorizontal), project.DefaultPosition)
 	fmt.Fprintf(&b, "\n## Transition kinds\n\n%s\n\n## Ops\n\n%s\n\n## Track kinds\n\n%s\n",
 		backticked(project.TransitionKinds()), backticked(project.OpNames),
 		backticked([]string{project.KindVideo, project.KindAudio}))

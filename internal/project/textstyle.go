@@ -2,6 +2,7 @@ package project
 
 import (
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -26,15 +27,19 @@ type TextBox struct {
 
 // Limits of the title styling fields, in output pixels. `dalcy guide` prints them from here.
 const (
-	MaxOutline         = 50
-	MaxShadow          = 50
-	MaxBoxPadding      = 200
-	MaxMargin          = 1000
-	DefaultBoxPadding  = 12
-	DefaultDecorColor  = "#000000"
-	DefaultPosition    = "middle-center"
-	positionVertical   = "top, middle or bottom"
-	positionHorizontal = "left, center or right"
+	MaxOutline        = 50
+	MaxShadow         = 50
+	MaxBoxPadding     = 200
+	MaxMargin         = 1000
+	DefaultBoxPadding = 12
+	DefaultDecorColor = "#000000"
+	DefaultPosition   = "middle-center"
+)
+
+// Anchor words of `position`: the vertical word, then the horizontal word, joined by `-`.
+var (
+	PositionVertical   = []string{"top", "middle", "bottom"}
+	PositionHorizontal = []string{"left", "center", "right"}
 )
 
 // TitleLook is how a text clip's outline, shadow, box and placement resolved. The compiler reads it, not the style.
@@ -118,9 +123,9 @@ func (r *resolver) titleLook(tl *Timeline, sp fieldPath, s TextStyle, pc *Placed
 	if s.Position != "" {
 		v, h, found := strings.Cut(s.Position, "-")
 		switch {
-		case !found || (v != "top" && v != "middle" && v != "bottom") || (h != "left" && h != "center" && h != "right"):
+		case !found || !slices.Contains(PositionVertical, v) || !slices.Contains(PositionHorizontal, h):
 			bad(sp.child("position"), "invalid position %q; write two words joined by `-`: %s, then %s, such as bottom-left",
-				s.Position, positionVertical, positionHorizontal)
+				s.Position, strings.Join(PositionVertical, ", "), strings.Join(PositionHorizontal, ", "))
 		default:
 			l.Vertical, l.Horizontal = v, h
 		}
