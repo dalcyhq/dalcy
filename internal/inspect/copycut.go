@@ -14,9 +14,9 @@ import (
 // copyProblem says when the copy_cut check fails, for the guide.
 func copyProblem() string {
 	return fmt.Sprintf("a render of a project with `output.copy` is not what CopyCut says it keeps: the picture stream's codec, "+
-		"profile, level, pixel format or size differs from the source's, the first picture is not a keyframe, the first %d picture "+
-		"packets are not the source's from the planned keyframe, byte for byte (the data hash of each), or the sound starts "+
-		"more than %g s from the picture. It compares no later picture with the source's. A copy render also reports frame_count (the span's frames up to the span plus the "+
+		"profile, level, pixel format or size differs from the source's, the first picture is not a keyframe, the first picture "+
+		"packets, up to %d of them, do not have the same Adler-32 data hashes as the source's from the planned keyframe, "+
+		"or the sound starts more than %g s from the picture. Matching hashes are weaker than a byte comparison, and no later picture is compared with the source's. A copy render also reports frame_count (the span's frames up to the span plus the "+
 		"source's picture delay), audio_length (within %g frame plus %g ms of the span), format, container and codec_tag "+
 		"against the copy's span and the source's codecs, and no other check runs",
 		ffmpeg.HashPackets, compile.CopySkew, lengthFrames, aacFrame*1000)
@@ -72,7 +72,7 @@ func (r *Report) verifyCopy(ctx context.Context, tools *ffmpeg.Tools, tl *projec
 		}
 	}
 
-	// The first packets written are the source's, byte for byte, from the planned keyframe. This puts the copy at the
+	// The first packets written have the source's Adler-32 data hashes, from the planned keyframe. This puts the copy at the
 	// planned place in the file whatever the file's own start time is.
 	n := min(plan.Frames(), ffmpeg.HashPackets)
 	wantHashes, err := prober.PacketHashes(ctx, plan.Path, plan.Seek, n)
@@ -83,8 +83,9 @@ func (r *Report) verifyCopy(ctx context.Context, tools *ffmpeg.Tools, tl *projec
 	if err != nil {
 		return err
 	}
-	r.expect(len(wantHashes) == n && slices.Equal(wantHashes, gotHashes), CheckCopyCut,
-		"the first %d picture packets written are the source's from frame %d, byte for byte: %t", n, plan.Start, slices.Equal(wantHashes, gotHashes))
+	match := len(wantHashes) == n && slices.Equal(wantHashes, gotHashes)
+	r.expect(match, CheckCopyCut, "the first %d picture packets written have the source's Adler-32 data hashes from frame %d: %t",
+		n, plan.Start, match)
 	same := out.Codec == src.Codec && out.Profile == src.Profile && out.Level == src.Level && out.PixFmt == src.PixFmt &&
 		out.Width == src.Width && out.Height == src.Height
 	skew, sound := 0.0, ""
