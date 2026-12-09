@@ -54,14 +54,14 @@ type checkResult struct {
 type renderResult struct {
 	Output string `json:"output"`
 	Graph  string `json:"graph"`
-	// Script is empty for a preview.
+	// Script is empty for a preview and without --report.
 	Script  string  `json:"script,omitempty"`
 	Log     string  `json:"log"`
 	Frames  int     `json:"frames"`
 	Seconds float64 `json:"elapsed_s"`
 	// Notes say, for each video clip, where its picture input starts, or why it is decoded from the first frame.
 	Notes []string `json:"notes"`
-	// VerifyReport, Sheet and Checks are set for a full render.
+	// Checks are set for a full render. VerifyReport and Sheet are set with --report.
 	VerifyReport string               `json:"verify_report,omitempty"`
 	Sheet        string               `json:"sheet,omitempty"`
 	Checks       []inspect.Check      `json:"checks,omitempty"`
@@ -162,6 +162,9 @@ func (a *app) render(ctx context.Context) int {
 		return a.fail(exitProject, "usage", errors.New("--chunks takes a count of 1 or more, with --jobs of 1 or more, "+
 			"and only a full render: it cannot be used with --range or --draft"))
 	}
+	if a.withReport && (a.span != "" || a.draft) {
+		return a.fail(exitProject, "usage", errors.New("--report only goes with a full render: it cannot be used with --range or --draft"))
+	}
 	tools, tl, ds, code := a.load(ctx)
 	if tl == nil {
 		return code
@@ -194,6 +197,7 @@ func (a *app) render(ctx context.Context) int {
 	graphName := filepath.Join(a.workDir(), "graph.txt")
 	logName := filepath.Join(a.workDir(), "ffmpeg.log")
 	scriptName := filepath.Join(a.workDir(), "render.sh")
+	full := true
 	// A plan's full render goes beside its candidate, not over the project's own output.
 	opts.Output = a.fullOutput(tl)
 	if a.span != "" || a.draft {
@@ -215,13 +219,13 @@ func (a *app) render(ctx context.Context) int {
 		opts.Output = filepath.Join(a.previewDir(), name+ext)
 		graphName = filepath.Join(a.previewDir(), name+".graph.txt")
 		logName = filepath.Join(a.previewDir(), name+".log")
-		scriptName = ""
+		scriptName, full = "", false
 	}
 	if !a.json {
 		a.warn(ds)
 	}
 
-	if scriptName != "" {
+	if full {
 		var code int
 		if opts.Loudness, code = a.measureLoudness(ctx, tools, tl); code != exitOK {
 			return code
@@ -244,7 +248,7 @@ func (a *app) render(ctx context.Context) int {
 		Notes:       notesOf(plan),
 		Diagnostics: ds,
 	}
-	if scriptName != "" {
+	if full && a.withReport {
 		res.Script = filepath.Join(dir, scriptName)
 	}
 	if err := writePlan(plan, res.Graph, res.Output); err != nil {
@@ -273,7 +277,7 @@ func (a *app) render(ctx context.Context) int {
 	res.Seconds = time.Since(start).Seconds()
 	// A preview is not verified.
 	var failed []inspect.Check
-	if res.Script != "" {
+	if full {
 		report, code := a.inspectRender(ctx, tools, tl, &res)
 		if report == nil {
 			return code
@@ -292,6 +296,8 @@ func (a *app) render(ctx context.Context) int {
 	fmt.Fprintf(a.stdout, "%s: %d frames in %.1fs\n%s\n", res.Output, res.Frames, res.Seconds, res.Graph)
 	if res.Script != "" {
 		fmt.Fprintf(a.stdout, "%s\n%s\n%s\n", res.Script, res.VerifyReport, res.Sheet)
+	}
+	if full {
 		a.printChecks(res.Checks)
 	}
 	return exitOK

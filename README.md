@@ -32,9 +32,9 @@ go run ./cmd/dalcy render -p examples/tos/edit.dalcy.yaml
 ```
 
 The render is `examples/tos/out.mp4`. The FFmpeg command that made it is `examples/tos/.dalcy/render.sh`, and its
-filter graph is `graph.txt` beside it. The render also writes `out.verify.json`, which compares the file with the
-project, and `out.sheet.png`, a still of the file for every second. `dalcy verify <file>` repeats the comparison
-for any file and exits 3 when a check fails.
+filter graph is `graph.txt` beside it. `dalcy render --report` also writes the command, `out.verify.json`, which
+compares the file with the project, and `out.sheet.png`, a still of the file for every second. Without `--report` the
+render writes only the output. `dalcy verify <file>` repeats the comparison for any file and exits 3 when a check fails.
 
 To look at the edit without a full render (`--range`'s end is not included):
 

@@ -7,7 +7,7 @@ command with its flags and exit codes. The `project` topic lists every field.
 2. Start the project with `dalcy init`, or write `edit.dalcy.yaml` yourself. Give every clip an id.
 3. Run `dalcy check`. Fix every diagnostic.
 4. Look at one spot before you render everything: `dalcy still`, a draft or range of `dalcy render`, or `dalcy sheet`.
-5. Run `dalcy render`.
+5. Run `dalcy render` with `--report`. Without `--report` the render writes only the output file.
 6. After every full render, read `<out>.verify.json` and open `<out>.sheet.png`, where <out> stands for the project's output
    file without its extension. Report or fix every `warn` check. If a verify
    check fails, do not deliver that render: fix the cause and render again.
@@ -35,7 +35,7 @@ dalcy graph
 dalcy still --at 1s
 dalcy scope --at 1s
 dalcy render --range 0s-1s --draft
-dalcy render
+dalcy render --report
 dalcy measure out.mp4
 dalcy verify out.mp4
 dalcy export otio

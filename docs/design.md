@@ -49,7 +49,7 @@ The agent works in a loop:
 3. `dalcy check`: fix every reported problem. Each problem names its place in the file
    (`tracks[0].clips[2].out`) and the line number.
 4. `dalcy still --at 12.5s` or `dalcy render --range 10s-15s --draft` to look at one spot cheaply.
-5. `dalcy render`: full render plus checks. Read `out.verify.json` and open `out.sheet.png`.
+5. `dalcy render --report`: full render plus checks. Read `out.verify.json` and open `out.sheet.png`.
 6. Revise a candidate that misses the request. From task 7, apply the inspected candidate. Show the owner the render.
 
 With `--json`, success returns one object on stdout. Failure returns one object containing a diagnostics array
@@ -277,7 +277,7 @@ and frames, and the frames of the program.
 |---|---|---|---|
 | `dalcy probe <file>...` | Size, frame rate, length, sound channels of each file (`ffprobe`) | text / JSON | 1 |
 | `dalcy check` | Load and validate the project, print every problem with path and line | text / JSON, exit 1 on errors | 1 |
-| `dalcy render` | Compile, run ffmpeg, save the graph and command; from task 3 also run `verify` and write a sheet | `out.mp4`; later `out.verify.json`, `out.sheet.png` | 1; checks in 3 |
+| `dalcy render` | Compile, run ffmpeg, save the graph and command; from task 3 also run `verify` and write a sheet | `out.mp4`; with `--report` also `out.verify.json`, `out.sheet.png` and `.dalcy/render.sh` | 1; checks in 3 |
 | `dalcy graph` | Print the ffmpeg command, the filter graph and the seek note of each clip without running it | text | 2 |
 | `dalcy render --range A-B --draft` | Render only part of the timeline, at 480p with a fast preset | file | 2 |
 | `dalcy render --chunks N --jobs J` | Render the picture in N parts and join them | `out.mp4` and checks as for a full render | 16 |
@@ -303,7 +303,7 @@ The project file is `edit.dalcy.yaml` in the current directory unless `-p <file>
 20 lines of stderr and the path of the full log.
 
 dalcy writes its working files next to the project in `.dalcy/`: the last full render's graph and command
-(`graph.txt`, `render.sh`), ffmpeg logs, and later transcripts. Stills, sheets and renders with `--range` or
+(`graph.txt`, and `render.sh` with `--report`), ffmpeg logs, and later transcripts. Stills, sheets and renders with `--range` or
 `--draft` go to `.dalcy/preview/`, so a preview never replaces the output file or its graph and command. From task 7, this directory also holds unaccepted
 plans and their previews. Deleting a plan discards its ID. The agent can generate a new plan from the
 operation list and current project.
@@ -437,7 +437,7 @@ Between orders, require the specified picture difference and identical audio.
    `in >= out`, transitions longer than either clip, and keyframes outside the clip.
 3. **Build the graph.** Assemble the base picture and sound. Evaluate each operation against the preceding
    state and compile the resulting graph, then attach the output chain. Produce one FFmpeg command and graph file.
-4. **Write and run.** Write the graph to `.dalcy/graph.txt` and the full command to `.dalcy/render.sh`, then run
+4. **Write and run.** Write the graph to `.dalcy/graph.txt` and the full command to `.dalcy/render.sh` (with `--report`), then run
    `ffmpeg -/filter_complex .dalcy/graph.txt ...`. Progress comes from `-progress pipe:1` and is printed as
    percent of timeline frames.
 5. **Check.** From task 3, run `verify` on the output and write a contact sheet (section 6).
@@ -940,8 +940,9 @@ and writes JSON:
 | Window motion | a clip's keyed mask window has a compiled matte whose position (the middle of its box) or size, at the first, middle or last shown frame of the clip, is off the window its keys give by more than the raster step, or its keys all have one value (warning). Size is judged only where the window is at least 8 px on both sides; a thinner one reports "size not measured: window too thin" and only its position is judged. The matte is drawn from the expression the render uses, not read from the footage. |
 | Loudness | `output.loudness` is set and the result is more than 1 LU away, or true peak is above -1 dB |
 
-A full `render` always writes `out.verify.json` and `out.sheet.png`, the sheet showing frames of the rendered
-file. It exits 3 when a check fails. Renders with `--range` or `--draft` are not verified. The agent's
+A full `render` always runs the checks and exits 3 when one fails. With `--report` it also writes `out.verify.json`
+and `out.sheet.png`, the sheet showing frames of the rendered file, and `.dalcy/render.sh`. `--report` cannot be
+used with `--range` or `--draft`. Renders with `--range` or `--draft` are not verified. The agent's
 instructions (`dalcy guide`) require it to inspect both artifacts. A render can pass every numeric check and still show the wrong shot.
 
 ### Test footage for dalcy itself
