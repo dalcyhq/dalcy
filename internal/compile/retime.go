@@ -21,10 +21,17 @@ func retimeHead(c *project.PlacedClip, a, b, fps int) string {
 		fps, c.In+first, c.In+last, first, rt.Q, rt.P, a, fps, b-a)
 }
 
+// resamplePad is the samples of silence that follow the source range into the resampler, which otherwise keeps back the
+// last stretch of a short input and gives no sound at all for a few samples.
+const resamplePad = 4096
+
 // retimeSound plays exactly the source samples [from, to) at the speed ratio, like tape: the samples are read as if
 // the rate were ratio times the output rate and resampled to it, so the pitch follows the speed and the length is the
-// span divided by the speed. The result is padded or cut to exactly total samples. Nothing outside the range is read.
+// span divided by the speed. Silence, never other source sound, follows the span into the resampler and is cut off
+// again at the span's length; the result is padded or cut to exactly total samples.
 func retimeSound(rate int, ratio float64, from, to, total int64) string {
-	return fmt.Sprintf("apad=whole_len=%d,atrim=start_sample=%d:end_sample=%d,asetpts=PTS-STARTPTS,asetrate=%d,aresample=%d,"+
-		"apad=whole_len=%d,atrim=end_sample=%d,asetpts=PTS-STARTPTS", to, from, to, int(math.Round(float64(rate)*ratio)), rate, total, total)
+	span := int64(math.Round(float64(to-from) / ratio))
+	return fmt.Sprintf("apad=whole_len=%d,atrim=start_sample=%d:end_sample=%d,asetpts=PTS-STARTPTS,apad=pad_len=%d,"+
+		"asetrate=%d,aresample=%d,atrim=end_sample=%d,apad=whole_len=%d,atrim=end_sample=%d,asetpts=PTS-STARTPTS",
+		to, from, to, resamplePad, int(math.Round(float64(rate)*ratio)), rate, span, total, total)
 }
