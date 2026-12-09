@@ -480,10 +480,14 @@ A retimed clip's chain keeps the source frames its piece needs (`trim`), gives e
 repeats the last frame into a slot with none, which is source frame floor(j × p/q) at output frame j. `tpad` repeats
 the last frame to the end of the piece. A piece cut from a clip therefore shows the frames the whole clip does.
 
-The sound of the clip's whole source range goes through `atempo` first (a chain of 0.5 steps below 0.5), then is padded
-and cut to the clip's exact sample count. The sound effects, fades and volume that follow count samples of the retimed
-clip. `verify` does not compare a retimed clip's sound with the source at equal times, so it gives no silence warning
-for it.
+The sound of exactly the clip's source range goes through `atempo` (steps of at most 2, and of 0.5 below 0.5), followed
+by silence so that `atempo` gives out its last stretch, and is then padded and cut to the clip's exact sample count.
+No sound from outside the range reaches `atempo`. The sound effects, fades and volume that follow count samples of the
+retimed clip. FFmpeg 9.1's `atempo` makes a render fail when it produces fewer than 1,024 samples and other sound
+follows, so `check` rejects a clip with sound that is faster than 1x and whose source range has fewer frames than that
+takes, and names the minimum. `verify` does not compare a retimed clip's sound with the source at equal times, so it
+gives no silence warning for it. A word that a caption takes from the clip's media is kept only where it starts before
+the source out point, even when the rounded-up last frame of the clip lasts past it.
 
 ### Sound effects
 

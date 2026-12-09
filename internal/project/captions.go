@@ -57,7 +57,7 @@ func (tl *Timeline) ProgramSpan(c *PlacedClip, from, to float64) (start, end, ro
 	lo, hi := math.Max(base(from), float64(c.Start)), math.Min(base(to), played)
 	// Spans with a length meet the kept parts in half-open intervals, so one that only touches a part's end is out.
 	point := to <= from
-	if hi < lo || lo >= float64(c.End()) || (!point && hi == lo) {
+	if hi < lo || lo >= played || (!point && hi == lo) {
 		return 0, 0, 0, false
 	}
 	start, end = math.Inf(1), math.Inf(-1)
