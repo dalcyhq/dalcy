@@ -306,7 +306,7 @@ transition between them with `in_offset` 0 and `out_offset` `L`. The outgoing cl
 its handle. Every item then sits where dalcy places it, and the track keeps its length.
 
 OTIO has no field for color, curves, lookup tables and masks, `transform`, `opacity`, fades, keyframes, `volume`,
-`audio_eq`, `denoise` and `stabilize`. The export writes them under `metadata.dalcy` on the clip and prints one warning
+`audio_eq`, `denoise`, `stabilize` and `chroma_key`. The export writes them under `metadata.dalcy` on the clip and prints one warning
 for each clip that has some, and for each wipe, to stderr; `--json` lists them as `warnings`. It adds no OTIO effect. The settings are written as parsed,
 with every field, so two different masks never give the same metadata. A track's `duck` is kept in the track's
 metadata and warned about the same way.

@@ -43,6 +43,9 @@ func (b *builder) clipMetadata(c *project.PlacedClip) (map[string]any, []string)
 	if c.Transformed() {
 		add("transform", map[string]any{"x": c.X, "y": c.Y, "scale": c.Scale, "rotate": c.Rotate})
 	}
+	if c.Key != nil {
+		add("chroma_key", map[string]any{"key": c.Key})
+	}
 	if len(c.Opacity) > 0 {
 		add("opacity", map[string]any{"value": c.Opacity})
 	}
