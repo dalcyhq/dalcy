@@ -556,6 +556,9 @@ func (g *graph) plainPiece(p piece, base bool, label string) {
 	}
 	if c.Key != nil {
 		scale += "," + KeyFilters(c.Key)
+		if c.Key.Garbage != nil {
+			scale += "," + g.garbageFilter(c.Key, p.from-c.Start)
+		}
 	}
 	place := fmt.Sprintf("pad=%d:%d:-1:-1:%s,setsar=1,format=%s[%s]", tl.Width, tl.Height, bars, format, label)
 	if len(c.Grades) == 0 {

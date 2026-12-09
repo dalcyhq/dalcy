@@ -17,6 +17,9 @@ var EffectNames = []string{
 	"video_denoise", "fade_in", "fade_out", "audio_eq", "hum", "denoise", "compress", "pan",
 }
 
+// maskWindowFields are the fields of a window, which a garbage matte takes too.
+var maskWindowFields = []string{"shape", "x", "y", "w", "h", "feather"}
+
 // fieldSets lists the fields each effect and each nested mapping accepts. The resolver rejects any other field, and
 // `dalcy guide` prints these lists, so the guide and the check read one table. An effect that takes a bare value or a
 // keyframe list has no entry.
@@ -30,8 +33,8 @@ var fieldSets = map[string][]string{
 	"vignette":       {"strength", "mask"},
 	"blur":           {"radius", "mask"},
 	"sharpen":        {"amount", "size", "mask"},
-	"chroma_key":     {"color", "similarity", "softness", "spill"},
-	"luma_key":       {"luma", "tolerance", "softness"},
+	"chroma_key":     {"color", "similarity", "softness", "spill", "garbage"},
+	"luma_key":       {"luma", "tolerance", "softness", "garbage"},
 	"stabilize":      {"smoothing", "zoom"},
 	"video_denoise":  {"method", "strength"},
 	"fade_in":        {"length"},
@@ -44,7 +47,8 @@ var fieldSets = map[string][]string{
 	"keyframe":       {"at", "value", "ease"},
 	"mask":           {"qualifier", "window", "invert"},
 	"mask.qualifier": {"hue", "sat", "luma", "soft"},
-	"mask.window":    {"shape", "x", "y", "w", "h", "feather"},
+	"mask.window":    maskWindowFields,
+	"key.garbage":    append(slices.Clone(maskWindowFields), "invert"),
 	"layer.color":    {"contrast", "gamma", "saturation"},
 }
 
