@@ -1,6 +1,8 @@
 # dalcy
 
-**Editing as Code. Define once. Render repeatedly.**
+**Editing as Code for agents. Define once. Render repeatedly.**
+
+Your agent writes the edit. dalcy checks it, renders it and checks the render.
 
 dalcy is made to be driven by an agent. Ask Claude Code or another coding agent for a cut in plain words. It writes a
 dalcy project file and runs dalcy on it, and you keep the file: you can read it, check it and render it again.
