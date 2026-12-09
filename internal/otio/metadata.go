@@ -58,9 +58,6 @@ func (b *builder) clipMetadata(c *project.PlacedClip, p part) (map[string]any, [
 			add("transform", map[string]any{"x": c.X, "y": c.Y, "scale": c.Scale, "rotate": c.Rotate})
 		}
 		if c.Key != nil {
-			add("chroma_key", map[string]any{"key": c.Key})
-		}
-		if c.Key != nil {
 			name := "chroma_key"
 			if c.Key.Luma {
 				name = "luma_key"

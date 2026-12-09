@@ -37,6 +37,13 @@ func Build(tl *project.Timeline, name string) (*Timeline, *Summary, error) {
 		return nil
 	}
 	for _, t := range tl.Tracks {
+		for i, c := range t.Clips {
+			if i > 0 && c.Overlap > 0 && t.Clips[i-1].Audio != c.Audio {
+				return nil, nil, fmt.Errorf("the blend from clip %s to clip %s joins a clip with sound to one without; OTIO would lose the sound fade", t.Clips[i-1].Name(), c.Name())
+			}
+		}
+	}
+	for _, t := range tl.Tracks {
 		kind, p := KindVideo, picture
 		if t.Kind == project.KindAudio {
 			kind, p = KindAudio, sound
@@ -156,7 +163,7 @@ func (b *builder) track(t *project.PlacedTrack, kind, name string, clips []*proj
 // blend is inside one run, with frames of the outgoing clip before it; a cut that starts or ends inside a blend, or
 // leaves the blend without its outgoing clip, is refused, since the blend could no longer be told in OTIO.
 func (b *builder) slice(spans []span) ([]any, error) {
-	var out []any
+	out := []any{}
 	cursor := 0
 	for _, sg := range b.segments {
 		for _, sp := range spans {

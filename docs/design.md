@@ -287,7 +287,7 @@ by default `<project name>.otio` beside the project (`-o` is relative to the pro
 It reads the placed timeline, so it needs no render and runs no ffmpeg beyond the media probe. It never replaces a file
 unless `--force` is given, and even then only a file that an earlier export wrote (a Timeline whose
 `metadata.dalcy.exporter` is `otio`); any other existing file is left as it is. The file is written whole or not at all. With `--plan` it exports the plan's candidate
-into the plan's own directory. It does not import. Every time is
+to `<project name>.otio` in the plan's own directory, and `-o` is refused. It does not import. Every time is
 a `RationalTime.1` of whole frames at `output.fps`.
 
 | Dalcy | OTIO |
@@ -318,7 +318,7 @@ the cut falls, and the file holds no trace of the cut but its record in `metadat
 `layer.add` with its effects, frames (those of the program at that step, before later cuts), `rect`, and a warning.
 
 The export stops with exit 1 and writes nothing for a project with `check` errors, a clip whose `speed` changes
-its length, a clip that a transition wholly covers, or a `range.cut` that starts or ends inside a transition or leaves
+its length, a clip that a transition wholly covers, a blend between a clip with sound and one without, or a `range.cut` that starts or ends inside a transition or leaves
 it without its outgoing clip. Exporting a speed change is follow-up work.
 
 ### Recording and replaying a delivery
