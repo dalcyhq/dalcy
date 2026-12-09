@@ -471,7 +471,6 @@ and its test. The first version has these:
 `color`, `curves` and `lut` change the clip's source picture, in the order the clip lists them, before bars are
 added around it and before `transform`, `opacity` and fades.
 
-<<<<<<< HEAD
 ### Masks
 
 `color`, `curves` and `lut` take a `mask` field that limits where the change shows:
@@ -497,8 +496,6 @@ to keep it exact. A clip with a mask is kept in 4:2:0 after its last grade, so t
 matte follows. A mask works on video and color clips; an image or text clip has transparency that the 4:2:0 merge would
 convert, and `check` refuses it. `feather` is a distance in pixels from the edge, found to first order for an ellipse. A draft scales
 the finished picture, so its edges are the full picture's edges scaled.
-=======
-Qualifiers, power windows, keying, speed ramps and stabilizing come after the first version (task list).
 
 ### Speed
 
@@ -507,24 +504,6 @@ A retimed clip's chain keeps the source frames its piece needs (`trim`), gives e
 repeats the last frame into a slot with none, which is source frame floor(j × p/q) at output frame j. `tpad` repeats
 the last frame to the end of the piece. A piece cut from a clip therefore shows the frames the whole clip does.
 
-<<<<<<< HEAD
-<<<<<<< HEAD
-The sound of the clip's whole source range goes through `atempo` first (a chain of 0.5 steps below 0.5), then is padded
-and cut to the clip's exact sample count. The sound effects, fades and volume that follow count samples of the retimed
-clip. `verify` does not compare a retimed clip's sound with the source at equal times, so it gives no silence warning
-for it.
->>>>>>> c6f0833 (add constant clip speed)
-=======
-The sound of exactly the clip's source range goes through `atempo` (steps of at most 2, and of 0.5 below 0.5), followed
-by silence so that `atempo` gives out its last stretch, and is then padded and cut to the clip's exact sample count.
-No sound from outside the range reaches `atempo`. The sound effects, fades and volume that follow count samples of the
-retimed clip. FFmpeg 9.1's `atempo` makes a render fail when it produces fewer than 1,024 samples and other sound
-follows, so `check` rejects a clip with sound that is faster than 1x and whose source range has fewer frames than that
-takes, and names the minimum. `verify` does not compare a retimed clip's sound with the source at equal times, so it
-gives no silence warning for it. A word that a caption takes from the clip's media is kept only where it starts before
-the source out point, even when the rounded-up last frame of the clip lasts past it.
->>>>>>> 7eb2cf3 (play exact source span at speed)
-=======
 The sound of exactly the clip's source range is read as if its sample rate were the output rate times the speed
 (`asetrate`) and resampled to the output rate (`aresample`), with silence after the range so that the resampler gives out its last stretch, cut to the range's length and then padded or cut to the clip's exact sample count. Sound
 plays like tape: its pitch follows the speed, and its length is the range's divided by the speed, whatever the length of
@@ -533,7 +512,6 @@ inputs and fails some renders on the pinned FFmpeg) is a later task. The sound e
 count samples of the retimed clip. `verify` does not compare a retimed clip's sound with the source at equal times, so
 it gives no silence warning for it. A word that a caption takes from the clip's media is kept only where it starts
 before the source out point, even when the rounded-up last frame of the clip lasts past it.
->>>>>>> d371648 (change speed of sound by resampling)
 
 ### Sound effects
 
@@ -798,12 +776,7 @@ pass in CI.
 10. **Audio finishing.** `audio_eq`, `denoise`, `duck`, two-pass loudness. *Owner sees:* the edit with music
     that dips under speech and a measured -16 LUFS.
 
-<<<<<<< HEAD
-After task 10, in order of expected use: qualifiers, keying, speed and speed
+After task 10, in order of expected use: qualifiers, keying, speed
 ramps, stabilizing, input seeking for long sources (checked frame by frame against decoding from the start),
 chunked rendering for long timelines, `dalcy ask` (if chosen), OTIO export, external
 tracking and mattes.
-=======
-After task 10, in order of expected use: qualifiers and power windows (in `gbrp`), keying, speed ramps, stabilizing, input seeking for long sources (checked frame by frame against decoding from the
-start), chunked rendering for long timelines, `dalcy ask` (if chosen), OTIO export, external tracking and mattes.
->>>>>>> c6f0833 (add constant clip speed)
