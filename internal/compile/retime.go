@@ -2,7 +2,7 @@ package compile
 
 import (
 	"fmt"
-	"strings"
+	"math"
 
 	"github.com/dalcyhq/dalcy/internal/project"
 )
@@ -21,27 +21,10 @@ func retimeHead(c *project.PlacedClip, a, b, fps int) string {
 		fps, c.In+first, c.In+last, first, rt.Q, rt.P, a, fps, b-a)
 }
 
-// tempoTail is the samples of silence that follow the source range into atempo, which keeps back the last stretch of
-// its input until more arrives and otherwise drops it.
-const tempoTail = 8192
-
-// retimeSound plays exactly the source samples [from, to) at the clip's speed and gives total samples, padded with
-// silence at the end where the tempo change leaves it short. Only silence, never source sound from outside the range,
-// follows the range into atempo.
-func retimeSound(ratio float64, from, to, total int64) string {
-	return fmt.Sprintf("apad=whole_len=%d,atrim=start_sample=%d:end_sample=%d,asetpts=PTS-STARTPTS,apad=pad_len=%d,%s,"+
-		"apad=whole_len=%d,atrim=end_sample=%d,asetpts=PTS-STARTPTS", to, from, to, tempoTail, tempo(ratio), total, total)
-}
-
-// tempo returns the atempo filters that play sound at the given speed, in steps of at most 2 and at least 0.5.
-func tempo(ratio float64) string {
-	var steps []string
-	for ; ratio > 2; ratio /= 2 {
-		steps = append(steps, "atempo=2")
-	}
-	for ; ratio < 0.5; ratio *= 2 {
-		steps = append(steps, "atempo=0.5")
-	}
-	steps = append(steps, fmt.Sprintf("atempo=%.9g", ratio))
-	return strings.Join(steps, ",")
+// retimeSound plays exactly the source samples [from, to) at the speed ratio, like tape: the samples are read as if
+// the rate were ratio times the output rate and resampled to it, so the pitch follows the speed and the length is the
+// span divided by the speed. The result is padded or cut to exactly total samples. Nothing outside the range is read.
+func retimeSound(rate int, ratio float64, from, to, total int64) string {
+	return fmt.Sprintf("apad=whole_len=%d,atrim=start_sample=%d:end_sample=%d,asetpts=PTS-STARTPTS,asetrate=%d,aresample=%d,"+
+		"apad=whole_len=%d,atrim=end_sample=%d,asetpts=PTS-STARTPTS", to, from, to, int(math.Round(float64(rate)*ratio)), rate, total, total)
 }
