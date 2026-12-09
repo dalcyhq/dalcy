@@ -25,6 +25,26 @@ type File struct {
 	Output Output            `yaml:"output"`
 	Media  map[string]string `yaml:"media"`
 	Tracks []Track           `yaml:"tracks"`
+	// Ops are edits applied in order to the program the tracks compose.
+	Ops []Op `yaml:"ops"`
+}
+
+// Op is one edit as written. `range.cut` takes From and To; `layer.add` takes the other fields too.
+type Op struct {
+	Op      string           `yaml:"op"`
+	ID      string           `yaml:"id"`
+	From    string           `yaml:"from"`
+	To      string           `yaml:"to"`
+	Effects []map[string]any `yaml:"effects"`
+	Rect    *Rect            `yaml:"rect"`
+}
+
+// Rect is a part of the picture in output pixels, from the upper left.
+type Rect struct {
+	X int `yaml:"x"`
+	Y int `yaml:"y"`
+	W int `yaml:"w"`
+	H int `yaml:"h"`
 }
 
 // Output holds the render settings.

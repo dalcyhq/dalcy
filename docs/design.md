@@ -1,7 +1,7 @@
 # dalcy design
 
 The `probe`, `check`, `render`, `graph`, `still`, `sheet`, `scope`, `measure` and `verify` commands work for cuts, transitions, keyframes,
-fades, color changes and text on several video and audio tracks ([tasks 1 to 6](#11-tasks)).
+fades, color changes, text and the `range.cut` and `layer.add` ops on several video and audio tracks ([tasks 1 to 6](#11-tasks)).
 See [Project file](#3-project-file) for the timeline format,
 [Recording and replaying a delivery](#recording-and-replaying-a-delivery) for reproducibility, and
 [Tasks](#11-tasks) for implementation milestones.
@@ -181,6 +181,25 @@ moves it from there. `style` takes `font` (a fontconfig name such as `DejaVu San
 `.ttc` file), `size` in output pixels (a twelfth of the picture height if unset) and `color` (`#RRGGBB`, `white` or
 `black`). Fontconfig replaces a name it does not know with another font without an error, so `check` cannot catch a
 misspelled name; a font file is checked.
+
+### Ops
+
+`ops` is an ordered list of edits to the program the tracks compose. Each applies to the picture and sound the one
+before it left, so its times are the program's at that step; [layered effects](layering.md) gives the model.
+
+```yaml
+ops:
+  - {op: layer.add, id: grade, from: 28s, to: 34s, effects: [{color: {saturation: 0}}]}
+  - {op: range.cut, from: 30s, to: 32s}
+```
+
+| Op | Fields | What it does |
+|---|---|---|
+| `range.cut` | `from`, `to` | Removes the range from every track and closes the gap. Blends and keyframes keep the values each surviving frame had. It may not remove all the picture. |
+| `layer.add` | `id`, `effects`, and optionally `from`, `to`, `rect` | Changes the picture of the range (all of it by default) with constant `color` `contrast`, `gamma` and `saturation`, inside `rect: {x, y, w, h}` if given. Sound is untouched. |
+
+`check` reads the ops in order and stops at the first wrong one. `render`, `still`, `sheet`, `graph` and `verify`
+work on the program after the ops.
 
 ## 4. Commands
 

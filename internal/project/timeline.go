@@ -41,6 +41,8 @@ type Timeline struct {
 	AudioRate int
 	Output    ResolvedOutput
 	Tracks    []*PlacedTrack
+	// Steps are the project's ops, in order. Tracks describe the program before them.
+	Steps []Step
 }
 
 // ResolvedOutput holds the output settings with defaults filled in. File is relative to Timeline.Dir unless
@@ -126,8 +128,8 @@ func (c *PlacedClip) Name() string {
 	return c.Path
 }
 
-// Frames returns the exclusive end frame of the composed picture.
-func (tl *Timeline) Frames() int {
+// BaseFrames returns the exclusive end frame of the picture the tracks compose, before any op.
+func (tl *Timeline) BaseFrames() int {
 	end := 0
 	for _, t := range tl.Tracks {
 		if t.Kind != KindVideo {
@@ -140,9 +142,10 @@ func (tl *Timeline) Frames() int {
 	return end
 }
 
-// SoundFrames returns the exclusive end frame of the mixed sound, which audio tracks may carry past the picture.
-func (tl *Timeline) SoundFrames() int {
-	end := tl.Frames()
+// BaseSoundFrames returns the exclusive end frame of the sound the tracks mix, which audio tracks may carry past the
+// picture, before any op.
+func (tl *Timeline) BaseSoundFrames() int {
+	end := tl.BaseFrames()
 	for _, c := range tl.Clips() {
 		end = max(end, c.End())
 	}
@@ -216,6 +219,10 @@ func (r *resolver) resolve(path string) *Timeline {
 	}
 	r.resolveOutput(tl)
 	r.resolveTracks(tl)
+	// Ops are measured against the composed program, so they are read only when it is sound.
+	if !HasErrors(r.d.out) {
+		r.resolveOps(tl)
+	}
 	r.checkOutputFile(tl)
 	return tl
 }

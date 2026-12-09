@@ -7,7 +7,7 @@ The name comes from Jeanne d'Alcy, actress and wife of Georges Méliès.
 
 `probe`, `check`, `render`, `graph`, `still`, `sheet`, `scope`, `measure` and `verify` work for cuts, dissolves and
 wipes on video and audio tracks, with gaps, image, color and text clips, keyframed position, size, rotation, opacity
-and volume, fades, and color, tone curve and lookup table changes. `AGENTS.md` tells an agent how to edit with them.
+and volume, fades, color, tone curve and lookup table changes, and ordered range cuts and color layers. `AGENTS.md` tells an agent how to edit with them.
 `docs/design.md` describes the project file and the whole editor.
 
 ## Requirements
