@@ -1,8 +1,10 @@
 package project
 
 import (
+	"cmp"
 	"fmt"
 	"math"
+	"math/bits"
 	"slices"
 	"strconv"
 	"strings"
@@ -39,6 +41,12 @@ type VideoCodec struct {
 	ChunkJoin bool
 	// NVENC is the NVIDIA hardware encoder for the codec, or nil when there is none.
 	NVENC *HardwareEncoder
+	// Profiles is set for an edit or archive codec. Such a codec has no crf, preset or threads: its quality comes from
+	// the profile the project names, or DefaultProfile.
+	Profiles       []VideoProfile
+	DefaultProfile string
+	// MinWidth and MinHeight are the smallest picture the encoder writes; below it ffmpeg writes no file.
+	MinWidth, MinHeight int
 }
 
 // HardwareNVENC is the one `output.video.hardware` value; unset means software encoding.
@@ -95,6 +103,45 @@ func (h *HardwareEncoder) Refusal(w, ht int) string {
 	return ""
 }
 
+// VideoProfile is one profile of an edit or archive codec, every value measured with ffprobe on a named fixture.
+type VideoProfile struct {
+	// Name is the project file's `output.video.profile`.
+	Name string
+	// Args are the encoder options that choose the profile, placed after `-c:v`.
+	Args []string
+	// PixFmt is the `-pix_fmt` the compiler writes.
+	PixFmt string
+	// ProbePixFmt and ProbeProfile are what ffprobe reports for a file of the profile; ProbeProfile is empty when
+	// ffprobe reports none. They differ from PixFmt where the encoder widens the picture, as ProRes 4444 does.
+	ProbePixFmt, ProbeProfile string
+	// Tag is the QuickTime sample entry tag of a .mov file of the profile.
+	Tag string
+	// MilliBytesPerPixel is the worst case size of one picture pixel in thousandths of a byte, rounded up from the
+	// most any frame took in the `bpp` measurement (noise in every plane, 1920x1080).
+	MilliBytesPerPixel uint64
+}
+
+// LookupProfile returns the profile called name; an empty name is the codec's default.
+func (c *VideoCodec) LookupProfile(name string) (*VideoProfile, bool) {
+	name = cmp.Or(name, c.DefaultProfile)
+	i := slices.IndexFunc(c.Profiles, func(p VideoProfile) bool { return p.Name == name })
+	if i < 0 {
+		return nil, false
+	}
+	return &c.Profiles[i], true
+}
+
+// ProfileNames lists the profile names, default first.
+func (c *VideoCodec) ProfileNames() []string {
+	names := []string{c.DefaultProfile}
+	for _, p := range c.Profiles {
+		if p.Name != c.DefaultProfile {
+			names = append(names, p.Name)
+		}
+	}
+	return names
+}
+
 var x264Presets = []string{"placebo", "veryslow", "slower", "slow", "medium", "fast", "faster", "veryfast", "superfast", "ultrafast"}
 
 // DefaultVideoCodec and DefaultAudioCodec are used when the project names no codec.
@@ -116,6 +163,86 @@ var VideoCodecs = []VideoCodec{
 	{Name: "vp9", Encoder: "libvpx-vp9", ProbeName: "vp9", CRFMax: 63, DefaultCRF: 30, DefaultPreset: "2",
 		DraftPreset: "8", Presets: numbers(0, 8), PresetFlag: "-cpu-used",
 		PresetScale: "libvpx cpu-used, lower is slower", Extra: []string{"-b:v", "0", "-row-mt", "1"}, Threads: true},
+	{Name: "prores", Encoder: "prores_ks", ProbeName: "prores", DefaultProfile: "hq", Profiles: []VideoProfile{
+		proRes("proxy", 0, "yuv422p10le", "yuv422p10le", "Proxy", "apco", 200),
+		proRes("lt", 1, "yuv422p10le", "yuv422p10le", "LT", "apcs", 300),
+		proRes("standard", 2, "yuv422p10le", "yuv422p10le", "Standard", "apcn", 500),
+		proRes("hq", 3, "yuv422p10le", "yuv422p10le", "HQ", "apch", 700),
+		proRes("4444", 4, "yuv444p10le", "yuv444p12le", "4444", "ap4h", 1200),
+		proRes("4444xq", 5, "yuv444p10le", "yuv444p12le", "XQ", "ap4x", 1200),
+	}},
+	{Name: "dnxhr", Encoder: "dnxhd", ProbeName: "dnxhd", DefaultProfile: "hq", MinWidth: MinDNxHRWidth, MinHeight: MinDNxHRHeight,
+		Profiles: []VideoProfile{
+			dnxhr("lb", "yuv422p", "DNXHR LB", 100),
+			dnxhr("sq", "yuv422p", "DNXHR SQ", 300),
+			dnxhr("hq", "yuv422p", "DNXHR HQ", 500),
+			dnxhr("hqx", "yuv422p10le", "DNXHR HQX", 500),
+			dnxhr("444", "yuv444p10le", "DNXHR 444", 900),
+		}},
+	{Name: "ffv1", Encoder: "ffv1", ProbeName: "ffv1", DefaultProfile: "420", Profiles: []VideoProfile{
+		ffv1("420", "yuv420p", 1600),
+		ffv1("422-10", "yuv422p10le", 2300),
+		ffv1("444", "yuv444p", 3200),
+	}},
+}
+
+// MinDNxHRWidth and MinDNxHRHeight are the smallest picture the dnxhd encoder writes. A sweep of testsrc2 at 17 sizes
+// wrote every size from 256x144 and from 1280x128, and ffmpeg refused 128x72 and 1280x64 with "input must be at least
+// 256x120".
+const (
+	MinDNxHRWidth  = 256
+	MinDNxHRHeight = 120
+)
+
+func proRes(name string, n int, pix, probePix, probe, tag string, milli uint64) VideoProfile {
+	return VideoProfile{Name: name, Args: []string{"-profile:v", strconv.Itoa(n)}, PixFmt: pix, ProbePixFmt: probePix,
+		ProbeProfile: probe, Tag: tag, MilliBytesPerPixel: milli}
+}
+
+func dnxhr(name, pix, probe string, milli uint64) VideoProfile {
+	return VideoProfile{Name: name, Args: []string{"-profile:v", "dnxhr_" + name}, PixFmt: pix, ProbePixFmt: pix,
+		ProbeProfile: probe, Tag: "AVdh", MilliBytesPerPixel: milli}
+}
+
+// ffv1 sets level 3, the multithreaded slice format. ffprobe reports no profile for it, and the file has no tag a
+// check can read.
+func ffv1(name, pix string, milli uint64) VideoProfile {
+	return VideoProfile{Name: name, Args: []string{"-level", "3"}, PixFmt: pix, ProbePixFmt: pix, MilliBytesPerPixel: milli}
+}
+
+// EditMeasured names the fixtures behind the profile table, for the guide: every pixel format, profile name and tag
+// was read with ffprobe from a file ffmpeg wrote from them, and the tests repeat that for every row.
+const EditMeasured = "an ffmpeg testsrc2 picture (1280x720, 25 fps, 0.4 s) with a sine tone, each profile written and read back with ffprobe; " +
+	"the sizes per pixel from noise in every plane at 1920x1080 over 6 frames; the smallest DNxHR picture from a sweep of 17 sizes"
+
+// MaxEditFileBytes is the largest file an edit or archive codec may be estimated to write. A project over it is
+// refused when it loads, before ffmpeg runs.
+const MaxEditFileBytes uint64 = 64 << 30
+
+// EditFileBytes estimates the size of a render with an edit or archive codec: the picture at the profile's worst case
+// size per pixel plus the sound at its sample size. It saturates instead of overflowing.
+func EditFileBytes(p *VideoProfile, ac *AudioCodec, width, height, frames, soundFrames, fps, rate int) uint64 {
+	picture := mulSat(mulSat(uint64(width), uint64(height)), mulSat(uint64(frames), p.MilliBytesPerPixel)) / 1000
+	if fps <= 0 {
+		return picture
+	}
+	sound := mulSat(mulSat(uint64(soundFrames), uint64(rate)), uint64(MixChannels*ac.SampleBytes)) / uint64(fps)
+	return addSat(picture, sound)
+}
+
+func mulSat(a, b uint64) uint64 {
+	hi, lo := bits.Mul64(a, b)
+	if hi != 0 {
+		return math.MaxUint64
+	}
+	return lo
+}
+
+func addSat(a, b uint64) uint64 {
+	if a+b < a {
+		return math.MaxUint64
+	}
+	return a + b
 }
 
 // MixLayout is the channel layout of every mix dalcy renders, and MixChannels its channel count.
@@ -134,7 +261,12 @@ type AudioCodec struct {
 	Rates []int
 	// Layouts lists the mix channel layouts the encoder writes as they are.
 	Layouts []string
+	// SampleBytes is the size of one sample of one channel for a codec without a bitrate, and 0 for a codec with one.
+	SampleBytes int
 }
+
+// Lossless reports whether the codec has no bitrate: PCM writes every sample at a fixed size.
+func (c *AudioCodec) Lossless() bool { return c.SampleBytes > 0 }
 
 // AudioFormat is the sample rate and channel layout an encoder writes.
 type AudioFormat struct {
@@ -176,7 +308,13 @@ var AudioCodecs = []AudioCodec{
 		Layouts: []string{MixLayout}},
 	{Name: "opus", Encoder: "libopus", ProbeName: "opus", DefaultBitrate: "128k", Rates: []int{48000},
 		Layouts: []string{MixLayout}},
+	{Name: "pcm16", Encoder: "pcm_s16le", ProbeName: "pcm_s16le", Rates: pcmRates, Layouts: []string{MixLayout}, SampleBytes: 2},
+	{Name: "pcm24", Encoder: "pcm_s24le", ProbeName: "pcm_s24le", Rates: pcmRates, Layouts: []string{MixLayout}, SampleBytes: 3},
+	{Name: "pcm32f", Encoder: "pcm_f32le", ProbeName: "pcm_f32le", Rates: pcmRates, Layouts: []string{MixLayout}, SampleBytes: 4},
 }
+
+// pcmRates are the sample rates tested with every PCM codec in a .mov file.
+var pcmRates = []int{8000, 11025, 12000, 16000, 22050, 24000, 32000, 44100, 48000, 64000, 88200, 96000, 176400, 192000}
 
 func joinInts(v []int) string {
 	s := make([]string, len(v))
@@ -201,8 +339,11 @@ type Container struct {
 // Containers lists the output file types.
 var Containers = []Container{
 	{Ext: "mp4", Formats: "mov,mp4,m4a,3gp,3g2,mj2", Video: []string{"h264", "h265", "av1", "vp9"}, Audio: []string{"aac", "opus"}, FastStart: true},
-	{Ext: "mkv", Formats: "matroska,webm", Video: []string{"h264", "h265", "av1", "vp9"}, Audio: []string{"aac", "opus"}},
+	{Ext: "mkv", Formats: "matroska,webm", Video: []string{"h264", "h265", "av1", "vp9", "ffv1"},
+		Audio: []string{"aac", "opus", "pcm16", "pcm24", "pcm32f"}},
 	{Ext: "webm", Formats: "matroska,webm", Video: []string{"av1", "vp9"}, Audio: []string{"opus"}},
+	{Ext: "mov", Formats: "mov,mp4,m4a,3gp,3g2,mj2", Video: []string{"h264", "prores", "dnxhr"},
+		Audio: []string{"aac", "pcm16", "pcm24", "pcm32f"}, FastStart: true},
 }
 
 // LookupVideo returns the video codec called name.

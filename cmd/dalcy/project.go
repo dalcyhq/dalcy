@@ -148,6 +148,9 @@ func (a *app) check(ctx context.Context) int {
 	if err := compile.HardwareRefusal(ctx, tools, tl, a.draft); err != nil {
 		return a.fail(exitProject, "hardware", err)
 	}
+	if err := compile.EditSizeRefusal(tl, a.draft); err != nil {
+		return a.fail(exitProject, "size", err)
+	}
 	var copied *copyInfo
 	if tl.Output.Copy {
 		if copied, code = a.copyCheck(ctx, tl); copied == nil {
@@ -237,6 +240,9 @@ func (a *app) render(ctx context.Context) int {
 
 	if err := compile.HardwareRefusal(ctx, tools, tl, a.draft); err != nil {
 		return a.fail(exitProject, "hardware", err)
+	}
+	if err := compile.EditSizeRefusal(tl, a.draft); err != nil {
+		return a.fail(exitProject, "size", err)
 	}
 	if code := a.stabilize(ctx, tools, tl); code != exitOK {
 		return code

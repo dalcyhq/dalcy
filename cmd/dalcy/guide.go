@@ -345,6 +345,12 @@ func codecsText() (string, error) {
 		if c.ChunkJoin {
 			join = "yes"
 		}
+		if len(c.Profiles) > 0 {
+			fmt.Fprintf(&b, "- `%s` (ffmpeg %s): `profile` is one of %s (default `%s`); it has no `crf` or `preset`. "+
+				"%s. Picture size: %s. `--chunks`: no.\n", c.Name, c.Encoder, backticked(c.ProfileNames()), c.DefaultProfile,
+				profileFormats(&c), minSize(&c))
+			continue
+		}
 		fmt.Fprintf(&b, "- `%s` (ffmpeg %s): `crf` 0 to %d, default %d. `preset` (%s) is one of %s, default `%s`; "+
 			"`--draft` uses `%s`. `--chunks`: %s.\n", c.Name, c.Encoder, c.CRFMax, c.DefaultCRF, c.PresetScale,
 			backticked(c.Presets), c.DefaultPreset, c.DraftPreset, join)
@@ -356,6 +362,11 @@ func codecsText() (string, error) {
 		for i, r := range c.Rates {
 			rates[i] = fmt.Sprint(r)
 		}
+		if c.Lossless() {
+			fmt.Fprintf(&b, "- `%s` (ffmpeg %s): no `bitrate`, %d bytes a sample; `audio_rate` one of %s.\n", c.Name, c.Encoder,
+				c.SampleBytes, backticked(rates))
+			continue
+		}
 		fmt.Fprintf(&b, "- `%s` (ffmpeg %s): `bitrate` default %s; `audio_rate` one of %s.\n", c.Name, c.Encoder,
 			c.DefaultBitrate, backticked(rates))
 	}
@@ -364,6 +375,10 @@ func codecsText() (string, error) {
 	for _, c := range project.Containers {
 		fmt.Fprintf(&b, "- `.%s` holds video %s and sound %s.\n", c.Ext, backticked(c.Video), backticked(c.Audio))
 	}
+	fmt.Fprintf(&b, "\nA render with an edit or archive codec (%s) is refused when the project loads if its estimated file passes %s: "+
+		"the picture at the largest size per pixel of the profile (measured from noise, so real footage is smaller) plus the "+
+		"sound. Measured with %s. Only the profiles listed here were measured.\n",
+		strings.Join(project.EditCodecNames(), ", "), gibibytes(project.MaxEditFileBytes), project.EditMeasured)
 	fmt.Fprintf(&b, "\nAny other extension takes only `%s` with `%s`.\n", project.DefaultVideoCodec, project.DefaultAudioCodec)
 	return b.String(), nil
 }
@@ -417,6 +432,32 @@ func nvencText() string {
 		"n9.1-16-gc287508: a 96-frame render passed `verify`.\n")
 	return b.String()
 }
+
+// profileFormats lists each profile's pixel format and size per pixel, as written and as ffprobe reports it.
+func profileFormats(c *project.VideoCodec) string {
+	var parts []string
+	for _, p := range c.Profiles {
+		probe := p.ProbePixFmt
+		if probe != p.PixFmt {
+			probe = p.PixFmt + " written, " + probe + " read"
+		}
+		name := p.ProbeProfile
+		if name == "" {
+			name = "no name"
+		}
+		parts = append(parts, fmt.Sprintf("`%s` %s (ffprobe %q, up to %.1f bytes a pixel)", p.Name, probe, name, float64(p.MilliBytesPerPixel)/1000))
+	}
+	return "Profiles: " + strings.Join(parts, "; ")
+}
+
+func minSize(c *project.VideoCodec) string {
+	if c.MinWidth == 0 {
+		return "any even size"
+	}
+	return fmt.Sprintf("at least %dx%d", c.MinWidth, c.MinHeight)
+}
+
+func gibibytes(n uint64) string { return fmt.Sprintf("%d GiB", n>>30) }
 
 func floatNames(v []float64) []string {
 	out := make([]string, len(v))

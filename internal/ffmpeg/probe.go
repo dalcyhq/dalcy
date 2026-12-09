@@ -63,6 +63,8 @@ type VideoStream struct {
 	FirstPTSKnown bool  `json:"first_pts_known,omitempty"`
 	// PixFmt is the pixel format, such as yuv420p.
 	PixFmt string `json:"pix_fmt,omitempty"`
+	// Profile is the codec profile ffprobe reports, such as `HQ`; it is empty when ffprobe reports none or `unknown`.
+	Profile string `json:"profile,omitempty"`
 	// ColorSpace and ColorRange are the matrix and range the stream says it is coded in, as ffprobe names them (`bt709`,
 	// `smpte170m`, `tv`, `pc`), or empty when it says nothing.
 	ColorSpace string `json:"color_space,omitempty"`
@@ -129,7 +131,7 @@ func roundRatio(a, b int64) int {
 }
 
 // cacheVersion changes when Probe describes a file differently, so that older cache entries are not used.
-const cacheVersion = 10
+const cacheVersion = 11
 
 // Prober reads media files with ffprobe and keeps the results in an optional cache directory, keyed by absolute
 // path, size and modification time.
@@ -338,6 +340,7 @@ type probeOutput struct {
 		RFrameRate   string `json:"r_frame_rate"`
 		AvgFrameRate string `json:"avg_frame_rate"`
 		PixFmt       string `json:"pix_fmt"`
+		Profile      string `json:"profile"`
 		ColorSpace   string `json:"color_space"`
 		ColorRange   string `json:"color_range"`
 		ChromaLoc    string `json:"chroma_location"`
@@ -381,7 +384,7 @@ func parseProbe(path string, b []byte) (*MediaInfo, error) {
 			info.Video = &VideoStream{
 				Codec: s.CodecName, Tag: s.CodecTag, Width: s.Width, Height: s.Height,
 				RateNum: num, RateDen: den, Frames: frames, Duration: parseFloat(s.Duration),
-				StartTime: parseFloat(s.StartTime), PixFmt: s.PixFmt, ColorSpace: s.ColorSpace, ColorRange: s.ColorRange, ChromaLocation: unspecifiedToEmpty(s.ChromaLoc), AlphaMode: s.Tags.AlphaMode == "1",
+				StartTime: parseFloat(s.StartTime), PixFmt: s.PixFmt, Profile: unknownToEmpty(s.Profile), ColorSpace: s.ColorSpace, ColorRange: s.ColorRange, ChromaLocation: unspecifiedToEmpty(s.ChromaLoc), AlphaMode: s.Tags.AlphaMode == "1",
 				ConstantRate: num > 0 && den > 0 && avgNum*den == num*avgDen,
 			}
 			tickNum, tickDen := parseRate(s.TimeBase)
@@ -430,4 +433,12 @@ func unspecifiedToEmpty(loc string) string {
 		return ""
 	}
 	return loc
+}
+
+// unknownToEmpty turns ffprobe's `unknown` profile into an empty one.
+func unknownToEmpty(s string) string {
+	if s == "unknown" {
+		return ""
+	}
+	return s
 }

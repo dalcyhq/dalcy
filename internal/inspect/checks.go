@@ -18,6 +18,7 @@ const (
 	CheckFormat       CheckName = "format"
 	CheckContainer    CheckName = "container"
 	CheckCodecTag     CheckName = "codec_tag"
+	CheckProfile      CheckName = "profile"
 	CheckBlack        CheckName = "black"
 	CheckSilence      CheckName = "silence"
 	CheckCuts         CheckName = "cuts"
@@ -61,6 +62,8 @@ func Catalog() []CheckInfo {
 		{CheckContainer, "", StatusFail, "ffprobe's format name differs from the one the output file's extension names (" +
 			strings.Join(project.ContainerExts(), ", ") + "); another extension is not compared"},
 		{CheckCodecTag, tagNeeds(), StatusWarn, "the video's MP4 tag is not the one QuickTime and Safari need"},
+		{CheckProfile, "output.video.codec " + strings.Join(project.EditCodecNames(), " or "), StatusFail,
+			"ffprobe's pixel format, its profile name where it reports one, or in a .mov file its video tag differs from the ones the project's profile writes; a file whose probe has no pixel format reports 'not measured'"},
 		{CheckBlack, "", StatusWarn, fmt.Sprintf("a black range of %g s or more lies where a media clip or first-track image should show", RangeSeconds)},
 		{CheckSilence, "", StatusWarn, fmt.Sprintf("a silent range of %g s or more lies where a clip's source has sound at %g dB or louder", RangeSeconds, audibleDB)},
 		{CheckCuts, "", StatusWarn, "no cut is detected within " + frames + " of a hard cut between two media files on the first track"},

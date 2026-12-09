@@ -65,7 +65,9 @@ type ResolvedOutput struct {
 	Preset     string
 	// Hardware is `output.video.hardware`, empty for software encoding. CRF and Preset then hold the hardware
 	// encoder's quality value and preset.
-	Hardware     string
+	Hardware string
+	// Profile is the profile of an edit or archive video codec, and empty for the others.
+	Profile      string
 	AudioCodec   string
 	AudioBitrate string
 	// Container is the output file's extension without the dot, lower case.
@@ -352,6 +354,7 @@ func (r *resolver) resolve(path string) *Timeline {
 	// Ops are measured against the composed program, so they are read only when it is sound.
 	if !HasErrors(r.d.out) {
 		r.resolveOps(tl)
+		r.checkEditSize(tl)
 	}
 	r.resolveCaptions(tl)
 	r.checkOutputFile(tl)
@@ -403,26 +406,10 @@ func (r *resolver) resolveOutput(tl *Timeline) {
 		vc, _ = LookupVideo(DefaultVideoCodec)
 	}
 	tl.Output.VideoCodec = vc.Name
-	tl.Output.CRF = vc.DefaultCRF
-	tl.Output.Preset = vc.DefaultPreset
-	crfMin, crfMax, presets, presetScale := 0, vc.CRFMax, vc.Presets, vc.PresetScale
-	if hw := r.resolveHardware(tl, vp, vc, o.Video.Hardware); hw != nil {
-		tl.Output.Hardware = o.Video.Hardware
-		tl.Output.CRF, tl.Output.Preset = hw.DefaultCQ, hw.DefaultPreset
-		crfMin, crfMax, presets, presetScale = 1, hw.CQMax, hw.Presets, hw.Encoder+", p1 is fastest"
-	}
-	if o.Video.CRF != nil {
-		tl.Output.CRF = *o.Video.CRF
-		if tl.Output.CRF < crfMin || tl.Output.CRF > crfMax {
-			r.d.errorf(CodeInvalid, vp.child("crf"), "crf %d is outside %d-%d for %s", tl.Output.CRF, crfMin, crfMax, vc.Name)
-		}
-	}
-	if o.Video.Preset != "" {
-		if !slices.Contains(presets, o.Video.Preset) {
-			r.d.errorf(CodeInvalid, vp.child("preset"), "unknown %s preset %q (%s); use %s", vc.Name, o.Video.Preset, presetScale,
-				strings.Join(presets, ", "))
-		}
-		tl.Output.Preset = o.Video.Preset
+	if len(vc.Profiles) > 0 {
+		r.resolveEditVideo(tl, vp, o.Video, vc)
+	} else {
+		r.resolveVideoQuality(tl, vp, o.Video, vc)
 	}
 
 	ap := op.child("audio")
@@ -456,7 +443,9 @@ func (r *resolver) resolveOutput(tl *Timeline) {
 	}
 	tl.Output.Limiter = o.Limiter
 	tl.Output.AudioBitrate = ac.DefaultBitrate
-	if o.Audio.Bitrate != "" {
+	if o.Audio.Bitrate != "" && ac.Lossless() {
+		r.d.errorf(CodeInvalid, ap.child("bitrate"), "%s has no bitrate; it writes every sample whole", ac.Name)
+	} else if o.Audio.Bitrate != "" {
 		if !bitrateRe.MatchString(o.Audio.Bitrate) {
 			r.d.errorf(CodeInvalid, ap.child("bitrate"), "invalid bitrate %q, such as 192k", o.Audio.Bitrate)
 		}
@@ -467,7 +456,7 @@ func (r *resolver) resolveOutput(tl *Timeline) {
 // resolveHardware returns the hardware encoder that `output.video.hardware` names for the codec, or nil when the
 // field is unset or the codec has none. The picture size is not checked here, because the loader serves commands that
 // encode nothing; compile.HardwareRefusal checks the size a render encodes.
-func (r *resolver) resolveHardware(tl *Timeline, vp fieldPath, vc *VideoCodec, name string) *HardwareEncoder {
+func (r *resolver) resolveHardware(vp fieldPath, vc *VideoCodec, name string) *HardwareEncoder {
 	hp := vp.child("hardware")
 	switch {
 	case name == "":
@@ -493,6 +482,93 @@ func nvencCodecs() string {
 	return strings.Join(names, ", ")
 }
 
+// resolveVideoQuality sets the crf and preset of an encoder that has them, software or hardware.
+func (r *resolver) resolveVideoQuality(tl *Timeline, vp fieldPath, v VideoOutput, vc *VideoCodec) {
+	if v.Profile != "" {
+		r.d.errorf(CodeInvalid, vp.child("profile"), "%s has no profiles; profile is for %s", vc.Name, strings.Join(EditCodecNames(), ", "))
+	}
+	tl.Output.CRF = vc.DefaultCRF
+	tl.Output.Preset = vc.DefaultPreset
+	crfMin, crfMax, presets, presetScale := 0, vc.CRFMax, vc.Presets, vc.PresetScale
+	if hw := r.resolveHardware(vp, vc, v.Hardware); hw != nil {
+		tl.Output.Hardware = v.Hardware
+		tl.Output.CRF, tl.Output.Preset = hw.DefaultCQ, hw.DefaultPreset
+		crfMin, crfMax, presets, presetScale = 1, hw.CQMax, hw.Presets, hw.Encoder+", p1 is fastest"
+	}
+	if v.CRF != nil {
+		tl.Output.CRF = *v.CRF
+		if tl.Output.CRF < crfMin || tl.Output.CRF > crfMax {
+			r.d.errorf(CodeInvalid, vp.child("crf"), "crf %d is outside %d-%d for %s", tl.Output.CRF, crfMin, crfMax, vc.Name)
+		}
+	}
+	if v.Preset != "" {
+		if !slices.Contains(presets, v.Preset) {
+			r.d.errorf(CodeInvalid, vp.child("preset"), "unknown %s preset %q (%s); use %s", vc.Name, v.Preset, presetScale,
+				strings.Join(presets, ", "))
+		}
+		tl.Output.Preset = v.Preset
+	}
+}
+
+// resolveEditVideo sets the profile of an edit or archive codec and refuses the settings it has no use for and a
+// picture it cannot write.
+func (r *resolver) resolveEditVideo(tl *Timeline, vp fieldPath, v VideoOutput, vc *VideoCodec) {
+	if v.CRF != nil {
+		r.d.errorf(CodeInvalid, vp.child("crf"), "%s has no crf; its quality is the profile, one of %s", vc.Name, strings.Join(vc.ProfileNames(), ", "))
+	}
+	r.resolveHardware(vp, vc, v.Hardware) // an edit codec has no hardware encoder, so a named one is refused
+	if v.Preset != "" {
+		r.d.errorf(CodeInvalid, vp.child("preset"), "%s has no preset; its quality is the profile, one of %s", vc.Name, strings.Join(vc.ProfileNames(), ", "))
+	}
+	p, ok := vc.LookupProfile(v.Profile)
+	if !ok {
+		r.d.errorf(CodeInvalid, vp.child("profile"), "unknown %s profile %q; use %s", vc.Name, v.Profile, strings.Join(vc.ProfileNames(), ", "))
+		return
+	}
+	tl.Output.Profile = p.Name
+	if tl.Width > 0 && tl.Height > 0 && (tl.Width < vc.MinWidth || tl.Height < vc.MinHeight) {
+		r.d.errorf(CodeInvalid, fieldPath{"output", "size"}, "%s writes pictures of at least %dx%d, not %dx%d", vc.Name, vc.MinWidth, vc.MinHeight, tl.Width, tl.Height)
+	}
+}
+
+// EditCodecNames lists the video codecs that take a profile.
+func EditCodecNames() []string {
+	var names []string
+	for _, c := range VideoCodecs {
+		if len(c.Profiles) > 0 {
+			names = append(names, c.Name)
+		}
+	}
+	return names
+}
+
+// checkEditSize refuses a render of an edit or archive codec whose estimated file passes MaxEditFileBytes. It runs
+// once the timeline's length is known.
+func (r *resolver) checkEditSize(tl *Timeline) {
+	vc, _ := LookupVideo(tl.Output.VideoCodec)
+	ac, _ := LookupAudio(tl.Output.AudioCodec)
+	if len(vc.Profiles) == 0 || ac == nil {
+		return
+	}
+	p, ok := vc.LookupProfile(tl.Output.Profile)
+	if !ok {
+		return
+	}
+	est := EditFileBytes(p, ac, tl.Width, tl.Height, tl.Frames(), tl.SoundFrames(), tl.FPS, tl.AudioRate)
+	if est > MaxEditFileBytes {
+		r.d.errorf(CodeInvalid, fieldPath{"output"}.child("video").child("profile"),
+			"%s %s at %dx%d for %d frames would write about %s, over the limit of %s; use a shorter timeline, a smaller size or a lower profile",
+			vc.Name, p.Name, tl.Width, tl.Height, tl.Frames(), byteSize(est), byteSize(MaxEditFileBytes))
+	}
+}
+
+func byteSize(n uint64) string {
+	if n == math.MaxUint64 {
+		return "more than 16 EiB"
+	}
+	return fmt.Sprintf("%.1f GiB", float64(n)/(1<<30))
+}
+
 // copyEncoding names the encoding settings that o sets; `output.copy` refuses all of them.
 func copyEncoding(o Output) []string {
 	var set []string
@@ -501,7 +577,8 @@ func copyEncoding(o Output) []string {
 		set  bool
 	}{
 		{"output.video.codec", o.Video.Codec != ""}, {"output.video.crf", o.Video.CRF != nil},
-		{"output.video.preset", o.Video.Preset != ""}, {"output.video.hardware", o.Video.Hardware != ""}, {"output.audio.codec", o.Audio.Codec != ""},
+		{"output.video.preset", o.Video.Preset != ""}, {"output.video.hardware", o.Video.Hardware != ""},
+		{"output.video.profile", o.Video.Profile != ""}, {"output.audio.codec", o.Audio.Codec != ""},
 		{"output.audio.bitrate", o.Audio.Bitrate != ""}, {"output.loudness", o.Loudness != nil}, {"output.limiter", o.Limiter},
 	} {
 		if f.set {

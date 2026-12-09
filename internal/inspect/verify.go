@@ -85,6 +85,9 @@ func Verify(ctx context.Context, tools *ffmpeg.Tools, tl *project.Timeline, file
 		ac.ProbeName, af.Rate, af.Channels)
 	r.expect(got == expected, CheckFormat, "file is %s; output says %s", got, expected)
 	r.checkContainer(tl, m)
+	if p, ok := vc.LookupProfile(tl.Output.Profile); ok && len(vc.Profiles) > 0 {
+		r.checkProfile(tl, m, vc, p)
+	}
 
 	r.checkBlack(tl, m)
 	if err := r.checkSilence(ctx, tools, tl, m); err != nil {
@@ -395,4 +398,24 @@ func (r *Report) checkLoudness(tl *project.Timeline, m *Measurement) {
 	}
 	r.expect(math.Abs(m.Loudness.Integrated-want) <= LoudnessTolerance, CheckLoudness,
 		"integrated loudness is %.1f LUFS; output.loudness is %g, within %g LU", m.Loudness.Integrated, want, LoudnessTolerance)
+}
+
+// checkProfile compares the file's pixel format, profile name and, in a .mov file, video tag with the profile the
+// project asked for. The compiler writes them from the same table row. ffprobe names no profile for some codecs
+// (FFV1), and a Matroska file has no tag a probe can read, so those are compared as absent. A file whose probe has no
+// pixel format was not measured.
+func (r *Report) checkProfile(tl *project.Timeline, m *Measurement, vc *project.VideoCodec, p *project.VideoProfile) {
+	if m.PixFmt == "" {
+		r.add(CheckProfile, StatusPass, "not measured: ffprobe reported no pixel format")
+		return
+	}
+	got := fmt.Sprintf("%s, profile name %q", m.PixFmt, m.Profile)
+	want := fmt.Sprintf("%s, profile name %q", p.ProbePixFmt, p.ProbeProfile)
+	ok := m.PixFmt == p.ProbePixFmt && m.Profile == p.ProbeProfile
+	if tl.Output.Container == "mov" && p.Tag != "" {
+		got += fmt.Sprintf(", tag %q", m.VideoTag)
+		want += fmt.Sprintf(", tag %q", p.Tag)
+		ok = ok && m.VideoTag == p.Tag
+	}
+	r.expect(ok, CheckProfile, "file is %s; %s %s writes %s", got, vc.Name, p.Name, want)
 }

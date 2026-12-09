@@ -613,14 +613,34 @@ the guide read the same values. The container comes from the extension of `outpu
 | `av1` | libsvtav1 | 0-63 (30) | `0`-`13` (`8`) | `12` | refused |
 | `vp9` | libvpx-vp9 with `-b:v 0 -row-mt 1` | 0-63 (30) | `0`-`8` as `-cpu-used` (`2`) | `8` | refused |
 
+Three more video codecs are for editing and archive. They take `output.video.profile` in place of `crf` and `preset`,
+and a project that sets `crf` or `preset` with one, or `profile` with another codec, is refused when it loads.
+
+| `output.video.codec` | Encoder | `profile` (default first) | Pixel format written | `--chunks` |
+|---|---|---|---|---|
+| `prores` | prores_ks | `hq`, `proxy`, `lt`, `standard`, `4444`, `4444xq` | `yuv422p10le`; `4444` and `4444xq` `yuv444p10le`, which ffprobe reads as `yuv444p12le` | refused |
+| `dnxhr` | dnxhd, `dnxhr_*` | `hq`, `lb`, `sq`, `hqx`, `444` | `yuv422p`; `hqx` `yuv422p10le`; `444` `yuv444p10le` | refused |
+| `ffv1` | ffv1, level 3 | `420`, `422-10`, `444` | `yuv420p`, `yuv422p10le`, `yuv444p` | refused |
+
+The compiler always passes the profile's pixel format, because prores_ks converts any other format to `yuv422p10le`
+without a message and dnxhd writes no file for a format its profile does not take. dnxhd also writes nothing below
+256x120, so the loader refuses a smaller `output.size`, and `--draft` refuses a draft picture below it. ffprobe reports
+a profile name for ProRes and DNxHR and none for FFV1. Each profile has a worst case bytes per pixel, measured from
+noise in every plane. The loader estimates the file as the picture at that figure plus the PCM sound and refuses a
+project over `MaxEditFileBytes` (64 GiB) before ffmpeg runs.
+
+`output.audio.codec` also takes `pcm16`, `pcm24` and `pcm32f` (signed 16 and 24 bit and 32 bit float, little endian),
+which have no `bitrate`. `.mov` holds `h264`, `prores` and `dnxhr` with `aac` or PCM, and `.mkv` also holds `ffv1`
+and PCM. ProRes in MP4 writes no file, so `.mp4` and `.webm` refuse the edit codecs and PCM.
+
 `output.audio.codec` is `aac` (192k default) or `opus` (libopus, 128k default). Each audio codec's row lists the
 `audio_rate` values and mix layouts it writes as they are, and `AudioCodec.Output` is the one rule the loader, the
 encoder arguments and the format check read. A rate outside the row is refused when the project loads, never
 resampled. FFmpeg's AAC encoder fails at rates outside the MPEG-4 list (30000 and 192000, for example). libopus
 encodes from 8000 to 48000 Hz, but an Opus file always plays and probes at 48000 Hz, so Opus takes only 48000. Every
-mix is stereo. `.mp4` and `.mkv` hold every combination;
+mix is stereo. `.mp4` holds `h264`, `h265`, `av1` and `vp9` with `aac` or `opus`, and `.mkv` holds those too;
 `.webm` holds `av1` or `vp9` with `opus`. A file name that is none of the three keeps working for `h264` with `aac`.
-`-movflags +faststart` is added for `.mp4` only. The picture graph is the same for every codec.
+`-movflags +faststart` is added for `.mp4` and `.mov`. The picture graph is the same for every codec.
 
 The same crf does not give the same quality or size across encoders. dalcy does not offer bitrate targets or two-pass
 encoding. AV1 and VP9 render several times slower than H.264 at their default presets. With the pinned FFmpeg, two
@@ -1219,7 +1239,8 @@ and writes JSON:
 | Length | video differs from its composed picture length by more than 1 frame, or audio differs from its resolved mix length by more than 1 frame plus 21 ms (one AAC frame) |
 | Frame count | decoded video frame count differs from the exclusive end frame of the composed picture |
 | Size, rate, codecs | they differ from `output`; ffprobe names the H.265 codec `hevc`, which the check accepts for `h265` |
-| Container | the file's container is not the one its extension names (`.mp4`, `.mkv`, `.webm`); another extension passes |
+| Container | the file's container is not the one its extension names (`.mp4`, `.mov`, `.mkv`, `.webm`); another extension passes |
+| Profile | for `prores`, `dnxhr` and `ffv1`, ffprobe's pixel format, profile name or (in a `.mov` file) video tag differs from the profile's; a probe with no pixel format reports "not measured" |
 | Codec tag | an H.265 MP4 does not carry the `hvc1` tag that QuickTime and Safari need (warning) |
 | Black | a black range of 0.5 s or more lies where a media clip, or an image on the first track, is visible (warning) |
 | Silence | a silent range of 0.5 s or more lies where the clip's source, at the same time, peaks at -30 dB or louder (warning) |
