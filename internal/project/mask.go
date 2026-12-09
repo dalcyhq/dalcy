@@ -2,6 +2,7 @@ package project
 
 import (
 	"encoding/json"
+	"fmt"
 	"slices"
 )
 
@@ -196,7 +197,12 @@ func (r *resolver) window(tl *Timeline, p fieldPath, v any, length int) (*Window
 	}
 	win.Ellipse = shape == "ellipse"
 	edges := map[string]*Curve{"x": &win.X, "y": &win.Y, "w": &win.W, "h": &win.H}
-	for _, name := range windowKeyed {
+	names := windowKeyed
+	raw, followed := fields["follow"]
+	if followed {
+		names = []string{"w", "h"}
+	}
+	for _, name := range names {
 		if _, keyed := fields[name].([]any); keyed && length == 0 {
 			r.d.errorf(CodeKeyframe, p.child(name), "only a clip's window can be keyed; write a whole number of pixels")
 			return nil, false
@@ -206,6 +212,9 @@ func (r *resolver) window(tl *Timeline, p fieldPath, v any, length int) (*Window
 			return nil, false
 		}
 	}
+	if followed && !r.followWindow(tl, p, fields, raw, win, length) {
+		return nil, false
+	}
 	if f, set := fields["feather"]; set {
 		n, ok := number(f)
 		if !ok || n < 0 {
@@ -213,6 +222,11 @@ func (r *resolver) window(tl *Timeline, p fieldPath, v any, length int) (*Window
 			return nil, false
 		}
 		win.Feather = n
+	}
+	via := ""
+	if followed {
+		file, _ := raw.(map[string]any)["file"].(string)
+		via = fmt.Sprintf(", where `follow` with %s puts it", file)
 	}
 	// Keys can differ between the four edges, so a keyed box is tested at every frame, not only at keys; a fixed one once.
 	frames := 1
@@ -222,8 +236,8 @@ func (r *resolver) window(tl *Timeline, p fieldPath, v any, length int) (*Window
 	for frame := range frames {
 		x, y, bw, bh := win.Box(frame)
 		switch {
-		case bw <= 0 || bh <= 0 || x+bw > float64(tl.Width) || y+bh > float64(tl.Height):
-			r.d.errorf(CodeInvalid, p, "the window must be a part of the %dx%d picture; at frame %d of the clip it is not", tl.Width, tl.Height, frame)
+		case bw <= 0 || bh <= 0 || x < 0 || y < 0 || x+bw > float64(tl.Width) || y+bh > float64(tl.Height):
+			r.d.errorf(CodeInvalid, p, "the window must be a part of the %dx%d picture; at frame %d of the clip it is not%s", tl.Width, tl.Height, frame, via)
 			return nil, false
 		case win.Feather > min(bw, bh)/2:
 			r.d.errorf(CodeInvalid, p.child("feather"), "write a number of pixels from 0 to half the window's smaller side; at frame %d the window is smaller", frame)

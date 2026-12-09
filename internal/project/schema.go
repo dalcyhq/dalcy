@@ -18,7 +18,7 @@ var EffectNames = []string{
 }
 
 // maskWindowFields are the fields of a window, which a garbage matte and a shape mask take too.
-var maskWindowFields = []string{"shape", "x", "y", "w", "h", "feather"}
+var maskWindowFields = []string{"shape", "x", "y", "w", "h", "feather", "follow"}
 
 // windowInvertFields are the fields of a window and `invert`, which a garbage matte and a shape mask take.
 var windowInvertFields = append(slices.Clone(maskWindowFields), "invert")
@@ -27,7 +27,8 @@ var windowInvertFields = append(slices.Clone(maskWindowFields), "invert")
 // `dalcy guide` prints these lists, so the guide and the check read one table. An effect that takes a bare value or a
 // keyframe list has no entry.
 var fieldSets = map[string][]string{
-	"transform":      {"x", "y", "scale", "rotate"},
+	"transform":      {"x", "y", "scale", "rotate", "follow"},
+	"follow":         {"file", "offset"},
 	"color":          {"exposure", "contrast", "saturation", "gamma", "temperature", "mask"},
 	"curves":         append(slices.Clone(channels), "mask"),
 	"lut":            {"file", "mask"},

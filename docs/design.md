@@ -628,7 +628,7 @@ and its test. The first version has these:
 
 | Effect | Parameters (animatable in bold) | ffmpeg |
 |---|---|---|
-| `transform` | **x**, **y**, **scale**, **rotate**, anchor | `scale` with `eval=frame`, `rotate`, `overlay` x/y onto a transparent canvas |
+| `transform` | **x**, **y**, **scale**, **rotate**, `follow`, anchor | `scale` with `eval=frame`, `rotate`, `overlay` x/y onto a transparent canvas |
 | `opacity` | **value** | `format=yuva420p`, `colorchannelmixer` `aa` |
 | `crop` | w, h, **x**, **y** | `crop` |
 | `color` | **exposure** (stops), **contrast**, **saturation**, **gamma**, **temperature** (kelvin), `mask` | `exposure`, `colortemperature`, `eq` with `eval=frame` |
@@ -703,6 +703,34 @@ to keep it exact. A clip with a mask is kept in 4:2:0 after its last grade, so t
 matte follows. A mask works on video and color clips; an image or text clip has transparency that the 4:2:0 merge would
 convert, and `check` refuses it. `feather` is a distance in pixels from the edge, found to first order for an ellipse. A draft scales
 the finished picture, so its edges are the full picture's edges scaled.
+
+### Following a track
+
+dalcy does not track: ffmpeg's `find_rect` lost real faces after 24 to 100 frames. An outside tracker follows a point in
+the picture and writes a JSON file, and `follow: {file, offset}` makes a clip or a window move with it. `follow` is a field
+of `transform`, and of the window of a `mask`, a `shape_mask` and a key's `garbage` matte; the resolver reads the file and
+turns it into the same keys that `x` and `y` take, so the compiler, `verify`, the OTIO export and chunked renders see
+ordinary keys.
+
+The file is `{"points": [{"t": 0, "x": 812.5, "y": 301}, ...]}`. `t` is seconds from the start of the clip that carries
+`follow`, as the clip plays, and `x` and `y` are pixels of the output picture, so fitting and speed are not mapped: the agent
+tracks a render of the clip's span. Points rise in time; there are 2 to 20000, at least 2 of them within the clip, in a file of
+at most 4 MB. Before the first point and after the last, the position holds, and between points it is linear. The file is read
+at resolve time, named in the project like a lookup table, and a chunked render includes its size and time in its identity. An
+empty, unreadable or malformed file, a point outside the ranges above, or a window the track takes out of the picture is
+refused with the file and the field.
+
+A `transform` with `follow` has no `x` or `y`: the clip moves by how far the point has moved from its first frame, plus
+`offset` (`[dx, dy]`), so it rests where it was placed at the start. A window with `follow` has no `x` or `y` and a fixed `w`
+and `h`; its centre is on the point plus `offset`, rounded to whole pixels. A window of a `layer.add` effect cannot follow.
+
+The per-frame positions become keys by Douglas-Peucker: a frame is dropped when a straight line between its kept neighbours
+holds its value to within `TrackTolerance` (0.5 px), with every ease `linear`. A track that needs more than `MaxTrackKeys`
+(1000) keys is refused, naming the count. A curve of more than 60 keys is written into the expression as a balanced tree of
+`if`, not a chain, since ffmpeg's parser accepts about 70 levels of nesting; shorter curves are written as before.
+
+No check asks whether the point sits on the subject: a check would have to find the subject, which dalcy cannot do, and
+reading the render's own pixels could warn on a correct render. `window_motion` still compares the matte with the keys.
 
 ### Speed
 
@@ -955,7 +983,7 @@ hash of the project, the size and time of every file it reads, its filter graph 
 leaves the finished parts, and the next run with the same project renders only the others. A successful run removes
 the parts. The name also holds the FFmpeg version, and a lock file `.dalcy/chunks.lock`, created only if it does not exist and holding the process ID, refuses a
 second chunked render in the same work directory. A run that ends without removing it leaves it, and the refusal
-names the file and the process so that it can be deleted once that process is gone. A media file or lookup table whose bytes change without its size or time changing leaves a stale part.
+names the file and the process so that it can be deleted once that process is gone. A media file, lookup table or tracker file whose bytes change without its size or time changing leaves a stale part.
 
 ## 6. How the AI sees and checks results
 

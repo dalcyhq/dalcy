@@ -396,6 +396,9 @@ func (r *resolver) effect(tl *Timeline, p fieldPath, name string, body any, pc *
 			}
 			return false
 		}
+		if raw, set := fields["follow"]; set {
+			return r.followTransform(tl, p, fields, raw, pc)
+		}
 		for _, f := range []struct {
 			name string
 			kind valueKind
