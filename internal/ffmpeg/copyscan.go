@@ -111,3 +111,25 @@ func readKeyScan(r io.Reader) (*KeyScan, error) {
 	}
 	return scan, sc.Err()
 }
+
+// HashPackets is how many picture packets a copy's verify check compares with the source's, byte for byte.
+const HashPackets = 32
+
+// PacketHashes returns the data hashes (Adler-32) of the first n picture packets of the file's first picture stream
+// from at seconds, in the order the file stores them, where the first is the keyframe at or before at. n must be at
+// most HashPackets.
+func (p *Prober) PacketHashes(ctx context.Context, path string, at float64, n int) ([]string, error) {
+	out, err := exec.CommandContext(ctx, p.tools.FFprobe, "-v", "error", "-select_streams", "v:0",
+		"-read_intervals", fmt.Sprintf("%.6f%%+#%d", at, min(n, HashPackets)), "-show_data_hash", "adler32",
+		"-show_entries", "packet=data_hash", "-of", "compact", fileArg(path)).Output()
+	if err != nil {
+		return nil, fmt.Errorf("failed to hash the packets of %s: %w", path, err)
+	}
+	var hashes []string
+	for line := range strings.SplitSeq(string(out), "\n") {
+		if h, ok := strings.CutPrefix(line, "packet|data_hash="); ok {
+			hashes = append(hashes, h)
+		}
+	}
+	return hashes, nil
+}

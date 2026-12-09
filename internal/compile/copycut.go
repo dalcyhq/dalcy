@@ -46,7 +46,7 @@ type CopyRefusalInfo struct {
 
 // CopyRefusals lists every refusal. CopyCut, the render's flag check and the guide read this table.
 var CopyRefusals = []CopyRefusalInfo{
-	{CopyTracks, "the project has more than one clip, or a track other than one video track with one clip",
+	{CopyTracks, "the project has more than one clip, a clip placed after a gap, or a track other than one video track with one clip",
 		"copy one clip, or render normally to join clips"},
 	{CopyEffects, "the clip or project has an effect, fade, volume, transition, caption, op or track setting that changes the picture or sound",
 		"remove it, or render normally"},
@@ -96,6 +96,9 @@ type CopyPlan struct {
 	// Delay is the number of pictures the source's decoder holds back. A copy ends at a packet time in decoding order,
 	// so it keeps up to Delay pictures after Out.
 	Delay int
+	// Path is the source as the project directory reaches it, and Seek the -ss time in seconds of the source's clock.
+	Path string
+	Seek float64
 	// Audio is set when the sound is copied too.
 	Audio bool
 	// Source describes the source's picture stream, which the copy keeps unchanged.
@@ -140,12 +143,13 @@ func CopyCut(ctx context.Context, tl *project.Timeline, scan KeyScanner) (*CopyP
 	if !found {
 		return nil, &CopyRefusal{CopyKeyframes, fmt.Sprintf("no keyframe is at or before frame %d", c.In)}, nil
 	}
-	p := &CopyPlan{File: c.File, In: c.In, Out: c.Out, Start: start, Delay: ks.Delay, Audio: c.Audio, Source: ks}
+	p := &CopyPlan{Path: file, File: c.File, In: c.In, Out: c.Out, Start: start, Delay: ks.Delay, Audio: c.Audio, Source: ks}
 	p.Output = FileArg(tl.Output.File)
-	// -ss is the keyframe's time rounded up to a microsecond, so the seek never lands on the keyframe before it; -t
+	// -ss is an absolute time (-seek_timestamp 1; without it ffmpeg adds the file's start time) and the keyframe's time rounded up to a microsecond, so the seek never lands on the keyframe before it; -t
 	// stops half a picture early, so the picture that starts at the end is not kept for want of a rounding.
 	ss := math.Ceil((v.StartTime+float64(start)/fps)*1e6) / 1e6
-	p.Args = []string{"-hide_banner", "-nostdin", "-y", "-ss", strconv.FormatFloat(ss, 'f', 6, 64), "-i", FileArg(c.File),
+	p.Seek = ss
+	p.Args = []string{"-hide_banner", "-nostdin", "-y", "-seek_timestamp", "1", "-ss", strconv.FormatFloat(ss, 'f', 6, 64), "-i", FileArg(c.File),
 		"-t", strconv.FormatFloat((float64(p.Frames())-0.5)/fps, 'f', 6, 64), "-map", "0:v:0"}
 	if c.Audio {
 		p.Args = append(p.Args, "-map", "0:a:0")
@@ -180,6 +184,8 @@ func copyClip(tl *project.Timeline) (*project.PlacedClip, *CopyRefusal) {
 	}
 	t, c := tl.Tracks[0], tl.Tracks[0].Clips[0]
 	switch {
+	case c.Start != 0:
+		return nil, &CopyRefusal{CopyTracks, fmt.Sprintf("clip %s starts at frame %d, after a gap that a copy would drop", c.Name(), c.Start)}
 	case c.Kind != project.ClipMedia:
 		return nil, &CopyRefusal{CopyTracks, fmt.Sprintf("clip %s is a %s clip, not a video file", c.Name(), c.Kind)}
 	case !c.None() || len(c.Volume) > 0 || c.Transition != "":

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"math"
+	"slices"
 
 	"github.com/dalcyhq/dalcy/internal/compile"
 	"github.com/dalcyhq/dalcy/internal/ffmpeg"
@@ -13,11 +14,12 @@ import (
 // copyProblem says when the copy_cut check fails, for the guide.
 func copyProblem() string {
 	return fmt.Sprintf("a render of a project with `output.copy` is not what CopyCut says it keeps: the picture stream's codec, "+
-		"profile, level, pixel format or size differs from the source's, the first picture is not a keyframe, or the sound starts "+
-		"more than %g s from the picture. A copy render also reports frame_count (the span's frames up to the span plus the "+
+		"profile, level, pixel format or size differs from the source's, the first picture is not a keyframe, the first %d picture "+
+		"packets are not the source's from the planned keyframe, byte for byte (the data hash of each), or the sound starts "+
+		"more than %g s from the picture. It compares no later picture with the source's. A copy render also reports frame_count (the span's frames up to the span plus the "+
 		"source's picture delay), audio_length (within %g frame plus %g ms of the span), format, container and codec_tag "+
 		"against the copy's span and the source's codecs, and no other check runs",
-		compile.CopySkew, lengthFrames, aacFrame*1000)
+		ffmpeg.HashPackets, compile.CopySkew, lengthFrames, aacFrame*1000)
 }
 
 // verifyCopy checks a render made by `output.copy` against the plan that CopyCut makes for the project. It reads the
@@ -70,16 +72,31 @@ func (r *Report) verifyCopy(ctx context.Context, tools *ffmpeg.Tools, tl *projec
 		}
 	}
 
+	// The first packets written are the source's, byte for byte, from the planned keyframe. This puts the copy at the
+	// planned place in the file whatever the file's own start time is.
+	n := min(plan.Frames(), ffmpeg.HashPackets)
+	wantHashes, err := prober.PacketHashes(ctx, plan.Path, plan.Seek, n)
+	if err != nil {
+		return err
+	}
+	gotHashes, err := prober.PacketHashes(ctx, file, 0, n)
+	if err != nil {
+		return err
+	}
+	r.expect(len(wantHashes) == n && slices.Equal(wantHashes, gotHashes), CheckCopyCut,
+		"the first %d picture packets written are the source's from frame %d, byte for byte: %t", n, plan.Start, slices.Equal(wantHashes, gotHashes))
 	same := out.Codec == src.Codec && out.Profile == src.Profile && out.Level == src.Level && out.PixFmt == src.PixFmt &&
 		out.Width == src.Width && out.Height == src.Height
-	skew := 0.0
+	skew, sound := 0.0, ""
 	if plan.Audio && info.Audio != nil && info.Video != nil {
 		skew = info.Audio.StartTime - info.Video.StartTime
+		sound = fmt.Sprintf(", sound starts %.3fs from the picture", skew)
 	}
+	// The pictures are not compared with the source's, so the range is the plan's, not a measured identity.
 	r.expect(same && out.FirstIsKey && math.Abs(skew) <= compile.CopySkew, CheckCopyCut,
-		"picture %s %s level %d %s %dx%d (source %s %s level %d %s %dx%d), first picture is a keyframe: %t, sound starts %.3fs from the picture, copied from frame %d to %d",
+		"picture %s %s level %d %s %dx%d (source %s %s level %d %s %dx%d), first picture is a keyframe: %t%s; the plan copies source frames %d to %d, which this check does not compare picture by picture",
 		out.Codec, out.Profile, out.Level, out.PixFmt, out.Width, out.Height, src.Codec, src.Profile, src.Level, src.PixFmt,
-		src.Width, src.Height, out.FirstIsKey, skew, plan.Start, plan.Out)
+		src.Width, src.Height, out.FirstIsKey, sound, plan.Start, plan.Out)
 	return nil
 }
 
