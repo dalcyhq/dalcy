@@ -179,7 +179,7 @@ func decode(name string, data []byte) (*File, *source, []Diagnostic) {
 		return nil, src, []Diagnostic{yamlDiagnostic(name, err)}
 	}
 	src.ast = tree
-	if d, ok := renamedVersionKey(name, tree); ok {
+	if d, ok := renamedVersionKey(name, data, tree); ok {
 		return nil, src, []Diagnostic{d}
 	}
 
@@ -188,48 +188,6 @@ func decode(name string, data []byte) (*File, *source, []Diagnostic) {
 		return nil, src, []Diagnostic{yamlDiagnostic(name, err)}
 	}
 	return &f, src, nil
-}
-
-// renamedVersionKey returns the error for a file whose top level has the key `dalcy`, the former name of `version`.
-// It runs before the strict decode, which would report the key only as unknown.
-func renamedVersionKey(name string, tree *ast.File) (Diagnostic, bool) {
-	if len(tree.Docs) == 0 {
-		return Diagnostic{}, false
-	}
-	m, ok := unwrapNode(tree.Docs[0].Body).(ast.MapNode)
-	if !ok {
-		return Diagnostic{}, false
-	}
-	for it := m.MapRange(); it.Next(); {
-		key, ok := unwrapNode(it.Key()).(*ast.StringNode)
-		if !ok || key.Value != "dalcy" {
-			continue
-		}
-		d := Diagnostic{Severity: SeverityError, Code: CodeVersion, File: name, Path: "dalcy",
-			Message: fmt.Sprintf("the key `dalcy` was renamed to `version`; change `dalcy: %d` to `version: %d`",
-				FormatVersion, FormatVersion)}
-		if tk := key.GetToken(); tk != nil && tk.Position != nil {
-			d.Line, d.Column = tk.Position.Line, tk.Position.Column
-		}
-		return d, true
-	}
-	return Diagnostic{}, false
-}
-
-// unwrapNode returns the node under any anchor, tag or explicit `? key` marker around n.
-func unwrapNode(n ast.Node) ast.Node {
-	for {
-		switch v := n.(type) {
-		case *ast.AnchorNode:
-			n = v.Value
-		case *ast.TagNode:
-			n = v.Value
-		case *ast.MappingKeyNode:
-			n = v.Value
-		default:
-			return n
-		}
-	}
 }
 
 func yamlDiagnostic(name string, err error) Diagnostic {
