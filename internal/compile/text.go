@@ -51,18 +51,21 @@ func titleOptions(l project.TitleLook, x, y, align *string) string {
 		return ""
 	}
 	var sb strings.Builder
-	if l.OutlineWidth > 0 {
+	if l.OutlineWidth > 0 && !invisible(l.OutlineColor) {
 		fmt.Fprintf(&sb, ":borderw=%d:bordercolor=%s", l.OutlineWidth, drawColor(l.OutlineColor))
 	}
-	if l.ShadowX != 0 || l.ShadowY != 0 {
+	if (l.ShadowX != 0 || l.ShadowY != 0) && !invisible(l.ShadowColor) {
 		fmt.Fprintf(&sb, ":shadowx=%d:shadowy=%d:shadowcolor=%s", l.ShadowX, l.ShadowY, drawColor(l.ShadowColor))
 	}
-	if l.Box {
+	if l.Box && !invisible(l.BoxColor) {
 		fmt.Fprintf(&sb, ":box=1:boxcolor=%s:boxborderw=%d", drawColor(l.BoxColor), l.BoxPadding)
 	}
-	// Each side keeps its margin clear of everything drawn past the letters: the larger of the outline and the box,
-	// and the shadow where it falls towards that side.
-	side := func(shadow int) int { return max(l.OutlineWidth, l.BoxPadding*b2i(l.Box)) + max(shadow, 0) }
+	// Each side keeps its margin clear of everything drawn past the letters. The box and the letters' outline both
+	// start at the text, so the reach is the larger of the box padding and the outline plus the shadow offset towards
+	// that side. The box position never depends on the shadow unless the shadow reaches past the box.
+	side := func(shadow int) int {
+		return max(l.BoxPadding*b2i(l.Box), l.OutlineWidth+max(shadow, 0))
+	}
 	switch l.Horizontal {
 	case "left":
 		*x, *align = fmt.Sprint(l.Margin+side(-l.ShadowX)), "L"
@@ -85,16 +88,21 @@ func b2i(b bool) int {
 	return 0
 }
 
+// invisible reports whether a `#RRGGBBAA` color has alpha 0. Such a layer draws nothing, so it must not change any pixel.
+func invisible(c string) bool {
+	return len(c) == 9 && c[7:] == "00"
+}
+
 // titleCanvas returns the color of the clear canvas a title is drawn on. drawtext mixes a soft or translucent edge
-// with the canvas color even where the canvas is clear, so the canvas takes the color of the outermost layer: the
-// box, else the outline, else the shadow, else the letters. Alpha is dropped, as the canvas is clear.
+// with the canvas color even where the canvas is clear, so the canvas takes the color of the outermost visible layer:
+// the box, else the outline, else the shadow, else the letters. Alpha is dropped, as the canvas is clear.
 func titleCanvas(l project.TitleLook, letters string) string {
 	switch {
-	case l.Box:
+	case l.Box && !invisible(l.BoxColor):
 		letters = drawColor(l.BoxColor)
-	case l.OutlineWidth > 0:
+	case l.OutlineWidth > 0 && !invisible(l.OutlineColor):
 		letters = drawColor(l.OutlineColor)
-	case l.ShadowX != 0 || l.ShadowY != 0:
+	case (l.ShadowX != 0 || l.ShadowY != 0) && !invisible(l.ShadowColor):
 		letters = drawColor(l.ShadowColor)
 	}
 	return letters[:8]
