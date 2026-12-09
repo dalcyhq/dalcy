@@ -4,6 +4,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"slices"
 	"strconv"
@@ -232,6 +233,26 @@ const maxBands = 8
 // Transformed reports whether the clip's picture is moved, resized or turned.
 func (e *Effects) Transformed() bool {
 	return len(e.X)+len(e.Y)+len(e.Scale)+len(e.Rotate) > 0
+}
+
+// None reports whether the clip has no effect at all. It walks the fields of Effects, so an effect added later counts
+// without a second list to keep. reflect is the only way to do that: no static construct lists a struct's fields.
+func (e *Effects) None() bool {
+	v := reflect.ValueOf(*e)
+	for i := range v.NumField() {
+		f := v.Field(i)
+		switch f.Kind() {
+		case reflect.Slice, reflect.Map:
+			if f.Len() > 0 {
+				return false
+			}
+		default:
+			if !f.IsZero() {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 // number reads a plain YAML number.

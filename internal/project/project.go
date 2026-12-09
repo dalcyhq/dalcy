@@ -74,6 +74,8 @@ type Output struct {
 	Loudness *float64 `yaml:"loudness"`
 	// Limiter holds the peaks of the mix under the true-peak limit.
 	Limiter bool `yaml:"limiter"`
+	// Copy makes `render` copy the one clip's streams without encoding them; see compile.CopyCut.
+	Copy bool `yaml:"copy"`
 }
 
 // VideoOutput holds the video encoder settings.

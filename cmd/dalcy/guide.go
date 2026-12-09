@@ -34,7 +34,7 @@ func guideTopics() []topic {
 	}
 	return []topic{
 		{"workflow", "the editing loop: look, check, preview, render, verify", withText(file("workflow"), reportText)},
-		{"project", "the project file: an example, then every field, effect, transition kind and op", withText(file("project"), withText(schemaText, codecsText))},
+		{"project", "the project file: an example, then every field, effect, transition kind and op", withText(file("project"), withText(schemaText, withText(codecsText, copyText)))},
 		{"checks", "every check verify runs, then how to compare the sheet with the request", withText(withText(checksText, file("checks")), soundText)},
 		{"commands", "every command with its flags", commandsText},
 	}

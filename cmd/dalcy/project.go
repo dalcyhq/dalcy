@@ -70,7 +70,9 @@ type checkResult struct {
 	// Revision names the project file's exact bytes; edit plan needs it as --base.
 	Revision string `json:"revision"`
 	// Steps are the ops, in order.
-	Steps       []planStep           `json:"steps"`
+	Steps []planStep `json:"steps"`
+	// Copy is set for a project with `output.copy`: where the copy starts and how many pictures it holds.
+	Copy        *copyInfo            `json:"copy,omitempty"`
 	Clips       []checkClip          `json:"clips"`
 	Diagnostics []project.Diagnostic `json:"diagnostics"`
 }
@@ -142,8 +144,14 @@ func (a *app) check(ctx context.Context) int {
 	if tl == nil {
 		return code
 	}
+	var copied *copyInfo
+	if tl.Output.Copy {
+		if copied, code = a.copyCheck(ctx, tl); copied == nil {
+			return code
+		}
+	}
 	if a.json {
-		res := checkResult{Project: a.project, FPS: tl.FPS, Width: tl.Width, Height: tl.Height, Frames: tl.Frames(), Diagnostics: ds}
+		res := checkResult{Copy: copied, Project: a.project, FPS: tl.FPS, Width: tl.Width, Height: tl.Height, Frames: tl.Frames(), Diagnostics: ds}
 		res.Revision = tl.Revision
 		res.Steps = planSteps(tl, 0)
 		for i, t := range tl.Tracks {
@@ -170,6 +178,10 @@ func (a *app) check(ctx context.Context) int {
 	}
 	a.warn(ds)
 	fmt.Fprintf(a.stdout, "%s: ok: %s\n", a.project, tl)
+	if copied != nil {
+		fmt.Fprintf(a.stdout, "copy cut: starts at source frame %d, %d frames before in, and holds %d to %d frames\n",
+			copied.StartFrame, copied.LeadFrames, copied.Frames, copied.MaxFrames)
+	}
 	return exitOK
 }
 
@@ -192,6 +204,9 @@ func (a *app) render(ctx context.Context) int {
 	tools, tl, ds, code := a.load(ctx)
 	if tl == nil {
 		return code
+	}
+	if tl.Output.Copy {
+		return a.copyRender(ctx, tools, tl, ds)
 	}
 	var windows []compile.Window
 	if a.chunks > 0 {

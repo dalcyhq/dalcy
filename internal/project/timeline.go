@@ -71,6 +71,10 @@ type ResolvedOutput struct {
 	Loudness *float64
 	// Limiter reports whether a limiter holds the mix under LimiterCeiling.
 	Limiter bool
+	// Copy is `output.copy`. CopyEncoding names the encoding settings the project wrote beside it, which a copy
+	// cannot honour. Both are empty for a project without `copy`.
+	Copy         bool     `json:",omitempty"`
+	CopyEncoding []string `json:",omitempty"`
 }
 
 // PlacedTrack is a track whose clips have timeline positions, in timeline order.
@@ -404,14 +408,22 @@ func (r *resolver) resolveOutput(tl *Timeline) {
 		ac, _ = LookupAudio(DefaultAudioCodec)
 	}
 	tl.Output.AudioCodec = ac.Name
-	if _, err := ac.Output(tl.AudioRate); err != nil {
+	if _, err := ac.Output(tl.AudioRate); err != nil && !o.Copy {
 		fix := "change audio_rate"
 		if others := AudioCodecsAt(tl.AudioRate); len(others) > 0 {
 			fix += " or use " + strings.Join(others, " or ")
 		}
 		r.d.errorf(CodeInvalid, op.child("audio_rate"), "%v; %s", err, fix)
 	}
-	r.checkContainer(tl, op, vc, ac)
+	tl.Output.Container = strings.ToLower(strings.TrimPrefix(filepath.Ext(tl.Output.File), "."))
+	// A copy keeps the source's codecs, so the codec defaults say nothing about the container; CopyCut compares them.
+	if !o.Copy {
+		r.checkContainer(tl, op, vc, ac)
+	}
+	if o.Copy {
+		tl.Output.Copy = true
+		tl.Output.CopyEncoding = copyEncoding(o)
+	}
 	if l := o.Loudness; l != nil {
 		if !(*l >= -70 && *l <= -5) {
 			r.d.errorf(CodeInvalid, op.child("loudness"), "loudness %g LUFS is outside -70 to -5", *l)
@@ -428,6 +440,24 @@ func (r *resolver) resolveOutput(tl *Timeline) {
 	}
 }
 
+// copyEncoding names the encoding settings that o sets; `output.copy` refuses all of them.
+func copyEncoding(o Output) []string {
+	var set []string
+	for _, f := range []struct {
+		name string
+		set  bool
+	}{
+		{"output.video.codec", o.Video.Codec != ""}, {"output.video.crf", o.Video.CRF != nil},
+		{"output.video.preset", o.Video.Preset != ""}, {"output.audio.codec", o.Audio.Codec != ""},
+		{"output.audio.bitrate", o.Audio.Bitrate != ""}, {"output.loudness", o.Loudness != nil}, {"output.limiter", o.Limiter},
+	} {
+		if f.set {
+			set = append(set, f.name)
+		}
+	}
+	return set
+}
+
 func codecNames[T any](list []T, name func(T) string) string {
 	var names []string
 	for _, c := range list {
@@ -439,7 +469,6 @@ func codecNames[T any](list []T, name func(T) string) string {
 // checkContainer sets the container from the output file's extension and refuses a codec it cannot hold. An
 // extension that is none of the containers keeps working for the default codecs, as it did before the others existed.
 func (r *resolver) checkContainer(tl *Timeline, op fieldPath, vc *VideoCodec, ac *AudioCodec) {
-	tl.Output.Container = strings.ToLower(strings.TrimPrefix(filepath.Ext(tl.Output.File), "."))
 	c, ok := LookupContainer(tl.Output.Container)
 	switch {
 	case !ok && vc.Name == DefaultVideoCodec && ac.Name == DefaultAudioCodec:

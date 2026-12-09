@@ -63,6 +63,9 @@ func (r *Report) expect(ok bool, name CheckName, format string, args ...any) {
 // Verify compares the measurement m of file with what tl says a render of it should be. tl and m must not be nil.
 func Verify(ctx context.Context, tools *ffmpeg.Tools, tl *project.Timeline, file string, m *Measurement) (*Report, error) {
 	r := &Report{File: file, Pass: true, Measured: m}
+	if tl.Output.Copy {
+		return r, r.verifyCopy(ctx, tools, tl, file, m)
+	}
 	frame := 1 / float64(tl.FPS)
 	want := float64(tl.Frames()) * frame
 
