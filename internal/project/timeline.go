@@ -120,6 +120,8 @@ type PlacedClip struct {
 	// file, relative to Timeline.Dir unless absolute. Size is in pixels of the output picture.
 	Text, Font string
 	Size       int
+	// Look is a text clip's outline, shadow, box and placement.
+	Look TitleLook
 	// In and Out are source frames after converting the source to Timeline.FPS; Out is not included. For an image
 	// or color clip In is 0 and Out is the clip length.
 	In, Out int
@@ -694,7 +696,10 @@ func (r *resolver) textStyle(tl *Timeline, p fieldPath, c Clip, pc *PlacedClip) 
 		pc.Color = s.Color
 	}
 	sp := p.child("style")
+	look := r.titleLook(tl, sp, s, pc)
 	switch {
+	case !look:
+		return false
 	case s.Size < 0 || s.Size > 2000:
 		r.d.errorf(CodeInvalid, sp.child("size"), "size is in pixels, from 1 to 2000")
 	case !colorRe.MatchString(pc.Color):

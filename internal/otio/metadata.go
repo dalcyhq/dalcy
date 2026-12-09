@@ -30,6 +30,9 @@ func (b *builder) clipMetadata(c *project.PlacedClip, p part) (map[string]any, [
 	switch c.Kind {
 	case project.ClipText:
 		m["text"], m["font"], m["size"], m["color"] = c.Text, c.Font, c.Size, c.Color
+		if c.Look.Styled() {
+			m["look"] = c.Look
+		}
 	case project.ClipColor:
 		m["color"] = c.Color
 	}

@@ -117,6 +117,12 @@ type TextStyle struct {
 	Font  string `yaml:"font"`
 	Size  int    `yaml:"size"`
 	Color string `yaml:"color"`
+	// Outline, Shadow, Box, Position and Margin style the title's edges and place it; see textstyle.go.
+	Outline  *TextOutline `yaml:"outline"`
+	Shadow   *TextShadow  `yaml:"shadow"`
+	Box      *TextBox     `yaml:"box"`
+	Position string       `yaml:"position"`
+	Margin   int          `yaml:"margin"`
 }
 
 // Clip is one clip as written.
