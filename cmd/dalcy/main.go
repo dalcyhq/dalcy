@@ -69,6 +69,8 @@ type app struct {
 	// span and draft are render's --range and --draft.
 	span  string
 	draft bool
+	// prober reads media files; load sets it.
+	prober *ffmpeg.Prober
 	// fullDecode is --full-decode of render, graph, still and sheet.
 	fullDecode bool
 	// at is still's --at.

@@ -34,6 +34,9 @@ type seek struct {
 // frames after the first one. The start is the largest such frame not after the margin before c.In, and -ss is half a
 // source frame early so that frame n is the first one read.
 //
+// A stabilized clip seeks in its second pass only: the analysis decodes the clip's range from the start, once, and is
+// kept, so the seek check can run the second pass.
+//
 // Seeking is allowed for a constant-rate picture whose first frame has timestamp 0, in a container whose seeking has
 // been tested against decoding from the start: MP4 and Matroska. The time base must hold a frame's duration in whole
 // ticks, because frame times rounded to a coarser base differ by a different amount after a seek, and where two
@@ -51,8 +54,8 @@ func SeekStart(tl *project.Timeline, c *project.PlacedClip) (int, float64, strin
 		return 0, 0, "seek is not set on the clip"
 	case c.Kind != project.ClipMedia || v == nil:
 		return 0, 0, "not a video file"
-	case c.Stabilize != nil:
-		return 0, 0, "stabilized"
+	case c.Stabilize != nil && c.Analysis == nil:
+		return 0, 0, "the analysis is not made yet"
 	case !strings.Contains(c.Info.Format, "mov") && !strings.Contains(c.Info.Format, "matroska"):
 		return 0, 0, "seeking is not tested for this container"
 	case !v.ConstantRate || v.RateNum <= 0 || v.RateDen <= 0:
