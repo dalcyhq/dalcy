@@ -32,15 +32,24 @@ const (
 
 var rmsRe = regexp.MustCompile(`RMS level dB: (\S+)`)
 
-// rmsLevels returns the RMS levels, in dB, that the astats filter at the end of the filters af puts out for a file's
-// first sound stream, in the order astats prints them. A level that is not a number reads -120.
-func rmsLevels(ctx context.Context, tools *ffmpeg.Tools, dir, file, af string) ([]float64, error) {
+// astatsOutput runs the filters af on a file's first sound stream, to a null output, and returns what ffmpeg printed.
+func astatsOutput(ctx context.Context, tools *ffmpeg.Tools, dir, file, af string) ([]byte, error) {
 	cmd := exec.CommandContext(ctx, tools.FFmpeg, "-hide_banner", "-nostdin", "-nostats", "-i", file, "-map", "0:a:0", "-af", af, "-f", "null", "-")
 	cmd.Dir = dir
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		lines := strings.Split(strings.TrimSpace(string(out)), "\n")
 		return nil, fmt.Errorf("failed to measure the sound of %s: %w: %s", file, err, lines[len(lines)-1])
+	}
+	return out, nil
+}
+
+// rmsLevels returns the RMS levels, in dB, that the astats filter at the end of the filters af puts out for a file's
+// first sound stream, in the order astats prints them. A level that is not a number reads -120.
+func rmsLevels(ctx context.Context, tools *ffmpeg.Tools, dir, file, af string) ([]float64, error) {
+	out, err := astatsOutput(ctx, tools, dir, file, af)
+	if err != nil {
+		return nil, err
 	}
 	var levels []float64
 	for _, m := range rmsRe.FindAllSubmatch(out, -1) {

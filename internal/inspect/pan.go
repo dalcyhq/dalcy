@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math"
 	"path/filepath"
+	"regexp"
 	"slices"
 
 	"github.com/dalcyhq/dalcy/internal/ffmpeg"
@@ -19,13 +20,9 @@ const (
 	// panCap is the largest difference in dB between the sides that the check compares. A hard pan has an endless
 	// one (a silent side), so both the pan's and the measured difference stop here.
 	panCap = 30.0
-	// panSourceFloor is the level in dB that the source's mid sound, the mean of its two sides, must reach. A source under
-	// it has no level to compare, so the stretch is not measured.
+	// panSourceFloor is the level in dB that the source must reach. A source under it is silence, with no level to
+	// compare, so the stretch is not measured.
 	panSourceFloor = -60.0
-	// panMonoGap is how many dB the source's side sound, the half difference of its two sides, must be under its mid
-	// sound for the source to count as the same sound on both sides. Only then is the render's left to right ratio the
-	// pan's alone, and every gain that is common to both sides (volume, fades, ducking, EQ) cancels in it.
-	panMonoGap = 40.0
 	// panRenderFloor is the level in dB that the louder side of the render must reach, or the stretch is not measured.
 	panRenderFloor = -90.0
 	// panMinSpan is the shortest stretch the check measures. It halves panSpan until the pan is flat in the stretch.
@@ -110,15 +107,29 @@ func levels(ctx context.Context, tools *ffmpeg.Tools, dir, file string, from, le
 	return l[0], l[1], true, nil
 }
 
-// midSide is the mix that turns a stereo sound into its mid (half the sum) and its side (half the difference).
-const midSide = "pan=stereo|c0=0.5*c0+0.5*c1|c1=0.5*c0-0.5*c1"
+// peakRe finds the peak level that astats prints.
+var peakRe = regexp.MustCompile(`Peak level dB: (\S+)`)
+
+// identicalSides reports whether the two channels of a file's sound over one range are the same samples: their
+// difference has a peak of -inf. Sound of one channel is the same on both sides. A gain that both sides share can then
+// not change the render's balance, however it moves, and nothing else can be said for a source whose sides differ.
+func identicalSides(ctx context.Context, tools *ffmpeg.Tools, dir, file string, from, length float64) (bool, error) {
+	out, err := astatsOutput(ctx, tools, dir, file, fmt.Sprintf(
+		"atrim=start=%.6f:duration=%.6f,aformat=channel_layouts=stereo,pan=mono|c0=c0-c1,astats=measure_overall=Peak_level:measure_perchannel=none",
+		from, length))
+	if err != nil {
+		return false, err
+	}
+	found := peakRe.FindAllSubmatch(out, -1)
+	return found != nil && string(found[len(found)-1][1]) == "-inf", nil
+}
 
 // checkPan warns when a clip's `pan` did not move the sound as its keys say. At its first, middle and last key it
 // measures a stretch where no other clip has sound, outside the clip's fades, and where the pan's change is flat. The
 // judge is the balance of the render: its left level less its right level, in dB, against what the pan's keys give
 // (project.PanGains). A gain that both sides share, such as the volume, a fade, a duck, EQ or the limiter, does not move
-// the balance, so none of them can cause a warning. That holds only when the source plays the same sound on both sides
-// (see panMonoGap); a source whose sides differ, a source under panSourceFloor, a render under panRenderFloor, a clip
+// the balance, so none of them can cause a warning. That holds only when the source's two sides are the same samples
+// (see identicalSides); a source whose sides differ in any sample, a source under panSourceFloor, a render under panRenderFloor, a clip
 // with a speed and a key with no such stretch are not measured, and the report says so. It adds nothing when no clip
 // moves its sound.
 func (r *Report) checkPan(ctx context.Context, tools *ffmpeg.Tools, tl *project.Timeline, file string) error {
@@ -162,7 +173,7 @@ func (r *Report) checkPan(ctx context.Context, tools *ffmpeg.Tools, tl *project.
 // panStretch measures one stretch of clip c that holds time t (seconds on the timeline) and plays alone, and reports
 // whether it found one, and the error of a measurement that failed. The stretch is the longest of panSpan,
 // panSpan/2, ... down to panMinSpan in which the pan's change is flat (see panFlat). A stretch whose source is not the
-// same sound on both sides, or is under panSourceFloor, is not measured.
+// same samples on both sides, or is under panSourceFloor, is not measured.
 func (r *Report) panStretch(ctx context.Context, tools *ffmpeg.Tools, tl *project.Timeline, c *project.PlacedClip,
 	t float64, parts []baseSpan, out string, measured *int, warned *bool) (bool, error) {
 	fps := float64(tl.FPS)
@@ -177,8 +188,12 @@ func (r *Report) panStretch(ctx context.Context, tools *ffmpeg.Tools, tl *projec
 					continue
 				}
 				source := float64(c.In-c.Start)/fps + from + c.SoundOffset
-				mid, side, ok, err := levels(ctx, tools, tl.Dir, c.File, source, span, midSide)
-				if err != nil || !ok || mid < panSourceFloor || side > mid-panMonoGap {
+				same, err := identicalSides(ctx, tools, tl.Dir, c.File, source, span)
+				if err != nil || !same {
+					return false, err
+				}
+				level, _, ok, err := levels(ctx, tools, tl.Dir, c.File, source, span, "")
+				if err != nil || !ok || level < panSourceFloor {
 					return false, err
 				}
 				rl, rr, ok, err := levels(ctx, tools, "", out, from+part.shift, span, "")
