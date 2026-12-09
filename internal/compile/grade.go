@@ -12,31 +12,41 @@ import (
 func (g *graph) grade(c *project.PlacedClip, from, label string, first, frames int, keepAlpha bool) string {
 	for i, gr := range c.Grades {
 		name := fmt.Sprintf("%s_g%d", label, i)
-		var chain strings.Builder
-		switch {
-		case gr.LUT != "":
-			fmt.Fprintf(&chain, "lut3d=file=%s", escape(gr.LUT))
-		case gr.Curves != nil:
-			// The curve's own depth would follow the source; check counts on 8 bits.
-			chain.WriteString("format=gbrap,curves=")
-			for j, ch := range gr.Curves {
-				points := make([]string, len(ch.Points))
-				for k, p := range ch.Points {
-					points[k] = fmt.Sprintf("%g/%g", p[0], p[1])
-				}
-				if j > 0 {
-					chain.WriteByte(':')
-				}
-				fmt.Fprintf(&chain, "%s='%s'", ch.Name, strings.Join(points, " "))
-			}
-		default:
-			from = g.color(gr.Color, from, name, first, frames, keepAlpha)
+		if gr.Mask == nil {
+			from = g.change(gr, from, name, first, frames, keepAlpha)
 			continue
 		}
-		g.chain("[%s]%s[%s]", from, chain.String(), name)
-		from = name
+		from = g.masked(gr.Mask, from, name, keepAlpha, func(in string) string {
+			return g.change(gr, in, name+"_c", first, frames, keepAlpha)
+		})
 	}
 	return from
+}
+
+// change applies one color change to the pad `from` and returns the pad that carries the result.
+func (g *graph) change(gr project.Grade, from, name string, first, frames int, keepAlpha bool) string {
+	var chain strings.Builder
+	switch {
+	case gr.LUT != "":
+		fmt.Fprintf(&chain, "lut3d=file=%s", escape(gr.LUT))
+	case gr.Curves != nil:
+		// The curve's own depth would follow the source; check counts on 8 bits.
+		chain.WriteString("format=gbrap,curves=")
+		for j, ch := range gr.Curves {
+			points := make([]string, len(ch.Points))
+			for k, p := range ch.Points {
+				points[k] = fmt.Sprintf("%g/%g", p[0], p[1])
+			}
+			if j > 0 {
+				chain.WriteByte(':')
+			}
+			fmt.Fprintf(&chain, "%s='%s'", ch.Name, strings.Join(points, " "))
+		}
+	default:
+		return g.color(gr.Color, from, name, first, frames, keepAlpha)
+	}
+	g.chain("[%s]%s[%s]", from, chain.String(), name)
+	return name
 }
 
 // color applies one `color` effect. exposure and colortemperature take numbers, which are sent to them frame by
