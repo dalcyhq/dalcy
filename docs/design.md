@@ -266,6 +266,7 @@ and frames, and the frames of the program.
 | `dalcy silence <file>` | Silent ranges in raw footage (`silencedetect`) | JSON | 8 |
 | `dalcy transcribe <file>` | Words with start and end times (whisper.cpp) | JSON | 8 |
 | `dalcy captions` | SRT from the transcripts of the clips on the timeline | SRT | 8 |
+| `dalcy captions import <file>` | Check an `.srt` or `.vtt` file and write it as the project's SRT | text / JSON, exit 1 on a refused cue | 8 |
 | `dalcy edit plan --base REV --ops FILE` | Build an isolated candidate and report its steps | plan ID, revisions, resolved steps | 7 |
 | `dalcy edit apply --plan PLAN` | Replace the matching base with the inspected candidate | revision and application status | 7 |
 | `dalcy deliver --render RECEIPT --out DIR` | Publish the selected full render and its replay bundle together | delivery paths and digests | 7 |
@@ -801,11 +802,25 @@ cuts at a `、` that could be checked were within 0.2 s of the pause. The langua
 `captions` takes no `--plan`. A sentence is cut in file time, before the clip and the ops are applied, so a cut removes
 only the lines it covers.
 
-The project field `captions: {file, size, color, margin, language}` burns that file into the picture with the `subtitles`
+`dalcy captions import <file.srt|file.vtt> [-o FILE]` reads a caption file made elsewhere and writes it as the SRT the
+project burns in (the project's `captions.file`, else `captions.srt`). The destination must be an `.srt` file inside the
+project directory, and import will not replace the project file, the imported file or a media file. It prints the file, the cue count and the first and
+last times. It refuses, with the cue number and the line of the source file, and writes nothing, when a cue ends at or
+before its start, starts before the previous cue ends, or ends after the end of the program (the picture length after
+the ops). It also refuses any markup other than `<i>`, `<b>` and `<u>` (so `<v>`, `<c>`, `<font>`, timestamps, `{\an8}`
+overrides, WebVTT cue settings, `STYLE` and `REGION` blocks), a `&` in WebVTT text (SubRip has no character
+references), any character that is not printable (NUL, other controls, format characters such as a byte order mark or
+bidi marks, unassigned characters; a no-break space, tab and newline are allowed) and invalid UTF-8. Times are
+`HH:MM:SS,mmm` in SubRip and `[HH:]MM:SS.mmm` in WebVTT, with two-digit hours, minutes and seconds up to 59, and
+three-digit milliseconds. `check` applies the same rules to a `captions.file` that ends in `.srt` or `.vtt`.
+
+The project field `captions: {file, size, color, margin, language, font}` burns that file into the picture with the `subtitles`
 filter at render, still and sheet time. `size` and `margin` are pixels of the output picture, `color` is `#RRGGBB`,
-`white` or `black`, and `language` is the spoken language (`en` by default). For `ja`, `zh`, `yue` and `ko`, `check`
-looks for an installed font with those glyphs through `fc-list` and fails on `captions.language` when there is none (`dalcy captions` writes the SRT without one) (the
-`fonts-noto-cjk` package has one); the burn-in then names that family. A missing file is a warning on `check`, so that `captions` can make it.
+`white` or `black`, `language` is the spoken language (`en` by default) and `font` is a font family of letters, digits, spaces and `- . _ /` only. For `ja`, `zh`, `yue`
+and `ko`, `check` looks for an installed font with those glyphs through `fc-list` and fails on `captions.language` when
+there is none (`dalcy captions` and `dalcy captions import` write the SRT without one) (the `fonts-noto-cjk` package has
+one); the burn-in then names that family, or `font` when it is set and has those glyphs. A `font` without them is an
+error, so no caption is drawn as boxes. Without a `language` that needs a font, `font` is used as given. A missing file is a warning on `check`, so that `captions` can make it.
 
 An agent finds the pauses of an interview with `silence`, or from the gaps between words, then cuts them with `edit plan`.
 

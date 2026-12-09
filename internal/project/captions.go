@@ -3,10 +3,16 @@ package project
 import (
 	"fmt"
 	"math"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"strings"
+
+	"github.com/dalcyhq/dalcy/internal/captions"
 )
+
+var fontRe = regexp.MustCompile(`^[A-Za-z0-9 ._/-]+$`)
 
 var languageRe = regexp.MustCompile(`^[a-z]{2,3}$`)
 
@@ -24,10 +30,17 @@ func SpacelessLanguage(lang string) bool { return lang == "ja" || lang == "zh" |
 
 // cjkFont returns a font family that has the glyphs of lang, "" for a language the default font covers, or an error
 // when the language needs a font and fontconfig knows none.
-func cjkFont(lang string) (string, error) {
+func cjkFont(lang, family string) (string, error) {
 	tag := map[string]string{"ja": "ja", "zh": "zh-cn", "yue": "zh-hk", "ko": "ko"}[lang]
 	if tag == "" {
-		return "", nil
+		return family, nil
+	}
+	if family != "" {
+		out, _ := exec.Command("fc-list", family+":lang="+tag, "-f", "%{family[0]}\n").Output()
+		if strings.TrimSpace(string(out)) == "" {
+			return "", fmt.Errorf("font %q is not installed or has no %s glyphs", family, lang)
+		}
+		return family, nil
 	}
 	out, _ := exec.Command("fc-list", ":lang="+tag, "-f", "%{family[0]}\n").Output()
 	// Prefer a proportional sans face made for this language: "Noto Sans CJK JP" over "Noto Sans Mono CJK KR".
@@ -82,10 +95,17 @@ func (r *resolver) resolveCaptions(tl *Timeline) {
 	}
 	var font string
 	var ferr error
-	if r.fonts {
-		font, ferr = cjkFont(out.Language)
+	// The family goes into an FFmpeg filter, so it is limited to characters that need no escaping.
+	if out.Font != "" && !fontRe.MatchString(out.Font) {
+		r.d.errorf(CodeInvalid, p.child("font"), "invalid font %q; use letters, digits, space, - . _ and /", out.Font)
+		return
 	}
-	out.Font = font
+	if r.fonts {
+		font, ferr = cjkFont(out.Language, out.Font)
+	}
+	if r.fonts {
+		out.Font = font
+	}
 	lerr := CheckLanguage(out.Language)
 	switch {
 	case lerr != nil:
@@ -105,6 +125,9 @@ func (r *resolver) resolveCaptions(tl *Timeline) {
 		// A missing file is only a warning, so that `dalcy captions` can make it from this project.
 		if !r.readable(out.File) {
 			r.d.warnf(CodeMediaFile, p.child("file"), "caption file %s is not a readable file; run `dalcy captions`", out.File)
+		} else if r.fonts {
+			// The commands that write caption text load without fonts and must still run over a bad file.
+			r.checkCaptionFile(tl, p.child("file"), out.File)
 		}
 	}
 }
@@ -144,4 +167,26 @@ func (tl *Timeline) ProgramSpan(c *PlacedClip, from, to float64) (start, end, ro
 		room = at + math.Min(float64(s.To), float64(c.End()))
 	}
 	return start / fps, end / fps, room / fps, ok
+}
+
+// checkCaptionFile refuses a caption file with cues that overlap, end after the program, or use unsupported markup.
+func (r *resolver) checkCaptionFile(tl *Timeline, p fieldPath, file string) {
+	format := strings.TrimPrefix(strings.ToLower(filepath.Ext(file)), ".")
+	if format != "srt" && format != "vtt" {
+		return
+	}
+	if !filepath.IsAbs(file) {
+		file = filepath.Join(r.dir, file)
+	}
+	data, err := os.ReadFile(file)
+	if err == nil {
+		var cues []captions.Cue
+		if cues, err = captions.Parse(data, format); err == nil {
+			// The program ends at its last frame, rounded up to a millisecond.
+			err = captions.Check(cues, (tl.Frames()*1000+tl.FPS-1)/tl.FPS)
+		}
+	}
+	if err != nil {
+		r.d.errorf(CodeInvalid, p, "%v", err)
+	}
 }

@@ -41,6 +41,7 @@ const usage = `usage:
   dalcy transcribe [--model FILE] [--language CODE] [-p project] [--json] <file>
   dalcy init [--force] [--size WxH] [-o FILE] [dir [file...]] [--json]
   dalcy captions [--model FILE] [--language CODE] [-o FILE] [-p project] [--json]
+  dalcy captions import [-o FILE] [-p project] [--json] <file.srt|file.vtt>
   dalcy edit plan --base REVISION --ops FILE [-p project] [--json]
   dalcy edit apply --plan ID [-p project] [--json]
   dalcy export otio [-o FILE] [--force] [-p project] [--plan ID] [--json]
@@ -176,7 +177,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		fs.StringVar(&a.model, "model", "", "whisper model file")
 		fs.StringVar(&a.language, "language", "", "spoken language, such as en or ja; default en, or the project's captions.language")
 		if command == "captions" {
-			fs.StringVar(&a.output, "o", "", "SRT file to write, relative to the project; default captions.srt")
+			fs.StringVar(&a.output, "o", "", "SRT file to write, relative to the project; default the project's captions.file, else captions.srt")
 		}
 	case "still", "scope":
 		fs.StringVar(&a.at, "at", "", "timeline time")
@@ -202,6 +203,10 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	if command == "captions" && a.plan != "" {
 		return a.fail(exitProject, "usage", errors.New("captions writes beside the project, so it takes no --plan"))
 	}
+	importing := command == "captions" && len(operands) > 0 && operands[0] == "import"
+	if importing && len(operands) != 2 {
+		return a.fail(exitProject, "usage", errors.New("captions import takes one .srt or .vtt file"))
+	}
 	if command == "edit" && len(operands) != 1 {
 		return a.fail(exitProject, "usage", errors.New("edit takes plan or apply"))
 	}
@@ -211,7 +216,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		}
 	}
 	takesFiles := command == "probe" || command == "sheet" || command == "measure" || command == "verify" || a.rawFile(command) || command == "init"
-	if !takesFiles && command != "edit" && command != "export" && len(operands) > 0 {
+	if !takesFiles && command != "edit" && command != "export" && !importing && len(operands) > 0 {
 		return a.fail(exitProject, "usage", fmt.Errorf("%s takes no arguments; name the project with -p", command))
 	}
 
@@ -235,6 +240,9 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	case "export":
 		return a.export(ctx, operands)
 	case "captions":
+		if importing {
+			return a.importCaptions(ctx, operands[1])
+		}
 		return a.captions(ctx)
 	case "scenes", "silence", "transcribe":
 		return a.understand(ctx, command, operands[0])
