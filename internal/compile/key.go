@@ -33,9 +33,10 @@ func KeyFilters(k *project.ClipKey) string {
 // matteAlpha multiplies the alpha of a picture in a yuva format by the matte of mask m, a window placed in output pixels
 // as a mask window is: the alpha plane is the only one changed, and the other planes are copied as they are. first is the
 // clip frame of the picture's first frame, which the window's keys are counted from. A key's garbage matte and a clip's
-// shape mask are both drawn by it.
+// shape mask are both drawn by it. The filter has its own alpha format, yuva420p, so that whatever a stage before it left
+// the picture in, the matte has a plane to write.
 func (g *graph) matteAlpha(m *project.Mask, first int) string {
-	return fmt.Sprintf("geq=lum='lum(X,Y)':cb='cb(X,Y)':cr='cr(X,Y)':a='st(9,alpha(X,Y));%s*ld(9)/255'", g.matte(m, first))
+	return fmt.Sprintf("format=yuva420p,geq=lum='lum(X,Y)':cb='cb(X,Y)':cr='cr(X,Y)':a='st(9,alpha(X,Y));%s*ld(9)/255'", g.matte(m, first))
 }
 
 // GarbageFilter returns the filter the render uses for a key's garbage matte, or a clip's shape mask, on a timeline, for

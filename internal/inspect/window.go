@@ -94,6 +94,11 @@ func JudgeWindow(w *project.Window, frame int, got [4]float64) (problems, notes 
 	if min(bw, bh) < MinMeasuredSize {
 		return problems, append(notes, fmt.Sprintf("size not measured at frame %d: window too thin", frame))
 	}
+	// A feathered ellipse is half covered at a depth that is not the same distance from its edge all round, so the size of
+	// the half-covered part is not the size the keys give; only a hard ellipse and a rectangle have a size to compare.
+	if w.Ellipse && w.Feather > 0 {
+		return problems, append(notes, fmt.Sprintf("size not measured at frame %d: feathered ellipse", frame))
+	}
 	// The tolerance is the raster step: an edge is found to within a pixel on each side, and the row or column of pixel
 	// centres nearest the middle of an ellipse can lie half a pixel off it, which shortens its chord.
 	wTol, hTol := 2*tol, 2*tol

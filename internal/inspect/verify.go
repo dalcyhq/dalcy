@@ -143,7 +143,7 @@ func (r *Report) checkBlack(tl *project.Timeline, m *Measurement) {
 			for _, c := range t.Clips {
 				visible := t.Kind == project.KindVideo && (c.Kind == project.ClipMedia || i == 0 && c.Kind == project.ClipImage)
 				// A clip that is moved or see-through may rightly leave black.
-				if !visible || c.Transformed() || len(c.Opacity) > 0 || len(c.Grades) > 0 || c.Key != nil {
+				if !visible || c.Transformed() || len(c.Opacity) > 0 || len(c.Grades) > 0 || c.Key != nil || c.ShapeMask != nil {
 					continue
 				}
 				seen := slices.DeleteFunc(under(tl, c, parts), func(s baseSpan) bool { return underColor(tl, i, s.From, s.To) })
@@ -259,7 +259,7 @@ func covered(tl *project.Timeline, frame int) bool {
 
 // changed reports whether effects alter how the clip looks.
 func changed(c *project.PlacedClip) bool {
-	return c.Transformed() || len(c.Opacity) > 0 || c.FadeIn > 0 || c.FadeOut > 0 || c.Key != nil
+	return c.Transformed() || len(c.Opacity) > 0 || c.FadeIn > 0 || c.FadeOut > 0 || c.Key != nil || c.ShapeMask != nil
 }
 
 // unfaded trims s to the part of clip c that is outside its fades.

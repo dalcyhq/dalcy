@@ -54,6 +54,9 @@ func (r *Report) checkBlend(ctx context.Context, tools *ffmpeg.Tools, tl *projec
 			case compile.OpacityAt(c, j) < minBlendOpacity:
 				skipped = append(skipped, fmt.Sprintf("%s: the clip is under %g%% opaque there", where, minBlendOpacity*100))
 				continue
+			case c.ShapeMask != nil:
+				skipped = append(skipped, fmt.Sprintf("%s: a shape_mask may leave too little of the clip to compare", where))
+				continue
 			case min(tl.Width, tl.Height) < minBlendSide:
 				skipped = append(skipped, fmt.Sprintf("%s: picture %dx%d is under %dx%d", where, tl.Width, tl.Height, minBlendSide, minBlendSide))
 				continue
