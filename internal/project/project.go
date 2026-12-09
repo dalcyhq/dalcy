@@ -196,24 +196,40 @@ func renamedVersionKey(name string, tree *ast.File) (Diagnostic, bool) {
 	if len(tree.Docs) == 0 {
 		return Diagnostic{}, false
 	}
-	m, ok := tree.Docs[0].Body.(ast.MapNode)
+	m, ok := unwrapNode(tree.Docs[0].Body).(ast.MapNode)
 	if !ok {
 		return Diagnostic{}, false
 	}
 	for it := m.MapRange(); it.Next(); {
-		tk := it.Key().GetToken()
-		if tk == nil || tk.Value != "dalcy" {
+		key, ok := unwrapNode(it.Key()).(*ast.StringNode)
+		if !ok || key.Value != "dalcy" {
 			continue
 		}
 		d := Diagnostic{Severity: SeverityError, Code: CodeVersion, File: name, Path: "dalcy",
 			Message: fmt.Sprintf("the key `dalcy` was renamed to `version`; change `dalcy: %d` to `version: %d`",
 				FormatVersion, FormatVersion)}
-		if tk.Position != nil {
+		if tk := key.GetToken(); tk != nil && tk.Position != nil {
 			d.Line, d.Column = tk.Position.Line, tk.Position.Column
 		}
 		return d, true
 	}
 	return Diagnostic{}, false
+}
+
+// unwrapNode returns the node under any anchor, tag or explicit `? key` marker around n.
+func unwrapNode(n ast.Node) ast.Node {
+	for {
+		switch v := n.(type) {
+		case *ast.AnchorNode:
+			n = v.Value
+		case *ast.TagNode:
+			n = v.Value
+		case *ast.MappingKeyNode:
+			n = v.Value
+		default:
+			return n
+		}
+	}
 }
 
 func yamlDiagnostic(name string, err error) Diagnostic {
