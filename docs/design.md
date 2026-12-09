@@ -49,7 +49,8 @@ The agent works in a loop:
 3. `dalcy check`: fix every reported problem. Each problem names its place in the file
    (`tracks[0].clips[2].out`) and the line number.
 4. `dalcy still --at 12.5s` or `dalcy render --range 10s-15s --draft` to look at one spot cheaply.
-5. `dalcy render`: full render plus checks. Read `out.verify.json` and open `out.sheet.png`.
+5. `dalcy render --report` renders in full, runs the checks and writes `out.verify.json` and `out.sheet.png`: read the
+   first and open the second.
 6. Revise a candidate that misses the request. From task 7, apply the inspected candidate. Show the owner the render.
 
 With `--json`, success returns one object on stdout. Failure returns one object containing a diagnostics array
@@ -277,7 +278,7 @@ and frames, and the frames of the program.
 |---|---|---|---|
 | `dalcy probe <file>...` | Size, frame rate, length, sound channels of each file (`ffprobe`) | text / JSON | 1 |
 | `dalcy check` | Load and validate the project, print every problem with path and line | text / JSON, exit 1 on errors | 1 |
-| `dalcy render` | Compile, run ffmpeg, save the graph and command; from task 3 also run `verify` and write a sheet | `out.mp4`; later `out.verify.json`, `out.sheet.png` | 1; checks in 3 |
+| `dalcy render` | Compile, run ffmpeg, save the graph; from task 3 also run `verify`; with `--report` also save the command and write a sheet | `out.mp4`; with `--report` also `out.verify.json`, `out.sheet.png` and `.dalcy/render.sh` | 1; checks in 3 |
 | `dalcy graph` | Print the ffmpeg command, the filter graph and the seek note of each clip without running it | text | 2 |
 | `dalcy render --range A-B --draft` | Render only part of the timeline, at 480p with a fast preset | file | 2 |
 | `dalcy render --chunks N --jobs J` | Render the picture in N parts and join them | `out.mp4` and checks as for a full render | 16 |
@@ -303,7 +304,7 @@ The project file is `edit.dalcy.yaml` in the current directory unless `-p <file>
 20 lines of stderr and the path of the full log.
 
 dalcy writes its working files next to the project in `.dalcy/`: the last full render's graph and command
-(`graph.txt`, `render.sh`), ffmpeg logs, and later transcripts. Stills, sheets and renders with `--range` or
+(`graph.txt`, and `render.sh` with `--report`), ffmpeg logs, and later transcripts. Stills, sheets and renders with `--range` or
 `--draft` go to `.dalcy/preview/`, so a preview never replaces the output file or its graph and command. From task 7, this directory also holds unaccepted
 plans and their previews. Deleting a plan discards its ID. The agent can generate a new plan from the
 operation list and current project.
@@ -437,10 +438,10 @@ Between orders, require the specified picture difference and identical audio.
    `in >= out`, transitions longer than either clip, and keyframes outside the clip.
 3. **Build the graph.** Assemble the base picture and sound. Evaluate each operation against the preceding
    state and compile the resulting graph, then attach the output chain. Produce one FFmpeg command and graph file.
-4. **Write and run.** Write the graph to `.dalcy/graph.txt` and the full command to `.dalcy/render.sh`, then run
+4. **Write and run.** Write the graph to `.dalcy/graph.txt` and the full command to `.dalcy/render.sh` (with `--report`), then run
    `ffmpeg -/filter_complex .dalcy/graph.txt ...`. Progress comes from `-progress pipe:1` and is printed as
    percent of timeline frames.
-5. **Check.** From task 3, run `verify` on the output and write a contact sheet (section 6).
+5. **Check.** From task 3, run `verify` on the output. With `--report`, also write a contact sheet (section 6).
 
 ### Per-clip chain
 
@@ -818,8 +819,8 @@ timeline in one pass, then joins them with `ffmpeg -f concat -c copy`, so the pi
 is the picture a `--range` render of the same frames gives, encoded with the project's settings into an MPEG-TS file
 (its 90 kHz time base holds 24, 25 and 30000/1001 fps exactly; Matroska's millisecond base does not). The sound goes
 through the same loudness, ducking and limiter steps as in a single pass. At most J parts run at once (default 1), each
-costing the memory of a render of its window. The output file, `verify` report and contact sheet are the same as for a
-single pass, and `render.sh` still repeats the render in one pass.
+costing the memory of a render of its window. The output file is the same as for a single pass, and so are the `verify`
+report and contact sheet that `--report` writes. With `--report`, `render.sh` still repeats the render in one pass.
 
 The result has the frame count, duration and sound of a single pass. With a lossless encode (`crf: 0`) every picture
 frame is equal too; at another CRF the encoder makes other choices at each window's start, so the bytes differ and the
@@ -940,8 +941,9 @@ and writes JSON:
 | Window motion | a clip's keyed mask window has a compiled matte whose position (the middle of its box) or size, at the first, middle or last shown frame of the clip, is off the window its keys give by more than the raster step, or its keys all have one value (warning). Size is judged only where the window is at least 8 px on both sides; a thinner one reports "size not measured: window too thin" and only its position is judged. The matte is drawn from the expression the render uses, not read from the footage. |
 | Loudness | `output.loudness` is set and the result is more than 1 LU away, or true peak is above -1 dB |
 
-A full `render` always writes `out.verify.json` and `out.sheet.png`, the sheet showing frames of the rendered
-file. It exits 3 when a check fails. Renders with `--range` or `--draft` are not verified. The agent's
+A full `render` always runs the checks and exits 3 when one fails. With `--report` it also writes `out.verify.json`
+and `out.sheet.png`, the sheet showing frames of the rendered file, and `.dalcy/render.sh`. `--report` cannot be
+used with `--range` or `--draft`. Renders with `--range` or `--draft` are not verified. The agent's
 instructions (`dalcy guide`) require it to inspect both artifacts. A render can pass every numeric check and still show the wrong shot.
 
 ### Test footage for dalcy itself
@@ -1013,17 +1015,17 @@ pass in CI.
 
 1. **Three-cut edit.** `internal/project` (load, times, placement for one video track), `internal/compile`
    (per-clip chains decoded from the start, `concat`, linked sound, output encode), `internal/ffmpeg` (find,
-   version check, run), commands `probe`, `check`, `render`. `render` writes the MP4 plus `.dalcy/graph.txt` and
-   `.dalcy/render.sh`; it does not verify or write a sheet yet. Tests: barcode clips at 25 fps rendered to 24 fps
+   version check, run), commands `probe`, `check`, `render`. `render` writes the MP4 plus `.dalcy/graph.txt`, and
+   with `--report` also `.dalcy/render.sh`; it does not verify or write a sheet yet. Tests: barcode clips at 25 fps rendered to 24 fps
    must show the expected source frame at every output frame, and each clip's tone must sit under its own
    frames. `examples/tos/edit.dalcy.yaml` names its three source files (`ship.mp4`, `celia.mp4`, `thom.mp4`,
    cut from Tears of Steel, © Blender Foundation, CC BY 3.0), their cut ranges (0.5–3.5 s, 1–4 s, 2–5 s) and the
    attribution. The clips stay outside git. CI downloads one static FFmpeg 9.1 archive containing both
    `ffmpeg` and `ffprobe`. Record its URL and SHA-256 in the repository. *Owner sees:* the three-shot cut with
-   sound at `examples/tos/out.mp4` and its `render.sh`.
+   sound at `examples/tos/out.mp4`, and its `render.sh` when rendered with `--report`.
 2. **Eyes.** `still`, `sheet`, `graph`, `--range`, `--draft`. *Owner sees:* a labelled contact sheet of the task 1 edit,
    and a 3 s draft render with the time it took.
-3. **Checks.** `measure`, `verify`, `out.verify.json`, the agent instructions printed by `dalcy guide`. *Owner sees:* a
+3. **Checks.** `measure`, `verify`, `render --report` with `out.verify.json`, the agent instructions printed by `dalcy guide`. *Owner sees:* a
    deliberately truncated copy of the task 1 output (`ffmpeg -t 8 -c copy`) failing `verify` on length and frame
    count with exit code 3, and the message it gives.
 4. **More tracks.** Upper video tracks, audio tracks, gaps, image and color clips, `amix`. *Owner sees:* the edit

@@ -90,15 +90,18 @@ func (a *app) verify(ctx context.Context, file string) int {
 	return exitOK
 }
 
-// inspectRender verifies a full render and writes `<output>.verify.json` and `<output>.sheet.png` beside it,
-// recording their paths in res.
+// inspectRender verifies a full render. With --report it also writes `<output>.verify.json` and `<output>.sheet.png`
+// beside it, recording their paths in res.
 func (a *app) inspectRender(ctx context.Context, tools *ffmpeg.Tools, tl *project.Timeline, res *renderResult) (*inspect.Report, int) {
 	report, code := a.verifyFile(ctx, tools, tl, res.Output)
 	if report == nil {
 		return nil, code
 	}
+	if !a.withReport {
+		return report, exitOK
+	}
 	stem := strings.TrimSuffix(res.Output, filepath.Ext(res.Output))
-	res.VerifyReport, res.Sheet = stem+".verify.json", stem+".sheet.png"
+	res.VerifyReport, res.Sheet = stem+verifyReportExt, stem+sheetExt
 	b, err := json.MarshalIndent(report, "", "  ")
 	if err == nil {
 		err = os.WriteFile(res.VerifyReport, append(b, '\n'), 0o644)

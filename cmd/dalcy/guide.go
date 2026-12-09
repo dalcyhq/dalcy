@@ -32,7 +32,7 @@ func guideTopics() []topic {
 		}
 	}
 	return []topic{
-		{"workflow", "the editing loop: look, check, preview, render, verify", file("workflow")},
+		{"workflow", "the editing loop: look, check, preview, render, verify", withText(file("workflow"), reportText)},
 		{"project", "the project file: an example, then every field, effect, transition kind and op", withText(file("project"), schemaText)},
 		{"checks", "every check verify runs, then how to compare the sheet with the request", withText(checksText, file("checks"))},
 		{"commands", "every command with its flags", commandsText},
@@ -60,6 +60,19 @@ var exitCodes = []struct {
 	{exitProject, "the request or the project has problems"},
 	{exitFFmpeg, "ffmpeg or ffprobe is missing or failed"},
 	{exitVerify, "a verify check failed"},
+}
+
+// reportText lists the files `render --report` writes, from the table the render code uses.
+func reportText() (string, error) {
+	var b strings.Builder
+	b.WriteString("## Report files\n\n`dalcy render` writes only its output file unless you pass `--report`. With " +
+		"`--report` it also writes these files, where <out> stands for the project's output file without its extension:\n\n")
+	for _, f := range reportFiles {
+		fmt.Fprintf(&b, "- `%s`: %s.\n", f.name, f.what)
+	}
+	b.WriteString("\nA render without `--report` leaves these files from an earlier render as they were, so they may " +
+		"not match the new output. A render with `--range` or `--draft` takes no `--report`.\n")
+	return b.String(), nil
 }
 
 // checksText lists the checks of a verify report from the table the checks are written against.
