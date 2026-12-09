@@ -50,7 +50,8 @@ func (a *app) sound(ctx context.Context, files []string) int {
 		ds     = []project.Diagnostic{}
 		dir    = a.dir()
 		fps    int
-		length float64
+		rate   int
+		length int64
 		args   []string
 		graph  string
 		pad    = "[0:a:0]"
@@ -62,7 +63,8 @@ func (a *app) sound(ctx context.Context, files []string) int {
 		if tools, tl, ds, code = a.load(ctx); tl == nil {
 			return code
 		}
-		dir, fps, length = tl.Dir, tl.FPS, float64(tl.SoundFrames())/float64(tl.FPS)
+		dir, fps, rate = tl.Dir, tl.FPS, tl.AudioRate
+		length = compile.SampleAt(tl.SoundFrames(), tl.FPS, rate)
 		if !slices.ContainsFunc(tl.Clips(), func(c *project.PlacedClip) bool { return c.Audio }) {
 			return a.fail(exitProject, project.CodeMediaFile, errors.New("the timeline has no sound to draw"))
 		}
@@ -83,7 +85,8 @@ func (a *app) sound(ctx context.Context, files []string) int {
 		if info.Audio == nil {
 			return a.fail(exitProject, project.CodeMediaFile, fmt.Errorf("%s has no sound", files[0]))
 		}
-		length, source, stem = info.Audio.Duration, filepath.Base(files[0]), "sound-"+filepath.Base(files[0])
+		rate, source, stem = info.Audio.SampleRate, filepath.Base(files[0]), "sound-"+filepath.Base(files[0])
+		length = inspect.SoundSamples(info.Audio.Duration, rate)
 		args = []string{"-hide_banner", "-nostdin", "-y", "-i", compile.FileArg(abs)}
 	}
 	start, ok1 := from.Seconds(fps)
@@ -91,7 +94,7 @@ func (a *app) sound(ctx context.Context, files []string) int {
 	if !ok1 || !ok2 {
 		return a.fail(exitProject, project.CodeTime, errors.New("a time in frames needs a project; write the range in seconds, such as 10s-15s"))
 	}
-	r := inspect.SoundRequest{From: start, To: end, Top: a.top}
+	r := inspect.SoundRequest{From: start, To: end, Top: a.top, Rate: rate}
 	if err := r.Check(length); err != nil {
 		return a.fail(exitProject, project.CodeRange, err)
 	}
@@ -122,6 +125,15 @@ func (a *app) sound(ctx context.Context, files []string) int {
 		return a.fail(exitProject, "read", err)
 	}
 	levels := inspect.ParseSound(string(log))
+	// A run that wrote no picture or printed no levels measured nothing, and silence is not what it found.
+	for _, f := range []string{wave, spectrum} {
+		if st, err := os.Stat(filepath.Join(absDir, f)); err != nil || st.Size() == 0 {
+			return a.fail(exitFFmpeg, "ffmpeg", fmt.Errorf("ffmpeg wrote no picture %s (log: %s)", f, logPath))
+		}
+	}
+	if len(levels) == 0 {
+		return a.fail(exitFFmpeg, "ffmpeg", fmt.Errorf("ffmpeg printed no levels (log: %s)", logPath))
+	}
 	summary, measured := inspect.SoundSummary(source, r, levels)
 	res := soundResult{Source: source, From: r.From, To: r.To, TopHz: r.Top, Waveform: filepath.Join(absDir, wave),
 		Spectrum: filepath.Join(absDir, spectrum), Scale: "dBFS", Measured: measured, Channels: levels, Summary: summary,
