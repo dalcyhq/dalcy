@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -230,6 +231,46 @@ func TestSheetOfFile(t *testing.T) {
 		require.Equal(t, 3*4096+25*i, barcodeIn(img, x, y, tileW, tileH), "still %d", i)
 		requireLabel(t, img, x, y)
 	}
+}
+
+// A picture with fewer than one frame a second stays on screen across several stills. At 5/12 fps the frames start
+// at 0, 2.4 and 4.8 s, so the stills at 2 and 4 s still show the earlier frame.
+func TestSheetOfSparseFile(t *testing.T) {
+	cases := []struct {
+		rate, seconds string
+		frames        []int
+	}{
+		{rate: "1/2", seconds: "6", frames: []int{0, 0, 1, 1, 2, 2}},
+		{rate: "5/12", seconds: "7.2", frames: []int{0, 0, 0, 1, 1, 2, 2, 2}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.rate, func(t *testing.T) {
+			dir := t.TempDir()
+			filter := strings.Replace(barcodeFilter(source{id: 3, fps: 1, seconds: 1}), "r=1:d=1", "r="+tc.rate+":d="+tc.seconds, 1)
+			ffmpegRun(t, "-f", "lavfi", "-i", filter, "-c:v", "libx264", "-pix_fmt", "yuv420p", filepath.Join(dir, "slow.mp4"))
+			var sheet sheetOutput
+			runJSON(t, dir, &sheet, "sheet", "slow.mp4")
+			require.Len(t, sheet.Tiles, len(tc.frames))
+			img := readPNG(t, sheet.Output)
+			for i, frame := range tc.frames {
+				require.InDelta(t, float64(i), sheet.Tiles[i].Seconds, 1e-9)
+				x, y := tileOrigin(i, 3)
+				require.Equal(t, 3*4096+frame, barcodeIn(img, x, y, tileW, tileH), "still at %d s", i)
+			}
+		})
+	}
+}
+
+// Sound that runs past the picture must not add stills where there is no picture.
+func TestSheetOfFileWithoutPictureLength(t *testing.T) {
+	dir := t.TempDir()
+	ffmpegRun(t, "-f", "lavfi", "-i", barcodeFilter(source{id: 1, fps: 25, seconds: 0.4}),
+		"-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000:duration=3",
+		"-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", filepath.Join(dir, "long.mkv"))
+	res := runDalcy(t, dir, "sheet", "long.mkv", "--json")
+	require.Equal(t, 1, res.code, "stderr: %s", res.stderr)
+	require.Contains(t, string(res.stderr), `"unknown_length"`)
+	require.NoFileExists(t, filepath.Join(dir, ".dalcy", "preview", "sheet-long.mkv.png"))
 }
 
 func TestGraph(t *testing.T) {

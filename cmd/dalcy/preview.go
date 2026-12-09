@@ -171,6 +171,9 @@ func (a *app) sheet(ctx context.Context, files []string) int {
 	} else {
 		sheet, err = fileSheet(ctx, tools, files[0], sf)
 	}
+	if errors.Is(err, inspect.ErrUnknownLength) {
+		return a.fail(exitProject, project.CodeUnknownLength, err)
+	}
 	if err != nil {
 		return a.fail(exitProject, "sheet", err)
 	}

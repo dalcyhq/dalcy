@@ -433,6 +433,8 @@ re-encoding the video. That task starts only when a real project reaches the lim
   layer. Stills and ranges resolve layer times against the full project before selecting frames.
 - `dalcy sheet` renders a grid of stills, by default one every second up to 48, each labelled with its timeline
   time and the clip id under it. An agent finds a wrong cut or an empty frame here without watching the video.
+  `dalcy sheet <file>` shows the frame on screen at each time of a raw file, and refuses a file that records no
+  picture length.
 - `dalcy render --range A-B --draft` renders a few seconds at 480p with `-preset ultrafast`, for checking motion
   and sound.
 - `dalcy scope --at T` (task 7) writes waveform and vectorscope images for color work.
