@@ -134,6 +134,7 @@ type TextStyle struct {
 	Outline  *TextOutline `yaml:"outline"`
 	Shadow   *TextShadow  `yaml:"shadow"`
 	Box      *TextBox     `yaml:"box"`
+	Bar      *TextBar     `yaml:"bar"`
 	Position string       `yaml:"position"`
 	Margin   int          `yaml:"margin"`
 }

@@ -164,6 +164,16 @@ func schemaText() (string, error) {
 		project.MaxOutline, project.MaxShadow, project.MaxShadow, project.MaxBoxPadding, project.DefaultBoxPadding,
 		project.MaxMargin, project.DefaultDecorColor, backticked(project.PositionVertical),
 		backticked(project.PositionHorizontal), project.DefaultPosition)
+	barLook := project.TitleLook{Vertical: "bottom", Horizontal: "left", Margin: 60, Bar: &project.TitleBar{Width: 900, Height: 150}}
+	bx, by, bw, bh := barLook.BarRect(1920, 1080)
+	fmt.Fprintf(&b, "\nA title's `style.bar` is a rectangle of a set size with the letters inside it, for a lower third: "+
+		"`height` is required, 1 to the picture height. `width` is 1 to the picture width, and the "+
+		"picture width if left out. `padding` is 0 to %d (default %d), the gap from the bar's left or right edge to "+
+		"the letters. `color` is read as above. `position` and `margin` place the bar, and the letters are centred "+
+		"between its top and bottom and aligned to the same horizontal word. A bar and a `box` cannot be on one "+
+		"title, and a title needs text to have a bar. On a 1920x1080 picture, `position: bottom-left`, `margin: 60`, "+
+		"width 900 and height 150 give the bar x %d, y %d, %d by %d.\n",
+		project.MaxBarPadding, project.DefaultBarPadding, bx, by, bw, bh)
 	fmt.Fprintf(&b, "\n## Transition kinds\n\n%s\n\n## Ops\n\n%s\n\n## Track kinds\n\n%s\n",
 		backticked(project.TransitionKinds()), backticked(project.OpNames),
 		backticked([]string{project.KindVideo, project.KindAudio}))
