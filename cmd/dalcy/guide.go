@@ -117,6 +117,10 @@ func soundText() (string, error) {
 		inspect.SoundTopMin, inspect.SoundTopMax), nil
 }
 
+// smoothMeasuredMs is the time for one interpolated output frame at 960x540, measured on a 2 s source at speed 0.25
+// (192 output frames in 16.4 s, CPUQuota 200%), rounded.
+const smoothMeasuredMs = 85
+
 // schemaText lists every field the project file takes. It reads the yaml tags of project.File, because the tags are
 // the field list the loader accepts and no other table holds it; reflect is the only way to walk them.
 func schemaText() (string, error) {
@@ -170,6 +174,20 @@ func schemaText() (string, error) {
 		project.MinSharpenAmount, float64(project.MaxSharpenAmount), project.MinSharpenSize, project.MaxSharpenSize,
 		project.DefaultSharpSize,
 		compile.FocusFilter(project.Grade{Sharpen: &project.Sharpen{Amount: 1, Size: project.DefaultSharpSize}}, 0))
+	fmt.Fprintf(&b, "\n`smooth: true` on a media clip fills the frames a slowed clip would repeat with frames the interpolator "+
+		"makes from the two source frames around them, so a slow motion moves instead of stepping. It needs one constant "+
+		"`speed` from %g up to, not including, 1 with at most 2 decimal places, a clip of a video file on a video track, no "+
+		"`seek`, and a pixel format in %s (not 10-bit, not alpha). The clip may last at most %d output frames, and a longer "+
+		"one is refused before any render starts. The filter is `%s`. Time grows with output frames, not with source "+
+		"length: one interpolated frame is made for every output frame, so a second of output is the timeline's `fps` frames. "+
+		"On a 960x540 test clip each took about %d ms with 2 CPUs; the cost scales with the picture's pixels. A render that "+
+		"starts inside the clip, as `--chunks` does, makes the same frames as the whole render. Interpolation guesses: in "+
+		"a frame of a test clip made this way, moving numerals were smeared and small fast squares showed double edges. "+
+		"Fast motion and anything that is covered or uncovered between two source frames give such artifacts, and a scene "+
+		"cut inside the clip is not detected, so cut there and smooth each shot. dalcy makes no promise of quality and "+
+		"`verify` does not measure it: look at a sheet or a still.\n",
+		project.MinSmoothSpeed, backticked(project.SmoothFormats), project.MaxSmoothFrames,
+		compile.SmoothFilter(24), smoothMeasuredMs)
 	b.WriteString("\nA `compress` value is a number in this range, in dB for `threshold` and `makeup` and in ms for `attack` and " +
 		"`release`. A clip's effect and a track's `compress` field take the same values:")
 	var limits []string

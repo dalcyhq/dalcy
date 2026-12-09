@@ -149,6 +149,8 @@ type PlacedClip struct {
 	TransitionExpr string
 	// Retime is the clip's speed, or nil to play at the speed of the source.
 	Retime *Retime
+	// Smooth is the clip's `smooth: true`: its retimed frames are interpolated, and Retime is a constant speed.
+	Smooth bool
 	// Audio reports whether the clip plays the sound of its media.
 	Audio bool
 	// Volume is the level of that sound in dB; empty leaves it as it is.
@@ -746,6 +748,9 @@ func (r *resolver) sourceRange(tl *Timeline, kind string, p fieldPath, c Clip, p
 	if c.Speed != nil && !r.speed(tl, p.child("speed"), c.Speed, pc) {
 		return false
 	}
+	if c.Smooth && !r.smooth(p.child("smooth"), kind, c, pc) {
+		return false
+	}
 	switch {
 	case !pc.Audio:
 	case kind == KindAudio:
@@ -779,8 +784,8 @@ func (r *resolver) fits(info *ffmpeg.MediaInfo, kind, name string) bool {
 // stillRange resolves an image, color or text clip, which has a `length` instead of a source range.
 func (r *resolver) stillRange(tl *Timeline, p fieldPath, c Clip, pc *PlacedClip) bool {
 	ok := true
-	if c.In != "" || c.Out != "" || c.Audio != nil || c.Speed != nil || c.Seek {
-		r.d.errorf(CodeInvalid, p, "an image, color or text clip takes `length`, without `in`, `out`, `audio`, `speed` or `seek`")
+	if c.In != "" || c.Out != "" || c.Audio != nil || c.Speed != nil || c.Seek || c.Smooth {
+		r.d.errorf(CodeInvalid, p, "an image, color or text clip takes `length`, without `in`, `out`, `audio`, `speed`, `seek` or `smooth`")
 		ok = false
 	}
 	switch {

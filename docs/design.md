@@ -166,6 +166,17 @@ tracks:
   the integral of the speed over the output frames. The clip lasts until the frame after the range would start. A key
   past the clip's end still counts: the line toward it sets the speed over the part of the clip that plays, so a clip
   that ends before the last key does not reach that key's speed. A key list with one key is a constant speed.
+- **Smooth slow motion.** `smooth: true` on a media clip shows its frames with interpolated ones in between instead
+  of repeats. It needs a constant `speed` from 0.25 up to, not including, 1, with at most 2 decimal places (so the
+  numerator of the speed's fraction is at most 99), a clip of an 8-bit planar video file on a video track, and no
+  `seek`; the clip lasts at most 1800 output frames, which is checked before any render starts. Output frame j
+  shows the source at j*P/Q (the speed is P/Q), made by `minterpolate` from the two source frames around it. The
+  source frames are put on the stretched time line before the scale and interpolated after it, at the output size.
+  A piece that starts inside the clip starts the interpolator at the first source frame, at or before the one it needs
+  less one, whose number is a multiple of P, so the output grid sits on the same frames as in the whole clip and the
+  frames match. A source frame that falls on an output frame comes out unchanged. A grade that checks a frame (`blur`,
+  `sharpen`, `balance`, `vignette`, a key) measures the source frame the clip shows at that time, not the made frame.
+  Stabilize and video_denoise refuse a retimed clip, so they refuse a smooth one.
 - **Transitions.** `transition` on a clip blends it with the previous clip on the same track over `length`. The
   clip starts `length` earlier, so the track gets `length` shorter; later unpinned clips move earlier too. This is
   what ffmpeg's `xfade` and `acrossfade` do. `kind` is `dissolve` (a crossfade), `scatter` (xfade's own `dissolve`,

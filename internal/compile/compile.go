@@ -519,6 +519,8 @@ func (g *graph) plainPiece(p piece, base bool, label string) {
 	if sk != nil {
 		skip = sk.frame
 	}
+	// after is the filter text that follows the scale, ending in a comma when it is not empty.
+	var after string
 	if c.Kind == project.ClipImage {
 		head = fmt.Sprintf("trim=end_frame=%d,setpts=PTS-STARTPTS,", frames)
 		// An image's transparent parts show black on the first track. A graded one is flattened only after the grade,
@@ -532,15 +534,25 @@ func (g *graph) plainPiece(p piece, base bool, label string) {
 		in := c.In - skip + p.from - c.Start
 		// The first setpts puts the first picture frame at zero before fps rounds timestamps to the output grid.
 		head = fmt.Sprintf("setpts=PTS-STARTPTS,fps=%d,trim=start_frame=%d:end_frame=%d,setpts=PTS-STARTPTS,", tl.FPS, in, in+frames)
-		if c.Retime != nil {
+		switch {
+		case c.Smooth:
+			head = SmoothHead(c, p.from-c.Start, p.to-c.Start, tl.FPS, skip)
+			// The interpolator takes no alpha, so the formats below follow it.
+			after = SmoothTail(c, p.from-c.Start, p.to-c.Start, tl.FPS) + ","
+		case c.Retime != nil:
 			head = retimeHead(c, p.from-c.Start, p.to-c.Start, tl.FPS, skip)
 		}
 		if !base && c.Key == nil {
 			// A masked clip keeps the source's chroma resolution until the mask has read it. A keyed clip keeps the
 			// source's format whole, chroma and coding, until the key has read it.
-			head += "format=" + sourceFormat(c, true) + ","
+			form := "format=" + sourceFormat(c, true) + ","
 			if !slices.ContainsFunc(c.Grades, func(gr project.Grade) bool { return gr.Mask != nil }) {
-				head = strings.TrimSuffix(head, sourceFormat(c, true)+",") + "yuva420p,"
+				form = "format=yuva420p,"
+			}
+			if c.Smooth {
+				after += form
+			} else {
+				head += form
 			}
 		}
 	}
@@ -549,6 +561,9 @@ func (g *graph) plainPiece(p piece, base bool, label string) {
 	}
 	scale := fmt.Sprintf("[%d:v:0]%sscale=%d:%d:force_original_aspect_ratio=decrease:force_divisible_by=2:reset_sar=1",
 		pic, head, tl.Width, tl.Height)
+	if after != "" {
+		scale += "," + strings.TrimSuffix(after, ",")
+	}
 	if c.VideoDenoise != nil {
 		// Denoise comes first: the grain would otherwise be moved by the stabilizing transform.
 		scale = fmt.Sprintf("[%d:v:0]%s", pic, DenoisedFrames(tl, c, skip, p.from-c.Start, frames, true, c.Stabilize != nil))
