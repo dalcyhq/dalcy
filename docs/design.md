@@ -285,8 +285,8 @@ operation list and current project.
 `dalcy export otio [-o FILE] [--force] [--json]` writes the tracks as an OpenTimelineIO (OTIO) JSON file,
 by default `<project name>.otio` beside the project (`-o` is relative to the project), so an NLE can open the edit.
 It reads the placed timeline, so it needs no render and runs no ffmpeg beyond the media probe. It never replaces a file
-unless `--force` is given, and never one of the project's own files (the project, a media file, a lookup table,
-a font, the captions or the render output). The file is written whole or not at all. It does not import. Every time is
+unless `--force` is given, and even then only a file that an earlier export wrote (a Timeline whose
+`metadata.dalcy.exporter` is `otio`); any other existing file is left as it is. The file is written whole or not at all. It does not import. Every time is
 a `RationalTime.1` of whole frames at `output.fps`.
 
 | Dalcy | OTIO |

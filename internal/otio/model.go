@@ -26,6 +26,8 @@ const (
 	TypeCustom   = "Custom_Transition"
 	// MetadataKey holds what dalcy writes that OTIO has no field for.
 	MetadataKey = "dalcy"
+	// Exporter marks a timeline that Build wrote, in metadata.dalcy.exporter.
+	Exporter = "otio"
 )
 
 // Metadata is the free-form metadata of an object. Dalcy's own data lives under MetadataKey.

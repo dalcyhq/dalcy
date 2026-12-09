@@ -27,12 +27,12 @@ const (
 
 const usage = `usage:
   dalcy probe [--json] <file>...
-  dalcy check [-p project] [--json]
+  dalcy check [-p project] [--plan ID] [--json]
   dalcy render [-p project] [--plan ID] [--range A-B] [--draft] [--json]
-  dalcy graph [-p project] [--json]
-  dalcy still --at T [-p project] [--json]
+  dalcy graph [-p project] [--plan ID] [--json]
+  dalcy still --at T [-p project] [--plan ID] [--json]
   dalcy sheet [-p project] [--plan ID] [--json] [<file>]
-  dalcy scope --at T [-p project] [--json]
+  dalcy scope --at T [-p project] [--plan ID] [--json]
   dalcy measure [-p project] [--json] <file>
   dalcy verify [-p project] [--json] <file>
   dalcy scenes [--threshold N] [-p project] [--json] <file>

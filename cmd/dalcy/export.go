@@ -11,7 +11,6 @@ import (
 	"strings"
 
 	"github.com/dalcyhq/dalcy/internal/otio"
-	"github.com/dalcyhq/dalcy/internal/project"
 )
 
 type exportResult struct {
@@ -46,7 +45,7 @@ func (a *app) export(ctx context.Context, operands []string) int {
 	if err != nil {
 		return a.fail(exitProject, "export", err)
 	}
-	if err := a.protectInputs(tl, file); err != nil {
+	if err := checkReplaceable(file, a.force); err != nil {
 		return a.fail(exitProject, "export", err)
 	}
 	if err := publish(file, append(data, '\n'), a.force); err != nil {
@@ -67,45 +66,31 @@ func (a *app) export(ctx context.Context, operands []string) int {
 	return exitOK
 }
 
-// protectInputs refuses an output file that is the project file or a file the project reads or writes: a media file,
-// lookup table, font file, caption file or the render output. Files are compared by identity, so a link or another
-// spelling of the same path is caught.
-func (a *app) protectInputs(tl *project.Timeline, file string) error {
-	target, err := os.Stat(file)
-	if err != nil {
+// checkReplaceable refuses an output file that already exists, unless force is set and the file is an OTIO file that
+// dalcy wrote: a JSON document whose top-level object is a Timeline with metadata.dalcy.exporter set to otio.Exporter.
+// Any other file stays as it is, whatever it is.
+func checkReplaceable(file string, force bool) error {
+	f, err := os.Open(file)
+	if errors.Is(err, os.ErrNotExist) {
 		return nil
 	}
-	inputs := []string{a.project, tl.Output.File}
-	if tl.Captions != nil {
-		inputs = append(inputs, tl.Captions.File)
+	if err != nil {
+		return err
 	}
-	grades := func(gs []project.Grade) {
-		for _, g := range gs {
-			inputs = append(inputs, g.LUT)
-		}
+	defer func() { _ = f.Close() }()
+	if !force {
+		return fmt.Errorf("%s exists; --force replaces a file that an earlier export wrote", file)
 	}
-	for _, c := range tl.Clips() {
-		inputs = append(inputs, c.File, c.Font)
-		grades(c.Grades)
+	var head struct {
+		Schema   string `json:"OTIO_SCHEMA"`
+		Metadata struct {
+			Dalcy struct {
+				Exporter string `json:"exporter"`
+			} `json:"dalcy"`
+		} `json:"metadata"`
 	}
-	for _, s := range tl.Steps {
-		if s.Layer == nil {
-			continue
-		}
-		for _, e := range s.Layer.Effects {
-			inputs = append(inputs, e.LUT)
-		}
-	}
-	for _, in := range inputs {
-		if in == "" {
-			continue
-		}
-		if !filepath.IsAbs(in) && in != a.project {
-			in = filepath.Join(tl.Dir, in)
-		}
-		if info, err := os.Stat(in); err == nil && os.SameFile(target, info) {
-			return fmt.Errorf("%s is a file of the project; choose another output", file)
-		}
+	if err := json.NewDecoder(f).Decode(&head); err != nil || head.Schema != otio.SchemaTimeline || head.Metadata.Dalcy.Exporter != otio.Exporter {
+		return fmt.Errorf("%s is not an OTIO file written by dalcy export, so it is left as it is", file)
 	}
 	return nil
 }

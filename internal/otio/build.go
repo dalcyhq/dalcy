@@ -35,7 +35,7 @@ func Build(tl *project.Timeline, name string) (*Timeline, *Summary, error) {
 		stack.Children = append(stack.Children, track)
 		sum.Tracks++
 	}
-	meta := Metadata{MetadataKey: map[string]any{"revision": tl.Revision, "size": fmt.Sprintf("%dx%d", tl.Width, tl.Height)}}
+	meta := Metadata{MetadataKey: map[string]any{"exporter": Exporter, "revision": tl.Revision, "size": fmt.Sprintf("%dx%d", tl.Width, tl.Height)}}
 	return &Timeline{Schema: SchemaTimeline, Name: name, Metadata: meta, Tracks: stack}, sum, nil
 }
 
