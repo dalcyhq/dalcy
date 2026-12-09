@@ -110,6 +110,9 @@ type PlacedClip struct {
 	// File is the media path relative to Timeline.Dir unless absolute; it is empty for a color clip.
 	File string
 	Info *ffmpeg.MediaInfo
+	// SeekRefusal is why the picture must decode from the start although its file qualifies for input seeking; the
+	// caller that probes the seek point sets it. It is empty when seeking is not refused.
+	SeekRefusal string
 	// Color is the `#RRGGBB` of a color clip, or of a text clip's letters.
 	Color string
 	// Text is the writing of a text clip. Font is a fontconfig name such as `DejaVu Sans:bold`, or the path of a font

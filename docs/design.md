@@ -450,8 +450,11 @@ frames and sound as one that decodes from the start:
 
 - The clip starts at least 12 s into its file, so the seek point is at least 10 s in. The seek point is 2 s before the
   clip's first source frame.
-- The source has a constant frame rate, its frame count matches its length, and its time base holds each frame time
-  exactly. 24 fps in Matroska's millisecond time base does not.
+- The container is MP4 or Matroska, the two whose seeking is tested against decoding from the start.
+- The source has a constant frame rate, its first picture frame has timestamp 0, and its time base holds each frame
+  time exactly. 24 fps in Matroska's millisecond time base does not.
+- The frame at the seek point has the timestamp that the rate gives (read with `ffmpeg -copyts` after the seek). A
+  file whose frame times are shifted there keeps its rates and length but would move the output frame grid.
 - The clip is not stabilized (its analysis reads the whole range from the start).
 
 The seek point is the largest output frame `k` not after that margin for which `k` frames last a whole number of source

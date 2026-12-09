@@ -2,7 +2,7 @@ package compile
 
 import (
 	"fmt"
-	"math"
+	"strings"
 
 	"github.com/dalcyhq/dalcy/internal/ffmpeg"
 	"github.com/dalcyhq/dalcy/internal/project"
@@ -24,42 +24,68 @@ type seek struct {
 	ss float64
 }
 
-// seekPoint decides where c's picture input starts. A nil seek means the input is decoded from its first frame, and
-// reason says why. The result depends only on the clip, the output rate and the options.
+// SeekStart is where c's picture input would start: the output frame, counted from the first frame of the source, and
+// the -ss value in seconds. The frame is zero and reason says why when the clip decodes from the start.
 //
 // The picture chains count frames after `setpts=PTS-STARTPTS,fps=F`, which rounds each source timestamp to the
 // output grid counted from source frame 0. Starting at source frame n moves that origin, and the grid stays the same
-// only when n frames last a whole number of output frames: n/R = frame/F. The start is therefore the largest such
-// frame not after the margin before c.In, and -ss is half a source frame early so that frame n is the first one read.
-func seekPoint(tl *project.Timeline, c *project.PlacedClip) (*seek, string) {
+// only when n frames last a whole number of output frames (n/R = frame/F) and the frame's timestamp is exactly n
+// frames after the first one. The start is the largest such frame not after the margin before c.In, and -ss is half a
+// source frame early so that frame n is the first one read.
+//
+// Seeking is allowed for a constant-rate picture whose first frame has timestamp 0, in a container whose seeking has
+// been tested against decoding from the start: MP4 and Matroska. The time base must hold a frame's duration in whole
+// ticks, because frame times rounded to a coarser base differ by a different amount after a seek, and where two
+// frames fall on the edge of an output frame the choice between them changes. The timestamp of frame n itself is
+// read from the file before the seek is used.
+func SeekStart(tl *project.Timeline, c *project.PlacedClip) (int, float64, string) {
 	var v *ffmpeg.VideoStream
 	if c.Info != nil {
 		v = c.Info.Video
 	}
 	switch {
 	case tl.FullDecode:
-		return nil, "--full-decode"
+		return 0, 0, "--full-decode"
 	case c.Kind != project.ClipMedia || v == nil:
-		return nil, "not a video file"
+		return 0, 0, "not a video file"
 	case c.Stabilize != nil:
-		return nil, "stabilized"
+		return 0, 0, "stabilized"
+	case !strings.Contains(c.Info.Format, "mov") && !strings.Contains(c.Info.Format, "matroska"):
+		return 0, 0, "seeking is not tested for this container"
 	case !v.ConstantRate || v.RateNum <= 0 || v.RateDen <= 0:
-		return nil, "the frame rate is not constant"
+		return 0, 0, "the frame rate is not constant"
+	case !v.FirstPTSKnown || v.FirstPTS != 0:
+		return 0, 0, "the first frame does not have timestamp 0"
 	case v.TickNum <= 0 || v.TickDen <= 0 || int64(v.TickDen)*int64(v.RateDen)%(int64(v.RateNum)*v.TickNum) != 0:
-		// A frame time rounded to the time base differs from the next frame's by a different amount after a seek,
-		// and where two frames' times fall on the edge of an output frame the choice between them changes.
-		return nil, "the time base does not hold the frame times exactly"
-	case v.Frames > 0 && v.Duration > 0 && math.Abs(v.Seconds()-v.Duration) > 2*float64(v.RateDen)/float64(v.RateNum):
-		return nil, "the frame count does not match the length"
+		return 0, 0, "the time base does not hold the frame times exactly"
 	}
 	rate := int64(v.RateDen) * int64(tl.FPS)
 	step := int(rate / gcd(int64(v.RateNum), rate))
 	frame := (c.In - seekMarginSeconds*tl.FPS) / step * step
 	if frame < seekMinSeconds*tl.FPS {
-		return nil, fmt.Sprintf("the clip starts less than %d s into the source", seekMinSeconds+seekMarginSeconds)
+		return 0, 0, fmt.Sprintf("the clip starts less than %d s into the source", seekMinSeconds+seekMarginSeconds)
 	}
 	// -ss counts from the start of the file, the first picture from its own start time.
 	ss := v.StartTime - c.Info.StartTime + float64(frame)/float64(tl.FPS) - 0.5*float64(v.RateDen)/float64(v.RateNum)
+	return frame, ss, ""
+}
+
+// SourceFrameTicks is the time base ticks from the first source frame to the one at which output frame `frame`, a
+// SeekStart result, starts. The file's timestamp there must be the first frame's plus this.
+func SourceFrameTicks(tl *project.Timeline, v *ffmpeg.VideoStream, frame int) int64 {
+	n := int64(frame) * int64(v.RateNum) / (int64(v.RateDen) * int64(tl.FPS))
+	return n * int64(v.TickDen) * int64(v.RateDen) / (int64(v.RateNum) * v.TickNum)
+}
+
+// seekPoint returns the seek chosen for c, or nil and the reason the picture decodes from the start.
+func seekPoint(tl *project.Timeline, c *project.PlacedClip) (*seek, string) {
+	frame, ss, reason := SeekStart(tl, c)
+	if reason == "" {
+		reason = c.SeekRefusal
+	}
+	if reason != "" {
+		return nil, reason
+	}
 	return &seek{frame: frame, ss: ss}, ""
 }
 
