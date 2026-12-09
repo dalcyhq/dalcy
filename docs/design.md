@@ -752,6 +752,7 @@ and writes JSON:
 | Black | a black range of 0.5 s or more lies where a media clip, or an image on the first track, is visible (warning) |
 | Silence | a silent range of 0.5 s or more lies where the clip's source, at the same time, peaks at -30 dB or louder (warning) |
 | Cuts | no cut is detected within 1 frame of an uncovered hard cut between two different media files on the first track (warning) |
+| Key coverage | a keyed clip (`chroma_key` or `luma_key`) clears less than 2% or more than 98% of its picture at its first, middle or last frame (warning). The share is measured on the clip's source frames through the filters of the render. |
 | Loudness | `output.loudness` is set and the result is more than 1 LU away, or true peak is above -1 dB |
 
 A full `render` always writes `out.verify.json` and `out.sheet.png`, the sheet showing frames of the rendered

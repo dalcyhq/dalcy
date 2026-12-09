@@ -387,7 +387,7 @@ func (g *graph) plainPiece(p piece, base bool, label string) {
 		scale = fmt.Sprintf("[%d:v:0]%s,%s", g.input(c), stabSource(tl, c), stabilize(tl, c, p.from-c.Start, frames))
 	}
 	if c.Key != nil {
-		scale += "," + keyFilters(c.Key)
+		scale += "," + KeyFilters(c.Key)
 	}
 	place := fmt.Sprintf("pad=%d:%d:-1:-1:%s,setsar=1,format=%s[%s]", tl.Width, tl.Height, bars, format, label)
 	if len(c.Grades) == 0 {
