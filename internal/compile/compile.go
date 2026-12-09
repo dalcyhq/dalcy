@@ -70,6 +70,10 @@ type Window struct{ From, To int }
 // Build compiles tl into a Plan whose graph is read from graphFile. tl must not be nil and must come from
 // project.Load without errors.
 func Build(tl *project.Timeline, graphFile string, o Options) (*Plan, error) {
+	if o.Part == PartSound {
+		// The sound of the whole timeline, whatever window the caller set.
+		o.Window = Window{}
+	}
 	w := o.Window
 	sound := w
 	if w == (Window{}) {
@@ -84,11 +88,6 @@ func Build(tl *project.Timeline, graphFile string, o Options) (*Plan, error) {
 		g.programSound(Window{To: tl.SoundFrames()}, "mixa")
 		g.chain("[mixa]%s[outa]", LoudnessFilter(tl, nil))
 		return &Plan{Graph: g.String(), Args: append(g.inputArgs(), "-/filter_complex", graphFile, "-map", "[outa]", "-f", "null", "-")}, nil
-	}
-	if o.Part == PartSound {
-		// The sound of the whole timeline, whatever window the caller set.
-		o.Window = Window{}
-		sound = Window{To: tl.SoundFrames()}
 	}
 	picture := "outv"
 	preset := tl.Output.Preset
