@@ -1,12 +1,15 @@
 package ffmpeg
 
 import (
+	"bufio"
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"math"
 	"os"
 	"os/exec"
@@ -36,7 +39,8 @@ type VideoStream struct {
 	RateDen int `json:"rate_den"`
 	// Frames is the frame count stored in the container, or 0 when the container does not record one.
 	Frames int `json:"frames,omitempty"`
-	// Duration is the stream's own duration in seconds, or 0 when the file does not record one.
+	// Duration is the stream's own duration in seconds. Probe measures it from the packets when the file records
+	// neither it nor a frame count, and leaves it 0 when the packets carry no times.
 	Duration float64 `json:"duration_s"`
 	// StartTime is the timestamp of the first frame, in seconds.
 	StartTime float64 `json:"start_s,omitempty"`
@@ -60,8 +64,8 @@ func (v *VideoStream) FrameRate() float64 {
 }
 
 // Seconds returns the length of the video stream: the stored frame count divided by the frame rate when both are
-// known, otherwise the stream duration. It is zero when the file records neither; the container duration is no
-// substitute, because it also covers sound that runs past the picture.
+// known, otherwise the stream duration. It is zero when neither is known; the container duration is no substitute,
+// because it also covers sound that runs past the picture.
 func (v *VideoStream) Seconds() float64 {
 	if v.Frames > 0 && v.RateNum > 0 && v.RateDen > 0 {
 		return float64(v.Frames) * float64(v.RateDen) / float64(v.RateNum)
@@ -73,6 +77,9 @@ func (v *VideoStream) Seconds() float64 {
 func (v *VideoStream) FramesAt(fps int) int {
 	return int(math.Round(v.Seconds() * float64(fps)))
 }
+
+// cacheVersion changes when Probe describes a file differently, so that older cache entries are not used.
+const cacheVersion = 2
 
 // Prober reads media files with ffprobe and keeps the results in an optional cache directory, keyed by absolute
 // path, size and modification time.
@@ -112,10 +119,76 @@ func (p *Prober) Probe(ctx context.Context, path string) (*MediaInfo, error) {
 	if err != nil {
 		return nil, err
 	}
+	if v := info.Video; v != nil && v.Seconds() <= 0 {
+		if v.Duration, err = p.scanPicture(ctx, path, v); err != nil {
+			return nil, err
+		}
+	}
 	if cacheFile != "" {
 		writeCache(cacheFile, info)
 	}
 	return info, nil
+}
+
+// scanPicture measures a picture whose length the file does not record, as is usual for Matroska and WebM: from
+// the first packet's time to the end of the last. It reads the whole file but decodes nothing. It returns 0 when
+// the packets carry no times.
+func (p *Prober) scanPicture(ctx context.Context, path string, v *VideoStream) (float64, error) {
+	cmd := exec.CommandContext(ctx, p.tools.FFprobe, "-v", "error", "-select_streams", "v:0",
+		"-show_entries", "packet=pts_time,dts_time,duration_time", "-of", "compact=p=0", path)
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		return 0, fmt.Errorf("failed to open ffprobe output: %w", err)
+	}
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	if err := cmd.Start(); err != nil {
+		return 0, fmt.Errorf("failed to run ffprobe on %s: %w", path, err)
+	}
+	// A packet without a duration lasts one frame at the stream's rate.
+	var frame float64
+	if rate := v.FrameRate(); rate > 0 {
+		frame = 1 / rate
+	}
+	seconds := packetExtent(stdout, frame)
+	if err := cmd.Wait(); err != nil {
+		return 0, fmt.Errorf("ffprobe %s: %s", path, strings.TrimSpace(stderr.String()))
+	}
+	return seconds, nil
+}
+
+// packetExtent reads `key=value|...` packet lines and returns the time from the earliest start to the latest end.
+// Packets are not in time order when the stream reorders frames.
+func packetExtent(r io.Reader, frame float64) float64 {
+	first, last := math.Inf(1), math.Inf(-1)
+	sc := bufio.NewScanner(r)
+	for sc.Scan() {
+		values := map[string]float64{}
+		for field := range strings.SplitSeq(sc.Text(), "|") {
+			key, value, _ := strings.Cut(field, "=")
+			if f, err := strconv.ParseFloat(value, 64); err == nil {
+				values[key] = f
+			}
+		}
+		start, ok := values["pts_time"]
+		if !ok {
+			start, ok = values["dts_time"]
+		}
+		if !ok {
+			continue
+		}
+		length, ok := values["duration_time"]
+		if !ok {
+			length = frame
+		}
+		first, last = min(first, start), max(last, start+length)
+	}
+	// Drain what a failed scan left, so that ffprobe can exit.
+	_, _ = io.Copy(io.Discard, r)
+	if last <= first {
+		return 0
+	}
+	return last - first
 }
 
 func (p *Prober) cachePath(path string, st os.FileInfo) string {
@@ -126,7 +199,7 @@ func (p *Prober) cachePath(path string, st os.FileInfo) string {
 	if err != nil {
 		return ""
 	}
-	h := sha256.Sum256(fmt.Appendf(nil, "%s\x00%d\x00%d", abs, st.Size(), st.ModTime().UnixNano()))
+	h := sha256.Sum256(fmt.Appendf(nil, "%d\x00%s\x00%d\x00%d", cacheVersion, abs, st.Size(), st.ModTime().UnixNano()))
 	return filepath.Join(p.cacheDir, hex.EncodeToString(h[:16])+".json")
 }
 

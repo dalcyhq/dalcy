@@ -408,7 +408,7 @@ func (r *resolver) probeMedia(name string, p fieldPath) (*ffmpeg.MediaInfo, stri
 		r.d.errorf(CodeNoVideo, mp, "media file %s has no video stream", file)
 		info = nil
 	case info.Video.Seconds() <= 0:
-		r.d.errorf(CodeUnknownLength, mp, "media file %s does not record how long its picture is; copy it into an MP4 file (ffmpeg -i IN -c copy OUT.mp4)", file)
+		r.d.errorf(CodeUnknownLength, mp, "media file %s has no readable picture length; re-encode it (ffmpeg -i IN OUT.mp4)", file)
 		info = nil
 	}
 	if err != nil {

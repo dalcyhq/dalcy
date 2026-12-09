@@ -319,8 +319,11 @@ that stops before the clip ends. A clip without sound gets `anullsrc` of the sam
 the difference of the [sample boundaries](layering.md#evaluation-rules) of its first and end timeline frames.
 
 The first `setpts` puts the first picture frame at zero before `fps` rounds timestamps, so a picture that starts
-after the sound selects the same frames. `check` rejects a source that records neither a picture duration nor a
-frame count, such as a typical Matroska file, because it cannot tell whether a cut ends inside the picture.
+after the sound selects the same frames.
+
+The picture length bounds `out`. Where a file records neither a picture duration nor a frame count, as is usual
+for Matroska and WebM, the probe measures it from the picture's packet times, which reads the whole file once.
+The container duration is never used: it also covers sound that runs past the picture.
 
 `start_frame` is `in` times `output.fps`, counted from the first frame of the source. Decoding from the start
 costs time on long sources: a cut 30 minutes into a file decodes those 30 minutes first. Input seeking (`-ss`)
@@ -433,8 +436,7 @@ re-encoding the video. That task starts only when a real project reaches the lim
   layer. Stills and ranges resolve layer times against the full project before selecting frames.
 - `dalcy sheet` renders a grid of stills, by default one every second up to 48, each labelled with its timeline
   time and the clip id under it. An agent finds a wrong cut or an empty frame here without watching the video.
-  `dalcy sheet <file>` shows the frame on screen at each time of a raw file, and refuses a file that records no
-  picture length.
+  `dalcy sheet <file>` shows the frame on screen at each time of a raw file.
 - `dalcy render --range A-B --draft` renders a few seconds at 480p with `-preset ultrafast`, for checking motion
   and sound.
 - `dalcy scope --at T` (task 7) writes waveform and vectorscope images for color work.

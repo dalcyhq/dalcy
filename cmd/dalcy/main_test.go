@@ -215,33 +215,46 @@ tracks:
 	}
 }
 
-// Sound that runs past the picture must not make a cut past the picture look valid.
+// Sound that runs past the picture must not make a cut past the picture look valid. MP4 records the picture length;
+// for Matroska and WebM dalcy measures it from the picture's packets.
 func TestCheckSoundLongerThanPicture(t *testing.T) {
-	dir := t.TempDir()
-	for _, name := range []string{"long.mkv", "long.mp4"} {
-		ffmpegRun(t, "-f", "lavfi", "-i", barcodeFilter(source{id: 1, fps: 25, seconds: 0.4}),
-			"-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000:duration=1",
-			"-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", filepath.Join(dir, name))
+	cases := map[string][]string{
+		"long.mp4":  {"-c:v", "libx264", "-c:a", "aac"},
+		"long.mkv":  {"-c:v", "libx264", "-c:a", "aac"},
+		"long.webm": {"-c:v", "libvpx-vp9", "-lossless", "1", "-c:a", "libopus"},
 	}
-	// Matroska records no picture length, so no cut can be checked; MP4 records it.
-	for name, code := range map[string]string{"long.mkv": "unknown_length", "long.mp4": "range"} {
-		writeProject(t, dir, "edit.dalcy.yaml", header+`media: {a: `+name+`}
+	for name, codecs := range cases {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			// 10 frames at 25 fps are 0.4 s, which is 10 frames at 24 fps.
+			args := []string{"-f", "lavfi", "-i", barcodeFilter(source{id: 1, fps: 25, seconds: 0.4}),
+				"-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000:duration=1", "-pix_fmt", "yuv420p"}
+			ffmpegRun(t, append(append(args, codecs...), filepath.Join(dir, name))...)
+			project := func(out string) string {
+				return header + `media: {a: ` + name + `}
 tracks:
   - name: main
     kind: video
     clips:
-      - {media: a, in: 0s, out: 24f}
-`)
-		res := runDalcy(t, dir, "check", "--json")
-		require.Equal(t, 1, res.code, "%s: %s", name, res.stderr)
-		var out struct {
-			Diagnostics []struct {
-				Code string `json:"code"`
-			} `json:"diagnostics"`
-		}
-		require.NoError(t, json.Unmarshal(res.stderr, &out))
-		require.Len(t, out.Diagnostics, 1, name)
-		require.Equal(t, code, out.Diagnostics[0].Code, name)
+      - {media: a, in: 0s, out: ` + out + `}
+`
+			}
+
+			writeProject(t, dir, "edit.dalcy.yaml", project("11f"))
+			res := runDalcy(t, dir, "check", "--json")
+			require.Equal(t, 1, res.code, "stderr: %s", res.stderr)
+			require.Contains(t, string(res.stderr), `"range"`)
+
+			// The second load reads the cached probe.
+			writeProject(t, dir, "edit.dalcy.yaml", project("10f"))
+			res = runDalcy(t, dir, "render")
+			require.Equal(t, 0, res.code, "stderr: %s", res.stderr)
+			got := barcodes(t, filepath.Join(dir, "out.mp4"))
+			require.Len(t, got, 10)
+			for n := range got {
+				require.Equal(t, 4096+sourceFrame(n), got[n], "output frame %d", n)
+			}
+		})
 	}
 }
 

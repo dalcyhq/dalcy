@@ -262,15 +262,19 @@ func TestSheetOfSparseFile(t *testing.T) {
 }
 
 // Sound that runs past the picture must not add stills where there is no picture.
-func TestSheetOfFileWithoutPictureLength(t *testing.T) {
+func TestSheetOfFileWithLongerSound(t *testing.T) {
 	dir := t.TempDir()
-	ffmpegRun(t, "-f", "lavfi", "-i", barcodeFilter(source{id: 1, fps: 25, seconds: 0.4}),
-		"-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000:duration=3",
+	ffmpegRun(t, "-f", "lavfi", "-i", barcodeFilter(source{id: 1, fps: 25, seconds: 1.4}),
+		"-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000:duration=5",
 		"-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", filepath.Join(dir, "long.mkv"))
-	res := runDalcy(t, dir, "sheet", "long.mkv", "--json")
-	require.Equal(t, 1, res.code, "stderr: %s", res.stderr)
-	require.Contains(t, string(res.stderr), `"unknown_length"`)
-	require.NoFileExists(t, filepath.Join(dir, ".dalcy", "preview", "sheet-long.mkv.png"))
+	var sheet sheetOutput
+	runJSON(t, dir, &sheet, "sheet", "long.mkv")
+	require.Len(t, sheet.Tiles, 2)
+	img := readPNG(t, sheet.Output)
+	for i := range sheet.Tiles {
+		x, y := tileOrigin(i, 2)
+		require.Equal(t, 4096+25*i, barcodeIn(img, x, y, tileW, tileH), "still %d", i)
+	}
 }
 
 func TestGraph(t *testing.T) {
