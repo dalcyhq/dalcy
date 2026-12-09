@@ -62,10 +62,14 @@ func (c Curve) At(frame float64) float64 {
 	return c[len(c)-1].Value
 }
 
-// Grade is one color change of a clip's source picture. Exactly one of Color, Curves and LUT is set.
+// Grade is one color change of a clip's source picture. Exactly one of Color, Curves, LUT, Balance and Vignette is set.
 type Grade struct {
 	Color  *Color
 	Curves []Channel
+	// Balance moves the colors of the shadows, mids and highlights.
+	Balance *Balance
+	// Vignette is the strength of a corner darkening, from MinVignette to 1; 0 for none.
+	Vignette float64
 	// LUT is a 3D lookup table file, relative to Timeline.Dir unless absolute.
 	LUT string
 	// Mask limits where the change shows; nil for the whole picture.
@@ -76,6 +80,21 @@ type Grade struct {
 // Temperature in kelvin; Contrast, Saturation and Gamma are 1 when unchanged.
 type Color struct {
 	Exposure, Contrast, Saturation, Gamma, Temperature Curve
+}
+
+// BalanceZones and BalanceColors name the rows and columns of Balance.Offsets, the order `colorbalance` takes them in.
+var (
+	BalanceZones  = []string{"shadows", "mids", "highlights"}
+	BalanceColors = []string{"red", "green", "blue"}
+)
+
+// MinVignette is the weakest vignette strength; anything under it cannot be seen.
+const MinVignette = 0.05
+
+// Balance holds the offsets of a `balance` effect, by zone and then by color, from -1 to 1 and 0 when unchanged.
+type Balance struct {
+	Offsets       [3][3]float64
+	KeepLightness bool
 }
 
 // Channel is the tone curve of one channel (`master`, `red`, `green` or `blue`) through points from 0 to 1.
@@ -345,7 +364,7 @@ func (r *resolver) effect(tl *Timeline, p fieldPath, name string, body any, pc *
 		}
 	case "opacity":
 		pc.Opacity, ok = r.curve(tl, p, body, opacity, pc.Length())
-	case "color", "curves", "lut":
+	case "color", "curves", "lut", "balance", "vignette":
 		mask, rest, good := r.splitMask(tl, p, fields)
 		if !good {
 			return false
@@ -360,6 +379,10 @@ func (r *resolver) effect(tl *Timeline, p fieldPath, name string, body any, pc *
 			grade, good = r.color(tl, p, rest, pc.Length())
 		case "curves":
 			grade, good = r.toneCurves(p, rest)
+		case "balance":
+			grade, good = r.balance(p, rest)
+		case "vignette":
+			grade, good = r.vignette(p, rest)
 		default:
 			grade, good = r.lut(p, rest)
 		}
@@ -470,6 +493,67 @@ func (r *resolver) color(tl *Timeline, p fieldPath, fields map[string]any, lengt
 		}
 	}
 	return Grade{Color: &c}, ok
+}
+
+// balance reads the `balance` effect: a map of red, green and blue offsets for each of shadows, mids and highlights.
+func (r *resolver) balance(p fieldPath, fields map[string]any) (Grade, bool) {
+	if !r.onlyFields(p, fields, fieldSets["balance"]...) {
+		return Grade{}, false
+	}
+	var b Balance
+	ok, moved := true, false
+	for i, zone := range BalanceZones {
+		v, set := fields[zone]
+		if !set {
+			continue
+		}
+		zp := p.child(zone)
+		offsets, _ := v.(map[string]any)
+		if len(offsets) == 0 || !r.onlyFields(zp, offsets, fieldSets["balance.zone"]...) {
+			if len(offsets) == 0 {
+				r.d.errorf(CodeEffect, zp, "write offsets for %s", strings.Join(BalanceColors, ", "))
+			}
+			ok = false
+			continue
+		}
+		for j, color := range BalanceColors {
+			if o, set := offsets[color]; set {
+				n, good := number(o)
+				if !good || n < -1 || n > 1 {
+					r.d.errorf(CodeEffect, zp.child(color), "write an offset from -1 to 1")
+					ok = false
+					continue
+				}
+				b.Offsets[i][j] = n
+				moved = moved || n != 0
+			}
+		}
+	}
+	if v, set := fields["keep_lightness"]; set {
+		var good bool
+		if b.KeepLightness, good = v.(bool); !good {
+			r.d.errorf(CodeEffect, p.child("keep_lightness"), "write true or false")
+			ok = false
+		}
+	}
+	if ok && !moved {
+		r.d.errorf(CodeEffect, p, "balance changes nothing; give a shadows, mids or highlights offset other than 0")
+		return Grade{}, false
+	}
+	return Grade{Balance: &b}, ok
+}
+
+// vignette reads the `vignette` effect: `strength` from MinVignette to 1.
+func (r *resolver) vignette(p fieldPath, fields map[string]any) (Grade, bool) {
+	if !r.onlyFields(p, fields, fieldSets["vignette"]...) {
+		return Grade{}, false
+	}
+	s, good := number(fields["strength"])
+	if !good || s < MinVignette || s > 1 {
+		r.d.errorf(CodeEffect, p.child("strength"), "write a strength from %g to 1", MinVignette)
+		return Grade{}, false
+	}
+	return Grade{Vignette: s}, true
 }
 
 var channels = []string{"master", "red", "green", "blue"}

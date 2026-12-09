@@ -95,7 +95,7 @@ func schemaText() (string, error) {
 	fmt.Fprintf(&b, "\n`hum` `freq` is one of %s. `denoise` `method` is one of %s; the first is the default.\n",
 		backticked(floatNames(project.HumFreqs)), backticked(project.DenoiseMethods))
 	fmt.Fprintf(&b, "\nA keyframe's `ease` is one of %s.\n\n", backticked(project.Easings()))
-	for _, n := range []string{"keyframe", "audio_eq.band", "mask", "mask.qualifier", "mask.window", "layer.color"} {
+	for _, n := range []string{"keyframe", "audio_eq.band", "mask", "mask.qualifier", "mask.window", "balance.zone", "layer.color"} {
 		fmt.Fprintf(&b, "- `%s` takes %s\n", n, backticked(project.NestedFields(n)))
 	}
 	fmt.Fprintf(&b, "\n## Title style\n\nA text clip's `style` takes the fields above. Sizes are in output pixels. "+
