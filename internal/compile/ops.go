@@ -1,0 +1,104 @@
+package compile
+
+import (
+	"fmt"
+	"strings"
+)
+
+// programPicture puts the window's frames of the program on the pad named label: the picture the tracks compose, with
+// each op applied in order to the result of the one before it.
+func (g *graph) programPicture(w Window, label string) {
+	tl := g.tl
+	if len(tl.Steps) == 0 {
+		g.picture(w, label)
+		return
+	}
+	// Ops count frames from the start of the program, so all of it is composed before the window is taken.
+	frames := tl.BaseFrames()
+	g.picture(Window{To: frames}, "base")
+	// Layers work on full-resolution color, so a rectangle may start on any pixel.
+	g.chain("[base]format=yuv444p[e]")
+	at := "e"
+	for i, s := range tl.Steps {
+		next := fmt.Sprintf("e%d", i)
+		switch {
+		case s.Layer != nil:
+			var eq strings.Builder
+			gate := fmt.Sprintf("enable='gte(n,%d)*lt(n,%d)'", s.From, s.To)
+			rc := s.Layer.Rect
+			for j, c := range s.Layer.Colors {
+				if j > 0 {
+					eq.WriteByte(',')
+				}
+				fmt.Fprintf(&eq, "eq=contrast=%g:gamma=%g:saturation=%g", c.Contrast, c.Gamma, c.Saturation)
+				if rc.Empty() {
+					eq.WriteString(":" + gate)
+				}
+			}
+			if rc.Empty() {
+				g.chain("[%s]%s[%s]", at, eq.String(), next)
+				break
+			}
+			g.chain("[%s]split[%s_a][%s_b]", at, next, next)
+			g.chain("[%s_b]crop=%d:%d:%d:%d:exact=1,%s[%s_p]", next, rc.Dx(), rc.Dy(), rc.Min.X, rc.Min.Y, eq.String(), next)
+			g.chain("[%s_a][%s_p]overlay=%d:%d:format=yuv444:%s[%s]", next, next, rc.Min.X, rc.Min.Y, gate, next)
+		case s.From >= frames:
+			continue // the cut is in sound that runs past the picture
+		default:
+			g.cut(at, next, false, s.From, min(s.To, frames), frames, func(from, to int) string {
+				return fmt.Sprintf("trim=start_frame=%d:end_frame=%d,setpts=PTS-STARTPTS", from, to)
+			})
+			g.chain("[%s_j]settb=1/%d,setpts=N[%s]", next, tl.FPS, next)
+			frames -= min(s.To, frames) - s.From
+		}
+		at = next
+	}
+	g.chain("[%s]trim=start_frame=%d:end_frame=%d,setpts=PTS-STARTPTS,format=yuv420p[%s]", at, w.From, w.To, label)
+}
+
+// programSound puts the window's samples of the program on the pad named label. Layers leave the sound as it is.
+func (g *graph) programSound(w Window, label string) {
+	tl := g.tl
+	if len(tl.Steps) == 0 {
+		g.sound(w, label)
+		return
+	}
+	sample := func(frame int) int64 { return SampleAt(frame, tl.FPS, tl.AudioRate) }
+	frames := tl.BaseSoundFrames()
+	g.sound(Window{To: frames}, "basea")
+	at := "basea"
+	for i, s := range tl.Steps {
+		if s.Layer != nil {
+			continue
+		}
+		next := fmt.Sprintf("ea%d", i)
+		g.cut(at, next, true, s.From, s.To, frames, func(from, to int) string {
+			return fmt.Sprintf("atrim=start_sample=%d:end_sample=%d,asetpts=PTS-STARTPTS", sample(from), sample(to))
+		})
+		frames -= s.To - s.From
+		// Rounding may leave a sample over or short; every step has exactly the samples of its frames.
+		g.chain("[%s_j]apad=whole_len=%d,atrim=end_sample=%d[%s]", next, sample(frames), sample(frames), next)
+		at = next
+	}
+	g.chain("[%s]atrim=start_sample=%d:end_sample=%d,asetpts=PTS-STARTPTS[%s]", at, sample(w.From), sample(w.To), label)
+}
+
+// cut removes [from, to) from the stream of the given length on pad in, leaving the result on the pad out_j. trim
+// writes the filter that keeps one part.
+func (g *graph) cut(in, out string, sound bool, from, to, length int, trim func(from, to int) string) {
+	switch {
+	case from == 0:
+		g.chain("[%s]%s[%s_j]", in, trim(to, length), out)
+	case to == length:
+		g.chain("[%s]%s[%s_j]", in, trim(0, from), out)
+	default:
+		split, video := "split", 1
+		if sound {
+			split, video = "asplit", 0
+		}
+		g.chain("[%s]%s[%s_l][%s_r]", in, split, out, out)
+		g.chain("[%s_l]%s[%s_h]", out, trim(0, from), out)
+		g.chain("[%s_r]%s[%s_t]", out, trim(to, length), out)
+		g.chain("[%s_h][%s_t]concat=n=2:v=%d:a=%d[%s_j]", out, out, video, 1-video, out)
+	}
+}

@@ -89,16 +89,17 @@ func Verify(ctx context.Context, tools *ffmpeg.Tools, tl *project.Timeline, file
 // image on the first. Gaps and color clips may be black.
 func (r *Report) checkBlack(tl *project.Timeline, m *Measurement) {
 	found := false
-	for _, s := range m.Black {
+	for _, s := range inBase(tl, m.Black) {
 		for i, t := range tl.Tracks {
 			for _, c := range t.Clips {
 				visible := t.Kind == project.KindVideo && (c.Kind == project.ClipMedia || i == 0 && c.Kind == project.ClipImage)
-				from, to := overlap(tl, c, unfaded(tl, c, s))
+				from, to := overlap(tl, c, unfaded(tl, c, s.Span))
 				// A clip that is moved or see-through may rightly leave black.
 				visible = visible && !c.Transformed() && len(c.Opacity) == 0 && len(c.Grades) == 0
 				if visible && to-from >= RangeSeconds-1e-6 && !underColor(tl, i, from, to) {
 					found = true
-					r.add("black", StatusWarn, "black picture from %.2fs to %.2fs, where clip %s plays", from, to, c.Name())
+					r.add("black", StatusWarn, "black picture from %.2fs to %.2fs, where clip %s plays",
+						from+s.shift, to+s.shift, c.Name())
 				}
 			}
 		}
@@ -125,9 +126,9 @@ func underColor(tl *project.Timeline, i int, from, to float64) bool {
 // checkSilence warns about silence where the clip's source, at the same time, has sound.
 func (r *Report) checkSilence(ctx context.Context, tools *ffmpeg.Tools, tl *project.Timeline, m *Measurement) error {
 	found := false
-	for _, s := range m.Silence {
+	for _, s := range inBase(tl, m.Silence) {
 		for _, c := range tl.Clips() {
-			from, to := overlap(tl, c, unfaded(tl, c, s))
+			from, to := overlap(tl, c, unfaded(tl, c, s.Span))
 			if !c.Audio || to-from < RangeSeconds-1e-6 {
 				continue
 			}
@@ -148,7 +149,7 @@ func (r *Report) checkSilence(ctx context.Context, tools *ffmpeg.Tools, tl *proj
 			}
 			found = true
 			r.add("silence", StatusWarn, "silent from %.2fs to %.2fs, where clip %s has sound up to %.1f dB",
-				from, to, c.Name(), peak)
+				from+s.shift, to+s.shift, c.Name(), peak)
 		}
 	}
 	if !found {
@@ -170,7 +171,11 @@ func (r *Report) checkCuts(tl *project.Timeline, m *Measurement) {
 			changed(prev) || changed(next) {
 			continue
 		}
-		at := float64(next.Start) * frame
+		start, shown := programJoin(tl, next.Start)
+		if !shown {
+			continue // an op cut it away
+		}
+		at := float64(start) * frame
 		seen := false
 		for _, cut := range m.Cuts {
 			seen = seen || math.Abs(cut-at) <= frame+1e-6
@@ -246,4 +251,37 @@ func sourcePeak(ctx context.Context, tools *ffmpeg.Tools, dir, file string, from
 		return number("-inf"), nil // no samples in the range
 	}
 	return number(string(m[1])), nil
+}
+
+// baseSpan is a measured span moved to the times of the composed base, where the clips are. Adding shift takes it
+// back to the times of the render.
+type baseSpan struct {
+	Span
+	shift float64
+}
+
+// inBase moves spans of the render to the base, dividing one that runs across a cut.
+func inBase(tl *project.Timeline, spans []Span) []baseSpan {
+	fps := float64(tl.FPS)
+	var out []baseSpan
+	for _, g := range tl.Segments() {
+		at, shift := float64(g.At)/fps, float64(g.At-g.From)/fps
+		end := at + float64(g.To-g.From)/fps
+		for _, s := range spans {
+			if from, to := max(s.From, at), min(s.To, end); to > from {
+				out = append(out, baseSpan{Span: Span{From: from - shift, To: to - shift}, shift: shift})
+			}
+		}
+	}
+	return out
+}
+
+// programJoin returns the program frame where the base frames before and from frame n both still play.
+func programJoin(tl *project.Timeline, n int) (int, bool) {
+	for _, g := range tl.Segments() {
+		if n > g.From && n < g.To {
+			return g.At + n - g.From, true
+		}
+	}
+	return 0, false
 }

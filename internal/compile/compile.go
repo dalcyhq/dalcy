@@ -66,12 +66,12 @@ func Build(tl *project.Timeline, graphFile string, o Options) (*Plan, error) {
 			picture = "fullv"
 		}
 	}
-	g.picture(w, picture)
+	g.programPicture(w, picture)
 	// The picture is composed at the output size and only then scaled down.
 	if picture != "outv" {
 		g.chain("[%s]scale=-2:%d[outv]", picture, DraftHeight)
 	}
-	g.sound(sound, "outa")
+	g.programSound(sound, "outa")
 
 	output := o.Output
 	if output == "" {
@@ -102,7 +102,7 @@ func Picture(tl *project.Timeline, w Window, label string) ([]string, string, er
 		return nil, "", err
 	}
 	g := &graph{tl: tl}
-	g.picture(w, label)
+	g.programPicture(w, label)
 	return g.inputArgs(), g.String(), nil
 }
 

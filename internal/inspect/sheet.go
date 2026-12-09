@@ -87,7 +87,7 @@ func timelineTiles(tl *project.Timeline) ([]Tile, int) {
 	step := max(tl.FPS, divUp(total, MaxTiles))
 	var tiles []Tile
 	for frame := 0; frame < total; frame += step {
-		tiles = append(tiles, Tile{Seconds: float64(frame) / float64(tl.FPS), Frame: frame, Clip: clipAt(tl, frame)})
+		tiles = append(tiles, Tile{Seconds: float64(frame) / float64(tl.FPS), Frame: frame, Clip: clipAt(tl, tl.BaseFrame(frame))})
 	}
 	return tiles, step
 }
