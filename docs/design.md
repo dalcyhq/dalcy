@@ -37,8 +37,8 @@ that shape this design:
 - Tracking, AI masks, 3D, live preview and timeline exchange with Resolve or Premiere need other programs.
 - `-filter_complex_script` is gone in 9.1. A graph file is passed with `-/filter_complex <file>`.
 
-This design adds two measurements, made with ffmpeg 9.1 on four 960x540, 24 fps Tears of Steel clips (scripts in
-the coordinator's scratch space, not in this repository):
+This design adds these measurements, made with ffmpeg 9.1, mostly on four 960x540, 24 fps Tears of Steel clips
+(scripts in the coordinator's scratch space, not in this repository):
 
 - **Inputs cost memory.** One `-ss`/`-t` input per clip, joined with `concat`: 40 clips peaked at 781 MB,
   160 clips at 2.1 GB (about 12 MB per input). One input per file with `split` and `trim`: 519 MB and 670 MB,
@@ -48,6 +48,13 @@ the coordinator's scratch space, not in this repository):
   Selecting frames by number with `fps=24,trim=start_frame=N:end_frame=M` gave exactly 12 frames for every cut
   that lay inside its source. The only short cuts were the two that asked for frames past the end of a 61-frame
   clip.
+- **Seeking moves the frame grid.** A review of this design found it, and I confirmed it with a barcode clip
+  (each frame carries its own number): 25 fps source, 24 fps output, `in: 3.125s`, 12 frames. Decoding from the
+  start with `fps=24,trim=start_frame=75:end_frame=87` picked source frames 78–90. Opening the input with
+  `-ss 2.125` and trimming frames 24–36 picked 79–91, one frame late, with the same frame count.
+- **The fixed chain on real footage.** Three cuts (ship 0.5–3.5 s, celia 1–4 s, thom 2–5 s), decoded from the
+  start and scaled to 1920x1080, rendered 216 frames at 24 fps, 9.000 s, with AAC sound of 8.999 s. Stills at
+  frames 0, 71, 72, 143, 144 and 215 show the three shots in order, changing at frames 72 and 144.
 
 ## 2. Who drives it
 
@@ -192,11 +199,10 @@ tracks:
 
 | Command | Job | Output | Task |
 |---|---|---|---|
-| `dalcy init [dir]` | Write a starter `edit.dalcy.yaml` listing the media files found in `dir` | file | 1 |
 | `dalcy probe <file>...` | Size, frame rate, length, sound channels of each file (`ffprobe`) | text / JSON | 1 |
 | `dalcy check` | Load and validate the project, print every problem with path and line | text / JSON, exit 1 on errors | 1 |
-| `dalcy graph` | Print the ffmpeg command and filter graph without running it | text | 1 |
-| `dalcy render` | Compile, run ffmpeg, then run `verify` and write a sheet | `out.mp4`, `out.verify.json`, `out.sheet.png` | 1, checks in 3 |
+| `dalcy render` | Compile, run ffmpeg, save the graph and command; from task 3 also run `verify` and write a sheet | `out.mp4`; later `out.verify.json`, `out.sheet.png` | 1; checks in 3 |
+| `dalcy graph` | Print the ffmpeg command and filter graph without running it | text | 2 |
 | `dalcy render --range A-B --draft` | Render only part of the timeline, at 480p with a fast preset | file | 2 |
 | `dalcy still --at T` | One frame of the timeline as PNG (`--without <clip-id>` for before/after) | PNG | 2 |
 | `dalcy sheet` | Grid of stills of the timeline or a file, each labelled with its time | PNG | 2 |
@@ -207,6 +213,7 @@ tracks:
 | `dalcy transcribe <file>` | Words with start and end times (whisper.cpp) | JSON | 8 |
 | `dalcy captions` | SRT from the transcripts of the clips on the timeline | SRT | 8 |
 | `dalcy clip add/split/trim/move/rm` | Edit the project file by command | file | 9 |
+| `dalcy init [dir]` | Write a starter `edit.dalcy.yaml` listing the media files found in `dir` | file | 9 |
 
 The project file is `edit.dalcy.yaml` in the current directory unless `-p <file>` says otherwise. Exit codes:
 0 success, 1 project problems, 2 ffmpeg failed, 3 a verify check failed. When ffmpeg fails, dalcy prints its last
@@ -230,13 +237,13 @@ rebuilt.
 4. **Write and run.** Write the graph to `.dalcy/graph.txt` and the full command to `.dalcy/render.sh`, then run
    `ffmpeg -/filter_complex .dalcy/graph.txt ...`. Progress comes from `-progress pipe:1` and is printed as
    percent of timeline frames.
-5. **Check.** Run `verify` on the output (section 6).
+5. **Check.** From task 3, run `verify` on the output and write a contact sheet (section 6).
 
 ### Per-clip chain
 
-Each media clip gets its own ffmpeg input. When `in` is more than 2 s into the source, the input is opened with
-`-ss` set 1 s before `in`, so ffmpeg does not decode the whole start of a long file. The chain then selects frames
-by number, which the measurement in section 1 showed to be exact:
+Each media clip gets its own ffmpeg input, opened without `-ss`, so decoding starts at the first frame of the
+source. The chain converts the source to `output.fps` and then selects frames by number, which the measurements
+in section 1 showed to be exact. For a clip with `in: 1s`, `out: 4s` at 24 fps:
 
 ```
 [3:v] fps=24, trim=start_frame=24:end_frame=96, setpts=PTS-STARTPTS,
@@ -246,9 +253,11 @@ by number, which the measurement in section 1 showed to be exact:
       atrim=start_sample=48000:end_sample=192000, asetpts=PTS-STARTPTS, <audio effects> [c3a]
 ```
 
-Frame numbers here count from the seek point, so `start_frame` is `in` minus the seek point in frames. Task 1
-must test that a seek lands on the frame dalcy expects; the test footage in section 6 makes an off-by-one show up
-as a wrong frame number in the output.
+`start_frame` is `in` times `output.fps`, counted from the first frame of the source. Decoding from the start
+costs time on long sources: a cut 30 minutes into a file decodes those 30 minutes first. Input seeking (`-ss`)
+would avoid that, but it moves the frame grid that `fps` builds when the source and output rates differ. Section 1
+shows a one-frame shift. Seeking comes back in a later task, when a real project needs it, and only together with
+a barcode test (section 6) that compares its frames with the decode-from-start result.
 
 ### Per-track assembly
 
@@ -340,9 +349,9 @@ Each rule has a test in the compiler's test suite that renders a few frames and 
 ### Size limits
 
 The measurement in section 1 puts one input at about 12 MB at 960x540. The first version renders in one ffmpeg
-run, and `check` warns above a clip count that task 1 sets by measuring 1080p sources. A later task renders long timelines in pieces: video in chunks of at
-that limit, cut where no transition crosses, audio in one pass (audio inputs are small), then joined without
-re-encoding the video. That task starts only when a real project reaches the limit.
+run, and `check` warns above a clip count that task 1 sets by measuring 1080p sources. A later task renders long
+timelines in pieces: video in chunks of at most that many clips, cut where no transition crosses, audio in one
+pass (audio inputs are small), then joined without re-encoding the video. That task starts only when a real project reaches the limit.
 
 ## 6. How the AI sees and checks results
 
@@ -487,14 +496,22 @@ Each task ends with something the owner can watch or run. A task is done when it
 pass in CI.
 
 1. **Three-cut edit.** `internal/project` (load, times, placement for one video track), `internal/compile`
-   (per-clip chains, `concat`, linked sound, output encode), `internal/ffmpeg` (find, version check, run),
-   commands `init`, `probe`, `check`, `graph`, `render`. Barcode test clips and a test that the cut frames are
-   exact, including after a seek. *Owner sees:* `examples/tos/out.mp4`, three Tears of Steel shots cut together
-   with their sound, plus the `render.sh` that made it.
-2. **Eyes.** `still`, `sheet`, `--range`, `--draft`. *Owner sees:* a labelled contact sheet of the task 1 edit,
+   (per-clip chains decoded from the start, `concat`, linked sound, output encode), `internal/ffmpeg` (find,
+   version check, run), commands `probe`, `check`, `render`. `render` writes the MP4 plus `.dalcy/graph.txt` and
+   `.dalcy/render.sh`; it does not verify or write a sheet yet. Tests: barcode clips at 25 fps rendered to 24 fps
+   must show the expected source frame at every output frame, and each clip's tone must sit under its own
+   frames. `examples/tos/edit.dalcy.yaml` names its three source files (`ship.mp4`, `celia.mp4`, `thom.mp4`,
+   cut from Tears of Steel, © Blender Foundation, CC BY 3.0), their cut ranges (0.5–3.5 s, 1–4 s, 2–5 s) and the
+   attribution; the clips themselves stay in a local folder outside git (owner choice 7). CI downloads one
+   pinned static ffmpeg 9.1 archive that holds both `ffmpeg` and `ffprobe`, checked against a SHA-256 kept in
+   the repository; task 1 records the archive's URL, because the origin of the local 9.1 install is not written
+   down. *Owner sees:* `examples/tos/out.mp4`, three Tears of Steel shots cut together with their sound, plus
+   the `render.sh` that made it.
+2. **Eyes.** `still`, `sheet`, `graph`, `--range`, `--draft`. *Owner sees:* a labelled contact sheet of the task 1 edit,
    and a 3 s draft render with the time it took.
 3. **Checks.** `measure`, `verify`, `out.verify.json`, the `AGENTS.md` instructions for agents. *Owner sees:* a
-   render that fails verify on purpose (a clip pointing past the end of its source) and the message it gives.
+   render that exits 0 but fails verify on purpose (a clip graded to black with `color: {exposure: -10}`, which
+   the black check flags where a visible clip plays) and the message it gives.
 4. **More tracks.** Upper video tracks, audio tracks, gaps, image and color clips, `amix`. *Owner sees:* the edit
    with a logo in the corner and music under it.
 5. **Transitions.** `xfade`, `acrossfade`, offsets, frame-exact tests. *Owner sees:* the same edit with
@@ -505,11 +522,12 @@ pass in CI.
    the ungraded one in one sheet.
 8. **Footage understanding.** `scenes`, `silence`, `transcribe` (whisper.cpp), `captions`. *Owner sees:* an
    agent-made cut of an interview clip that removes the pauses, with burned-in captions.
-9. **Edit commands.** `clip add/split/trim/move/rm`, keeping comments and order in the YAML. *Owner sees:* the
+9. **Edit commands.** `init`, `clip add/split/trim/move/rm`, keeping comments and order in the YAML. *Owner sees:* the
    task 1 edit rebuilt from a shell script of commands.
 10. **Audio finishing.** `audio_eq`, `denoise`, `duck`, two-pass loudness. *Owner sees:* the edit with music
     that dips under speech and a measured -16 LUFS.
 
 After task 10, in order of expected use: qualifiers and power windows (in `gbrp`), keying, speed and speed
-ramps, stabilizing, chunked rendering for long timelines, `dalcy ask` (if chosen), OTIO export, external
+ramps, stabilizing, input seeking for long sources (checked frame by frame against decoding from the start),
+chunked rendering for long timelines, `dalcy ask` (if chosen), OTIO export, external
 tracking and mattes.
