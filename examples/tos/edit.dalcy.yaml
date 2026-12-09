@@ -13,6 +13,7 @@ media:
   celia: media/celia.mp4
   thom: media/thom.mp4
   logo: media/logo.png
+  title: media/title.png
   music: media/music.mp3
 
 tracks:
@@ -23,6 +24,17 @@ tracks:
       - {id: celia, media: celia, in: 1s, out: 4s, transition: {kind: dissolve, length: 12f}}
       - {id: thom, media: thom, in: 2s, out: 5s, transition: {kind: wiperight, length: 12f}}
       - {id: close, media: ship, in: 2s, out: 4s, transition: {kind: dissolve, length: 12f}}
+  - name: titles
+    kind: video
+    clips:
+      - id: title
+        media: title
+        at: 0.5s
+        length: 2.5s
+        effects:
+          - transform:
+              y: [{at: 0s, value: 160}, {at: 1s, value: 0, ease: out}]
+          - opacity: [{at: 0s, value: 0}, {at: 0.5s, value: 1}, {at: 1.75s, value: 1}, {at: 2.5s, value: 0}]
   - name: logo
     kind: video
     clips:
@@ -30,4 +42,8 @@ tracks:
   - name: music
     kind: audio
     clips:
-      - {id: music, media: music, in: 10s, out: 19.5s, volume: -14dB}
+      - id: music
+        media: music
+        in: 10s
+        out: 19.5s
+        volume: [{at: 7s, value: -14dB}, {at: 9.5s, value: -60dB}]

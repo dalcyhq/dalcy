@@ -1,7 +1,7 @@
 # dalcy design
 
-The `probe`, `check`, `render`, `graph`, `still`, `sheet`, `measure` and `verify` commands work for cuts and transitions
-on several video and audio tracks ([tasks 1 to 5](#11-tasks)).
+The `probe`, `check`, `render`, `graph`, `still`, `sheet`, `measure` and `verify` commands work for cuts, transitions, keyframes
+and fades on several video and audio tracks ([tasks 1 to 6](#11-tasks)).
 See [Project file](#3-project-file) for the timeline format,
 [Recording and replaying a delivery](#recording-and-replaying-a-delivery) for reproducibility, and
 [Tasks](#11-tasks) for implementation milestones.
@@ -155,7 +155,7 @@ tracks:
   be shorter than `length`, `length` is at most 60 s, and the two transitions of one clip may not overlap.
 - **Keyframes.** Any parameter marked "animatable" in the effect catalog takes either a value or a list of
   `{at, value, ease}`. `at` is time from the clip's start, so moving a clip moves its animation. `ease` is
-  `linear` (default), `in`, `out`, `in_out` or `hold`, and shapes the move toward the next key. Before the first
+  `linear` (default), `in`, `out`, `in_out` or `hold`, and shapes the move into that key from the one before. Before the first
   key the value is the first key's value; after the last key it is the last key's value.
 - **Fitting.** A source whose size differs from `output.size` is scaled to fit inside it and centred, with black
   bars on the first track and transparent bars on later tracks. `fit: cover` fills the frame and crops instead;
@@ -378,7 +378,7 @@ Each catalog entry records what `t` means for its filter, because it differs:
   `volume` needs `eval=frame`.
 
 An option that takes no expression but can change while running (flag `T` in `ffmpeg -h filter=<name>`, such as
-`colorchannelmixer` `aa` for opacity) is animated with the `[expr]` form of `sendcmd`. An option with neither gets a constant value only; `check` reports an animated
+`colorchannelmixer` `aa` for opacity) is sent its value frame by frame with `sendcmd`. An option with neither gets a constant value only; `check` reports an animated
 value for it as an error.
 
 Volume keys are written in dB and interpolated in dB, then converted: `volume=eval=frame:volume='pow(10,(<dB
@@ -397,7 +397,7 @@ and its test. The first version has these:
 | `color` | **exposure**, **contrast**, **saturation**, **gamma**, **temperature** | `eq` with `eval=frame`, `colortemperature` |
 | `curves` | per-channel points | `curves` |
 | `lut` | file | `lut3d` |
-| `fade_in`, `fade_out` | length | `fade`, `afade` |
+| `fade_in`, `fade_out` | length | alpha as for `opacity`, `afade` |
 | `volume` (clip field) | **dB** | `volume` with `eval=frame` |
 | `audio_eq` | bands | `equalizer`, `highpass`, `lowpass` |
 | `denoise` | strength | `afftdn` |

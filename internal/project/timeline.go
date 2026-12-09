@@ -95,8 +95,9 @@ type PlacedClip struct {
 	Overlap    int
 	// Audio reports whether the clip plays the sound of its media.
 	Audio bool
-	// Volume is the level of that sound in dB.
-	Volume float64
+	// Volume is the level of that sound in dB; empty leaves it as it is.
+	Volume Curve
+	Effects
 	// SoundOffset is the time in the media file, in seconds from its start, of the clip's source time zero. On a
 	// video track source times count from the first picture; on an audio track, from the first sample.
 	SoundOffset float64
@@ -183,8 +184,6 @@ type resolver struct {
 var sizeRe = regexp.MustCompile(`^(\d+)x(\d+)$`)
 
 var bitrateRe = regexp.MustCompile(`^\d+[kM]?$`)
-
-var volumeRe = regexp.MustCompile(`^([+-]?\d+(?:\.\d+)?)dB$`)
 
 // maxTransitionSeconds is the longest blend ffmpeg's xfade renders.
 const maxTransitionSeconds = 60
@@ -431,18 +430,21 @@ func (r *resolver) placeClip(tl *Timeline, kind string, p fieldPath, c Clip, pre
 		pc.Start = at
 	}
 
-	if c.Volume != "" {
-		switch m := volumeRe.FindStringSubmatch(c.Volume); {
-		case m == nil:
-			r.d.errorf(CodeInvalid, p.child("volume"), "invalid volume %q; write decibels, such as -12dB", c.Volume)
-			ok = false
-		case pc.Kind != ClipMedia:
+	// A clip whose range could not be read has no length to place keys in.
+	if !ok {
+		return nil
+	}
+	if c.Volume != nil {
+		if pc.Kind != ClipMedia {
 			r.d.errorf(CodeInvalid, p.child("volume"), "a %s clip has no sound to set the volume of", pc.Kind)
 			ok = false
-		default:
-			pc.Volume, _ = strconv.ParseFloat(m[1], 64)
+		} else {
+			var good bool
+			pc.Volume, good = r.curve(tl, p.child("volume"), c.Volume, level, pc.Length())
+			ok = good
 		}
 	}
+	ok = r.effects(tl, kind, p, c, pc) && ok
 	if !ok {
 		return nil
 	}

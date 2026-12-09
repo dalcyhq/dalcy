@@ -93,7 +93,9 @@ func (r *Report) checkBlack(tl *project.Timeline, m *Measurement) {
 		for i, t := range tl.Tracks {
 			for _, c := range t.Clips {
 				visible := t.Kind == project.KindVideo && (c.Kind == project.ClipMedia || i == 0 && c.Kind == project.ClipImage)
-				from, to := overlap(tl, c, s)
+				from, to := overlap(tl, c, unfaded(tl, c, s))
+				// A clip that is moved or see-through may rightly leave black.
+				visible = visible && !c.Transformed() && len(c.Opacity) == 0
 				if visible && to-from >= RangeSeconds-1e-6 && !underColor(tl, i, from, to) {
 					found = true
 					r.add("black", StatusWarn, "black picture from %.2fs to %.2fs, where clip %s plays", from, to, c.Name())
@@ -111,7 +113,7 @@ func underColor(tl *project.Timeline, i int, from, to float64) bool {
 	fps := float64(tl.FPS)
 	for _, t := range tl.Tracks[i+1:] {
 		for _, c := range t.Clips {
-			if t.Kind == project.KindVideo && c.Kind == project.ClipColor &&
+			if t.Kind == project.KindVideo && c.Kind == project.ClipColor && !changed(c) &&
 				float64(c.Start)/fps <= from+1e-6 && float64(c.End())/fps >= to-1e-6 {
 				return true
 			}
@@ -125,7 +127,7 @@ func (r *Report) checkSilence(ctx context.Context, tools *ffmpeg.Tools, tl *proj
 	found := false
 	for _, s := range m.Silence {
 		for _, c := range tl.Clips() {
-			from, to := overlap(tl, c, s)
+			from, to := overlap(tl, c, unfaded(tl, c, s))
 			if !c.Audio || to-from < RangeSeconds-1e-6 {
 				continue
 			}
@@ -140,7 +142,7 @@ func (r *Report) checkSilence(ctx context.Context, tools *ffmpeg.Tools, tl *proj
 			if err != nil {
 				return err
 			}
-			peak += c.Volume
+			peak += quietest(tl, c, from, to)
 			if peak < audibleDB {
 				continue
 			}
@@ -164,7 +166,8 @@ func (r *Report) checkCuts(tl *project.Timeline, m *Measurement) {
 	for i := 1; i < len(clips); i++ {
 		prev, next := clips[i-1], clips[i]
 		// A color clip has no file, and its color may match the picture it cuts to.
-		if prev.File == "" || next.File == "" || prev.File == next.File || prev.End() != next.Start || covered(tl, next.Start) {
+		if prev.File == "" || next.File == "" || prev.File == next.File || prev.End() != next.Start || covered(tl, next.Start) ||
+			changed(prev) || changed(next) {
 			continue
 		}
 		at := float64(next.Start) * frame
@@ -191,6 +194,32 @@ func covered(tl *project.Timeline, frame int) bool {
 		}
 	}
 	return false
+}
+
+// changed reports whether effects alter how the clip looks.
+func changed(c *project.PlacedClip) bool {
+	return c.Transformed() || len(c.Opacity) > 0 || c.FadeIn > 0 || c.FadeOut > 0
+}
+
+// unfaded trims s to the part of clip c that is outside its fades.
+func unfaded(tl *project.Timeline, c *project.PlacedClip, s Span) Span {
+	fps := float64(tl.FPS)
+	return Span{From: max(s.From, float64(c.Start+c.FadeIn)/fps), To: min(s.To, float64(c.End()-c.FadeOut)/fps)}
+}
+
+// quietest returns the lowest level, in dB, that the clip's volume gives between two timeline times.
+func quietest(tl *project.Timeline, c *project.PlacedClip, from, to float64) float64 {
+	if len(c.Volume) == 0 {
+		return 0
+	}
+	first, last := from*float64(tl.FPS)-float64(c.Start), to*float64(tl.FPS)-float64(c.Start)
+	low := math.Min(c.Volume.At(first), c.Volume.At(last))
+	for _, k := range c.Volume {
+		if f := float64(k.Frame); f > first && f < last {
+			low = min(low, k.Value)
+		}
+	}
+	return low
 }
 
 // overlap returns the part of s, in timeline seconds, that falls under clip c; to is below from when none does.

@@ -282,6 +282,14 @@ func (g *graph) videoRun(r run, base bool, label string) string {
 // videoPiece gives the piece's frames at the output size and rate. Bars and gaps are black on the first track and
 // transparent on later ones.
 func (g *graph) videoPiece(p piece, base bool, label string) {
+	if p.clip != nil && changesPicture(p.clip) {
+		g.effectPiece(p, base, label)
+		return
+	}
+	g.plainPiece(p, base, label)
+}
+
+func (g *graph) plainPiece(p piece, base bool, label string) {
 	tl := g.tl
 	frames := p.to - p.from
 	format, bars := "yuv420p", "black"
@@ -382,6 +390,9 @@ func (g *graph) audioRun(r run, label string) string {
 	return label
 }
 
+// volumeBlock is the most samples that share one level of a keyed volume.
+const volumeBlock = 64
+
 // audioPiece gives the piece's sound, or silence, with exactly the samples of its timeline frames.
 func (g *graph) audioPiece(p piece, label string) {
 	tl := g.tl
@@ -399,9 +410,29 @@ func (g *graph) audioPiece(p piece, label string) {
 	g.chain("[%d:a:0]aresample=%d:async=1:first_pts=%d,aformat=sample_fmts=fltp:channel_layouts=stereo,", g.input(c), tl.AudioRate, firstPTS)
 	// apad comes before atrim: it fills the sound out to the clip's end when the source sound stops early, so the
 	// trim has samples even when the clip starts after the sound has stopped.
-	fmt.Fprintf(g, "apad=whole_len=%d,atrim=start_sample=%d:end_sample=%d,asetpts=PTS-STARTPTS", start+length, start, start+length)
-	if c.Volume != 0 {
-		fmt.Fprintf(g, ",volume=%gdB", c.Volume)
+	fmt.Fprintf(g, "apad=whole_len=%d,", start+length)
+	// Fades are placed on the source's samples, before the trim, so a piece cut from a clip fades as the clip does.
+	if c.FadeIn > 0 {
+		fmt.Fprintf(g, "afade=t=in:ss=%d:ns=%d,", at(c.In), at(c.Start+c.FadeIn)-at(c.Start))
+	}
+	if c.FadeOut > 0 {
+		n := at(c.End()) - at(c.End()-c.FadeOut)
+		fmt.Fprintf(g, "afade=t=out:ss=%d:ns=%d,", at(c.In)+at(c.End())-at(c.Start)-n, n)
+	}
+	cut := start
+	if len(c.Volume) > 1 {
+		// volume computes its level once for each block of samples, at the block's start. The blocks are counted from
+		// the clip's first sample, so a piece cut from a clip gets the same levels as the whole clip, and none is longer
+		// than a frame, so a level held for one frame is reached. The small addition keeps a start on its own frame.
+		fmt.Fprintf(g, "atrim=start_sample=%d:end_sample=%d,asetpts=PTS-STARTPTS,asetnsamples=n=%d:p=0,"+
+			"volume=eval=frame:volume='pow(10,(%s)/20)',",
+			at(c.In), start+length, max(1, min(volumeBlock, tl.AudioRate/tl.FPS)),
+			formula(c.Volume, fmt.Sprintf("(t*%d+0.000001)", tl.FPS)))
+		cut = start - at(c.In)
+	}
+	fmt.Fprintf(g, "atrim=start_sample=%d:end_sample=%d,asetpts=PTS-STARTPTS", cut, cut+length)
+	if len(c.Volume) == 1 {
+		fmt.Fprintf(g, ",volume=%gdB", c.Volume[0].Value)
 	}
 	fmt.Fprintf(g, "[%s]", label)
 }
