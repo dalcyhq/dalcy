@@ -390,6 +390,9 @@ func (g *graph) audioRun(r run, label string) string {
 	return label
 }
 
+// volumeBlock is the number of samples that share one level of a keyed volume.
+const volumeBlock = 64
+
 // audioPiece gives the piece's sound, or silence, with exactly the samples of its timeline frames.
 func (g *graph) audioPiece(p piece, label string) {
 	tl := g.tl
@@ -416,14 +419,18 @@ func (g *graph) audioPiece(p piece, label string) {
 		n := at(c.End()) - at(c.End()-c.FadeOut)
 		fmt.Fprintf(g, "afade=t=out:ss=%d:ns=%d,", at(c.In)+at(c.End())-at(c.Start)-n, n)
 	}
-	fmt.Fprintf(g, "atrim=start_sample=%d:end_sample=%d,asetpts=PTS-STARTPTS", start, start+length)
-	switch {
-	case len(c.Volume) == 1:
+	cut := start
+	if len(c.Volume) > 1 {
+		// volume computes its level once for each block of samples. The blocks are short and counted from the clip's
+		// first sample, so a piece cut from a clip gets the same levels as the whole clip.
+		fmt.Fprintf(g, "atrim=start_sample=%d:end_sample=%d,asetpts=PTS-STARTPTS,asetnsamples=n=%d:p=0,"+
+			"volume=eval=frame:volume='pow(10,(%s)/20)',",
+			at(c.In), start+length, volumeBlock, formula(c.Volume, fmt.Sprintf("(t*%d)", tl.FPS)))
+		cut = start - at(c.In)
+	}
+	fmt.Fprintf(g, "atrim=start_sample=%d:end_sample=%d,asetpts=PTS-STARTPTS", cut, cut+length)
+	if len(c.Volume) == 1 {
 		fmt.Fprintf(g, ",volume=%gdB", c.Volume[0].Value)
-	case len(c.Volume) > 1:
-		// volume computes its level once for each block of samples, so the blocks are kept short.
-		frames := fmt.Sprintf("(t*%d+%d)", tl.FPS, p.from-c.Start)
-		fmt.Fprintf(g, ",asetnsamples=n=256:p=0,volume=eval=frame:volume='pow(10,(%s)/20)'", formula(c.Volume, frames))
 	}
 	fmt.Fprintf(g, "[%s]", label)
 }

@@ -87,7 +87,7 @@ func (g *graph) effectPiece(p piece, base bool, label string) {
 		h = fmt.Sprintf("max(2,2*trunc(%d*(%s)/2))", height, s)
 		fmt.Fprintf(&chain, "scale=w='%s':h='%s':eval=frame,", w, h)
 	}
-	g.chain("[%s_in]%sformat=yuva420p[%s_fx]", label, chain.String(), label)
+	g.chain("[%s_in]%sformat=yuva444p[%s_fx]", label, chain.String(), label)
 
 	x, y := "0", "0"
 	if len(c.X) > 0 {
@@ -96,14 +96,15 @@ func (g *graph) effectPiece(p piece, base bool, label string) {
 	if len(c.Y) > 0 {
 		y = formula(c.Y, at)
 	}
-	color, format := "black", "yuv420p"
+	// The picture is placed on full-resolution colour: on a 4:2:0 canvas it could only move by two pixels.
+	color, canvas, format := "black", "yuv444p", "yuv420p"
 	if !base {
-		color, format = "black@0", "yuva420p"
+		color, canvas, format = "black@0", "yuva444p", "yuva420p"
 	}
 	g.chain("color=c=%s:s=%dx%d:r=%d,format=%s,trim=end_frame=%d,setpts=PTS-STARTPTS[%s_bg]",
-		color, tl.Width, tl.Height, tl.FPS, format, frames, label)
+		color, tl.Width, tl.Height, tl.FPS, canvas, frames, label)
 	// The picture is centred by its size as computed above: overlay does not follow a size that changes.
-	g.chain("[%s_bg][%s_fx]overlay=x='(%d-(%s))/2+(%s)':y='(%d-(%s))/2+(%s)':eval=frame:eof_action=pass:format=auto,"+
+	g.chain("[%s_bg][%s_fx]overlay=x='(%d-(%s))/2+(%s)':y='(%d-(%s))/2+(%s)':eval=frame:eof_action=pass:format=yuv444,"+
 		"setsar=1,format=%s[%s]", label, label, tl.Width, w, x, tl.Height, h, y, format, label)
 }
 

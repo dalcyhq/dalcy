@@ -1,6 +1,7 @@
 package main_test
 
 import (
+	"encoding/binary"
 	"encoding/json"
 	"image"
 	"math"
@@ -225,4 +226,48 @@ func TestEffectDiagnostics(t *testing.T) {
 			require.Positive(t, out.Diagnostics[0].Line)
 		})
 	}
+}
+
+// A move of one pixel moves the picture's edge by one pixel.
+func TestTransformByOnePixel(t *testing.T) {
+	dir := movingProject(t, `          - transform: {x: 1, y: 1}
+`)
+	img := stillAt(t, dir, "0f")
+	require.False(t, white(img, 0, 90))
+	require.True(t, white(img, 1, 90))
+	require.False(t, white(img, 160, 0))
+	require.True(t, white(img, 160, 1))
+}
+
+// A level held for two frames is heard in a full render as in a range that starts on it.
+func TestShortVolumeHold(t *testing.T) {
+	dir := t.TempDir()
+	stereoTone(t, filepath.Join(dir, "tone.wav"))
+	writeProject(t, dir, "edit.dalcy.yaml", `dalcy: 1
+output: {file: out.mp4, size: 320x180, fps: 100, audio_rate: 8000}
+media: {tone: tone.wav}
+tracks:
+  - {name: main, kind: video, clips: [{color: "#808080", length: 50f}]}
+  - name: music
+    kind: audio
+    clips:
+      - media: tone
+        in: 0f
+        out: 50f
+        volume: [{at: 0f, value: -100dB}, {at: 10f, value: 0dB, ease: hold}, {at: 12f, value: -100dB, ease: hold}]
+`)
+	var full, part outputResult
+	runJSON(t, dir, &full, "render")
+	runJSON(t, dir, &part, "render", "--range", "10f-30f")
+	loudest := func(file string, to float64) float64 {
+		raw := ffmpegRun(t, "-i", file, "-map", "0:a:0", "-af", "pan=mono|c0=c0,atrim=duration="+
+			strconv.FormatFloat(to, 'f', 3, 64), "-f", "f32le", "-")
+		high := 0.0
+		for i := 0; i+4 <= len(raw); i += 4 {
+			high = max(high, math.Abs(float64(math.Float32frombits(binary.LittleEndian.Uint32(raw[i:])))))
+		}
+		return high
+	}
+	require.Greater(t, loudest(full.Output, 0.2), 0.05)
+	require.InDelta(t, loudest(full.Output, 0.2), loudest(part.Output, 0.1), 0.03)
 }
