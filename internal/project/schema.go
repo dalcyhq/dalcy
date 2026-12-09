@@ -44,6 +44,13 @@ var fieldSets = map[string][]string{
 	"layer.color":    {"contrast", "gamma", "saturation"},
 }
 
+// windowKeyed lists the fields of a mask window that take a value or keyframes; the others are single values. The
+// resolver reads these fields as curves and `dalcy guide` prints the list.
+var windowKeyed = []string{"x", "y", "w", "h"}
+
+// WindowKeyedFields returns the fields of `mask.window` that take keyframes.
+func WindowKeyedFields() []string { return slices.Clone(windowKeyed) }
+
 // EffectFields returns the fields effect name accepts, or nil when it takes a bare value or keyframe list.
 func EffectFields(name string) []string { return slices.Clone(fieldSets[name]) }
 

@@ -98,6 +98,7 @@ func schemaText() (string, error) {
 	for _, n := range []string{"keyframe", "audio_eq.band", "mask", "mask.qualifier", "mask.window", "balance.zone", "layer.color"} {
 		fmt.Fprintf(&b, "- `%s` takes %s\n", n, backticked(project.NestedFields(n)))
 	}
+	fmt.Fprintf(&b, "\nThe `mask.window` fields that take keyframes, in whole pixels, are %s.\n", backticked(project.WindowKeyedFields()))
 	fmt.Fprintf(&b, "\n## Title style\n\nA text clip's `style` takes the fields above. Sizes are in output pixels. "+
 		"`outline.width` is 1 to %d. `shadow.x` and `shadow.y` are -%d to %d, not both 0. `box.padding` is 0 to %d "+
 		"(default %d). `margin` is 0 to %d, the gap from the picture edge. The three colors take `#RRGGBB`, "+
