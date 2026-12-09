@@ -145,6 +145,8 @@ type PlacedClip struct {
 	// which both clips play. Both are zero for a hard cut.
 	Transition string
 	Overlap    int
+	// TransitionExpr is the canonical formula of a custom transition, and empty for any other kind.
+	TransitionExpr string
 	// Retime is the clip's speed, or nil to play at the speed of the source.
 	Retime *Retime
 	// Audio reports whether the clip plays the sound of its media.
@@ -283,6 +285,8 @@ type TransitionKind struct {
 	// BaseOnly is set for a kind that paints opaque black outside the picture, which covers what lies below a track
 	// above the first; such a kind is refused there.
 	BaseOnly bool
+	// Custom is set for the kind whose picture is a formula, written in `expr`.
+	Custom bool
 	// PaintsClear is set for a kind that dips to a colour, which it paints over a fully transparent base on a track
 	// above the first. Such a kind is allowed there.
 	PaintsClear bool
@@ -303,6 +307,9 @@ var transitionTable = func() []TransitionKind {
 		vdwind coverleft coverright coverup coverdown revealleft revealright revealup revealdown`) {
 		t = append(t, TransitionKind{Name: n, XFade: n, BaseOnly: n == "circlecrop" || n == "rectcrop"})
 	}
+	// A formula acts on each plane alone, and above the first track the planes are premultiplied colour and alpha, so
+	// the result there is not the blend the formula describes.
+	t = append(t, TransitionKind{Name: "custom", XFade: "custom", BaseOnly: true, Custom: true})
 	return t
 }()
 
@@ -574,9 +581,17 @@ func (r *resolver) join(tl *Timeline, p fieldPath, c Clip, pc, prev *PlacedClip,
 	case !slices.Contains(transitionKinds, kind):
 		r.d.errorf(CodeTransition, tp.child("kind"), "unknown transition %q; use %s", kind, strings.Join(transitionKinds, ", "))
 		return false
+	case upper && TransitionCustom(kind):
+		r.d.errorf(CodeTransition, tp.child("kind"), "a custom formula acts on each plane of the premultiplied picture on its own, "+
+			"so its result is not exact on a video track above the first; use a built-in kind there")
+		return false
 	case upper && TransitionBaseOnly(kind):
 		r.d.errorf(CodeTransition, tp.child("kind"), "%s paints opaque black where a clip is clear, so it is refused on a video track above the first; "+
 			"use another kind there", kind)
+		return false
+	}
+	expr, ok := r.formula(tp, c.Transition)
+	if !ok {
 		return false
 	}
 	length, ok := r.frame(tl, tp.child("length"), c.Transition.Length, true)
@@ -595,11 +610,30 @@ func (r *resolver) join(tl *Timeline, p fieldPath, c Clip, pc, prev *PlacedClip,
 		r.d.errorf(CodeTransition, tp.child("length"), "the previous clip is %d frames, too short for its %d-frame "+
 			"transition and this %d-frame one", prev.Length(), prev.Overlap, length)
 	default:
-		pc.Transition, pc.Overlap = kind, length
+		pc.Transition, pc.Overlap, pc.TransitionExpr = kind, length, expr
 		pc.Start -= length
 		return true
 	}
 	return false
+}
+
+// formula checks the `expr` of a transition and returns its canonical text, empty for a kind without a formula.
+func (r *resolver) formula(tp fieldPath, t *Transition) (string, bool) {
+	switch {
+	case !TransitionCustom(t.Kind) && t.Expr != nil:
+		r.d.errorf(CodeTransition, tp.child("expr"), "only the `custom` kind takes `expr`")
+		return "", false
+	case !TransitionCustom(t.Kind):
+		return "", true
+	case t.Expr == nil:
+		r.d.errorf(CodeTransition, tp.child("expr"), "a custom transition needs `expr`, its formula")
+		return "", false
+	}
+	canonical, err := ParseTransitionExpr(*t.Expr)
+	if err != nil {
+		r.d.errorf(CodeTransition, tp.child("expr"), "%v", err)
+	}
+	return canonical, err == nil
 }
 
 // placeClip resolves one clip of a track of the given kind. prevEnd is the end frame of the previous clip on the
