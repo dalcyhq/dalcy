@@ -1,4 +1,4 @@
-# Three shots from Tears of Steel, (c) Blender Foundation, mango.blender.org, CC BY 3.0, with a logo in the corner
+# Shots from Tears of Steel, (c) Blender Foundation, mango.blender.org, CC BY 3.0, with a logo in the corner
 # and music under them: "Local Forecast - Elevator", Kevin MacLeod (incompetech.com), CC BY 4.0.
 # The media are not committed; fetch.sh writes them into media/.
 dalcy: 1
@@ -20,13 +20,14 @@ tracks:
     kind: video
     clips:
       - {id: open, media: ship, in: 0.5s, out: 3.5s}
-      - {id: celia, media: celia, in: 1s, out: 4s}
-      - {id: thom, media: thom, in: 2s, out: 5s}
+      - {id: celia, media: celia, in: 1s, out: 4s, transition: {kind: dissolve, length: 12f}}
+      - {id: thom, media: thom, in: 2s, out: 5s, transition: {kind: wiperight, length: 12f}}
+      - {id: close, media: ship, in: 2s, out: 4s, transition: {kind: dissolve, length: 12f}}
   - name: logo
     kind: video
     clips:
-      - {id: logo, media: logo, length: 9s}
+      - {id: logo, media: logo, length: 9.5s}
   - name: music
     kind: audio
     clips:
-      - {id: music, media: music, in: 10s, out: 19s, volume: -14dB}
+      - {id: music, media: music, in: 10s, out: 19.5s, volume: -14dB}
