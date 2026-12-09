@@ -309,6 +309,8 @@ type AudioCodec struct {
 	// chunked render. The M4A muxer writes only AAC, so the other codecs go to Matroska audio.
 	ChunkSound string
 	ChunkJoins []string
+	// NoChunks is why a `--chunks` render refuses the codec, or empty. Such a codec has no ChunkSound or ChunkJoins.
+	NoChunks string
 	// MaxKbpsPerChannel is the most kilobits a second per channel the encoder wrote at any accepted rate and bitrate
 	// (stereo white noise, asked for more than it writes), for a codec with a bitrate; the size bound uses it.
 	MaxKbpsPerChannel int
@@ -339,6 +341,11 @@ func (c *AudioCodec) Output(rate int) (AudioFormat, error) {
 	return AudioFormat{Rate: rate, Layout: MixLayout, Channels: MixChannels}, nil
 }
 
+// opusNoChunks is why a --chunks render refuses Opus sound, measured with a 5 s, 48 kHz project: the joined file
+// decoded to 240,624 samples against 240,000 from a full render, different from the first sample, through a temporary
+// .mka sound file, and 648 extra samples through a temporary .mp4 one.
+const opusNoChunks = "its sound is not shown to join exactly: a joined 5 s render decoded to 624 more samples than a full render, differing from the first"
+
 // AudioCodecsAt names the audio codecs that take a mix at rate.
 func AudioCodecsAt(rate int) []string {
 	var names []string
@@ -357,7 +364,7 @@ var AudioCodecs = []AudioCodec{
 	{Name: "aac", Encoder: "aac", ProbeName: "aac", DefaultBitrate: "192k", MaxKbpsPerChannel: 525, ChunkSound: ".m4a", ChunkJoins: []string{"mp4", "mov"},
 		Rates:   []int{8000, 11025, 12000, 16000, 22050, 24000, 32000, 44100, 48000, 64000, 88200, 96000},
 		Layouts: []string{MixLayout}},
-	{Name: "opus", Encoder: "libopus", ProbeName: "opus", DefaultBitrate: "128k", MaxKbpsPerChannel: 224, Rates: []int{48000}, ChunkSound: ".mka", ChunkJoins: []string{"mp4"},
+	{Name: "opus", Encoder: "libopus", ProbeName: "opus", DefaultBitrate: "128k", MaxKbpsPerChannel: 224, Rates: []int{48000}, NoChunks: opusNoChunks,
 		Layouts: []string{MixLayout}},
 	{Name: "pcm16", Encoder: "pcm_s16le", ProbeName: "pcm_s16le", Rates: pcmRates, Layouts: []string{MixLayout}, SampleBytes: 2, ChunkSound: ".mka", ChunkJoins: pcmJoins},
 	{Name: "pcm24", Encoder: "pcm_s24le", ProbeName: "pcm_s24le", Rates: pcmRates, Layouts: []string{MixLayout}, SampleBytes: 3, ChunkSound: ".mka", ChunkJoins: pcmJoins},
@@ -450,6 +457,16 @@ func ChunkRefusal(vc *VideoCodec, ac *AudioCodec, container string) error {
 	if !vc.ChunkJoin {
 		return fmt.Errorf("%s cannot be joined from MPEG-TS parts; render in one pass or use %s", vc.Name,
 			strings.Join(JoinableVideoCodecs(), " or "))
+	}
+	if ac.NoChunks != "" {
+		var others []string
+		for _, o := range AudioCodecs {
+			if slices.Contains(o.ChunkJoins, container) {
+				others = append(others, o.Name)
+			}
+		}
+		return fmt.Errorf("--chunks cannot join %s sound: %s; render in one pass or use %s sound", ac.Name, ac.NoChunks,
+			strings.Join(others, " or "))
 	}
 	c, known := LookupContainer(container)
 	if known && c.NoChunks != "" {

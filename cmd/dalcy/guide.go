@@ -377,6 +377,10 @@ func codecsText() (string, error) {
 	}
 	b.WriteString("\nWith `--chunks` the picture is joined from video parts and the sound from one temporary file, and a sound codec joins only into the containers listed (a part of another container is refused before any part is rendered):\n\n")
 	for _, c := range project.AudioCodecs {
+		if c.NoChunks != "" {
+			fmt.Fprintf(&b, "- With `%s` sound, `--chunks` is refused: %s.\n", c.Name, c.NoChunks)
+			continue
+		}
 		exts := make([]string, len(c.ChunkJoins))
 		for i, e := range c.ChunkJoins {
 			exts[i] = "." + e

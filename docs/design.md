@@ -637,8 +637,10 @@ most a second per channel the encoder wrote at any accepted rate when asked for 
 
 A `--chunks` render writes the picture as MPEG-TS parts and the sound as one temporary file: `.m4a` for AAC and `.mka`
 for the others, since the M4A muxer writes only AAC. `project.ChunkRefusal` decides each video, sound and container
-cell before any part runs: AAC joins into `.mp4` and `.mov`, Opus into `.mp4`, and PCM into `.mov`. Matroska is
-refused, because a joined Matroska file reports no length and the join check cannot pass.
+cell before any part runs: AAC joins into `.mp4` and `.mov`, and PCM into `.mov`. Opus is refused, because its joined
+sound does not decode to the samples of a full render (`AudioCodec.NoChunks`). Matroska is refused, because a joined
+Matroska file reports no length and the join check cannot pass. A test compares the decoded sound of every accepted cell
+with a full render's, sample for sample.
 
 `output.audio.codec` also takes `pcm16`, `pcm24` and `pcm32f` (signed 16 and 24 bit and 32 bit float, little endian),
 which have no `bitrate`. `.mov` holds `h264`, `prores` and `dnxhr` with `aac` or PCM, and `.mkv` also holds `ffv1`
