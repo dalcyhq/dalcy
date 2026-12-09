@@ -63,18 +63,23 @@ func (r *Report) checkNoise(ctx context.Context, tools *ffmpeg.Tools, tl *projec
 			kept = append(kept, text)
 		}
 	}
-	if len(skipped) > 0 {
-		r.add(CheckNoise, StatusWarn, "not measured: %s when fitted, and the check needs at least %dx%d",
-			strings.Join(skipped, ", "), minNoiseSide, minNoiseSide)
+	if n == 0 {
+		return nil
 	}
+	// One entry holds the counts: n clips have video_denoise, len(skipped) of them were too small to measure.
+	counts := fmt.Sprintf("%d of %d denoised clips measured", n-len(skipped), n)
+	if len(skipped) > 0 {
+		counts += fmt.Sprintf(", %d too small to measure (%s; the check needs at least %dx%d)",
+			len(skipped), strings.Join(skipped, ", "), minNoiseSide, minNoiseSide)
+	}
+	rule := fmt.Sprintf("a denoise should leave less than %.0f%% of the grain and at least %.0f%% of the edges", maxNoise*100, minEdge*100)
 	switch {
-	case n == 0 || n == len(skipped):
 	case len(odd) > 0:
-		r.add(CheckNoise, StatusWarn, "%s; a denoise should leave less than %.0f%% of the grain and at least %.0f%% of the edges",
-			strings.Join(odd, "; "), maxNoise*100, minEdge*100)
+		r.add(CheckNoise, StatusWarn, "%s; %s; %s", counts, strings.Join(odd, "; "), rule)
+	case len(skipped) > 0:
+		r.add(CheckNoise, StatusWarn, "%s; %s", counts, strings.Join(append(kept, rule), "; "))
 	default:
-		r.add(CheckNoise, StatusPass, "%s; every video_denoise leaves less than %.0f%% of the grain and at least %.0f%% of the edges",
-			strings.Join(kept, "; "), maxNoise*100, minEdge*100)
+		r.add(CheckNoise, StatusPass, "%s: %s; %s", counts, strings.Join(kept, "; "), rule)
 	}
 	return nil
 }

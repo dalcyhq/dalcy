@@ -757,7 +757,7 @@ leave ghost trails. Verify's `noise` check builds the clip's picture with the fu
 flattest fifth of 8x8 blocks) and edges (the mean of the steepest 2% of steps between 4x4 block means, down and
 across) at the clip's middle frame, on a 480x270 centre crop taken after the filter, with and without it. It warns when
 more than 90% of the grain stays, when less than 80% of the edges stay, or when the source has no grain to remove. A
-fitted picture below 16x16 is reported as not measured, and the render goes on.
+fitted picture below 16x16 is counted as too small to measure, the check says how many clips it measured, and the render goes on.
 
 ### Sound effects
 
