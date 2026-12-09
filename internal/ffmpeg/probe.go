@@ -37,6 +37,9 @@ type VideoStream struct {
 	// RateNum/RateDen is the stream's frame rate (r_frame_rate).
 	RateNum int `json:"rate_num"`
 	RateDen int `json:"rate_den"`
+	// ConstantRate is set when ffprobe's average frame rate equals r_frame_rate, which a file of varying rate does
+	// not have.
+	ConstantRate bool `json:"constant_rate,omitempty"`
 	// Frames is the frame count stored in the container, or 0 when the container does not record one.
 	Frames int `json:"frames,omitempty"`
 	// Duration is the stream's own duration in seconds. Probe measures it from the packets when the file records
@@ -115,7 +118,7 @@ func roundRatio(a, b int64) int {
 }
 
 // cacheVersion changes when Probe describes a file differently, so that older cache entries are not used.
-const cacheVersion = 8
+const cacheVersion = 9
 
 // Prober reads media files with ffprobe and keeps the results in an optional cache directory, keyed by absolute
 // path, size and modification time.
@@ -280,15 +283,16 @@ func writeCache(file string, info *MediaInfo) {
 
 type probeOutput struct {
 	Streams []struct {
-		CodecType  string `json:"codec_type"`
-		CodecName  string `json:"codec_name"`
-		Width      int    `json:"width"`
-		Height     int    `json:"height"`
-		RFrameRate string `json:"r_frame_rate"`
-		PixFmt     string `json:"pix_fmt"`
-		ColorSpace string `json:"color_space"`
-		ColorRange string `json:"color_range"`
-		Tags       struct {
+		CodecType    string `json:"codec_type"`
+		CodecName    string `json:"codec_name"`
+		Width        int    `json:"width"`
+		Height       int    `json:"height"`
+		RFrameRate   string `json:"r_frame_rate"`
+		AvgFrameRate string `json:"avg_frame_rate"`
+		PixFmt       string `json:"pix_fmt"`
+		ColorSpace   string `json:"color_space"`
+		ColorRange   string `json:"color_range"`
+		Tags         struct {
 			AlphaMode string `json:"alpha_mode"`
 		} `json:"tags"`
 		TimeBase    string `json:"time_base"`
@@ -323,10 +327,12 @@ func parseProbe(path string, b []byte) (*MediaInfo, error) {
 			}
 			num, den := parseRate(s.RFrameRate)
 			frames, _ := strconv.Atoi(s.NbFrames)
+			avgNum, avgDen := parseRate(s.AvgFrameRate)
 			info.Video = &VideoStream{
 				Codec: s.CodecName, Width: s.Width, Height: s.Height,
 				RateNum: num, RateDen: den, Frames: frames, Duration: parseFloat(s.Duration),
 				StartTime: parseFloat(s.StartTime), PixFmt: s.PixFmt, ColorSpace: s.ColorSpace, ColorRange: s.ColorRange, AlphaMode: s.Tags.AlphaMode == "1",
+				ConstantRate: num > 0 && den > 0 && avgNum*den == num*avgDen,
 			}
 			tickNum, tickDen := parseRate(s.TimeBase)
 			info.Video.TickNum, info.Video.TickDen = int64(tickNum), int64(tickDen)

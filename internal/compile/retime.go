@@ -12,14 +12,15 @@ import (
 // output frame grid. fps keeps the last frame that lands in a slot and repeats the last frame into slots with none,
 // so slot j shows the latest source frame that has started by j, which is source frame floor(j*P/Q). Frame k starts
 // at slot ceil(k*Q/P), or the slot of a speed ramp's closed form; the first frame of the piece may have started before a, so its slot is held at 0, and tpad
-// repeats the last frame to the end of the piece.
-func retimeHead(c *project.PlacedClip, a, b, fps int) string {
+// repeats the last frame to the end of the piece. skip is the frames before the start of the input, which a seek
+// leaves out of the source.
+func retimeHead(c *project.PlacedClip, a, b, fps, skip int) string {
 	rt := c.Retime
 	first, last := rt.SourceFrames(a, b)
 	return fmt.Sprintf("setpts=PTS-STARTPTS,fps=%d,trim=start_frame=%d:end_frame=%d,"+
 		"setpts='max(0,%s-%d)',fps=%d:round=down,tpad=stop_mode=clone:stop=-1,"+
 		"trim=end_frame=%d,setpts=PTS-STARTPTS,",
-		fps, c.In+first, c.In+last, slotExpr(rt, fmt.Sprintf("(N+%d)", first)), a, fps, b-a)
+		fps, c.In-skip+first, c.In-skip+last, slotExpr(rt, fmt.Sprintf("(N+%d)", first)), a, fps, b-a)
 }
 
 // slotExpr is the first output frame that shows source frame k, written for setpts. A ramp's is nested by piece with

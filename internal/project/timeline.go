@@ -41,7 +41,9 @@ type Timeline struct {
 	Height    int
 	AudioRate int
 	Output    ResolvedOutput
-	Tracks    []*PlacedTrack
+	// FullDecode makes every source decode from its first frame. It is a run option, not part of the project.
+	FullDecode bool
+	Tracks     []*PlacedTrack
 	// Revision names the bytes of the project file this timeline was read from.
 	Revision string
 	// Steps are the project's ops, in order. Tracks describe the program before them.

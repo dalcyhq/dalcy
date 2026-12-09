@@ -24,6 +24,9 @@ type Plan struct {
 	Output string
 	// Frames is the number of picture frames the run produces.
 	Frames int
+	// Notes say, for each video clip the run reads, where its picture input starts and why it is decoded from the start
+	// when it is.
+	Notes []string
 }
 
 // EncoderThreads is the number of threads the video encoder uses. x264 otherwise starts about one and a half per
@@ -111,7 +114,7 @@ func Build(tl *project.Timeline, graphFile string, o Options) (*Plan, error) {
 		"-progress", "pipe:1", "-nostats",
 		out,
 	)
-	return &Plan{Graph: g.String(), Args: args, Output: out, Frames: w.To - w.From}, nil
+	return &Plan{Graph: g.String(), Args: args, Output: out, Frames: w.To - w.From, Notes: g.notes}, nil
 }
 
 // Picture returns the ffmpeg input arguments and the filter chains that produce the window's frames, at the output
@@ -200,7 +203,14 @@ func runs(t *project.PlacedTrack, w Window) []run {
 type graph struct {
 	strings.Builder
 	tl     *project.Timeline
-	inputs []*project.PlacedClip
+	inputs []input
+	notes  []string
+}
+
+// input is one ffmpeg input: a clip's file, opened at seek when that is not nil.
+type input struct {
+	clip *project.PlacedClip
+	seek *seek
 }
 
 func (g *graph) chain(format string, args ...any) {
@@ -210,25 +220,44 @@ func (g *graph) chain(format string, args ...any) {
 	fmt.Fprintf(g, format, args...)
 }
 
-// input returns the index of the clip's ffmpeg input. Each clip has its own input, shared by its picture and sound.
-func (g *graph) input(c *project.PlacedClip) int {
+// input returns the index of the clip's ffmpeg input that is read from the start of the file: its sound, and any
+// picture that is not seeked.
+func (g *graph) input(c *project.PlacedClip) int { return g.open(c, nil) }
+
+// pictureInput returns the index of the input that the clip's picture is read from, with the seek that was chosen
+// for it, or nil when the picture is decoded from the first frame.
+func (g *graph) pictureInput(c *project.PlacedClip) (int, *seek) {
+	s, reason := seekPoint(g.tl, c)
+	if c.Kind == project.ClipMedia && c.Info != nil && c.Info.Video != nil {
+		note := seekNote(c, s, reason, g.tl.FPS)
+		if !slices.Contains(g.notes, note) {
+			g.notes = append(g.notes, note)
+		}
+	}
+	return g.open(c, s), s
+}
+
+func (g *graph) open(c *project.PlacedClip, s *seek) int {
 	for i, have := range g.inputs {
-		if have == c {
+		if have.clip == c && (have.seek == nil) == (s == nil) {
 			return i
 		}
 	}
-	g.inputs = append(g.inputs, c)
+	g.inputs = append(g.inputs, input{c, s})
 	return len(g.inputs) - 1
 }
 
-// inputArgs opens the inputs without -ss, so each source is decoded from its first frame.
+// inputArgs opens the inputs, a seeked picture at its start and everything else from the first frame.
 func (g *graph) inputArgs() []string {
 	args := []string{"-hide_banner", "-nostdin", "-y"}
-	for _, c := range g.inputs {
-		if c.Kind == project.ClipImage {
+	for _, in := range g.inputs {
+		if in.clip.Kind == project.ClipImage {
 			args = append(args, "-loop", "1", "-framerate", strconv.Itoa(g.tl.FPS))
 		}
-		args = append(args, "-i", FileArg(c.File))
+		if in.seek != nil {
+			args = append(args, "-ss", strconv.FormatFloat(in.seek.ss, 'f', 6, 64))
+		}
+		args = append(args, "-i", FileArg(in.clip.File))
 	}
 	return args
 }
@@ -355,6 +384,16 @@ func (g *graph) plainPiece(p piece, base bool, label string) {
 
 	c := p.clip
 	var head string
+	// The input is opened first, because a seek moves the frame numbers the chains below count from.
+	var pic int
+	var sk *seek
+	if c.Kind == project.ClipMedia {
+		pic, sk = g.pictureInput(c)
+	}
+	skip := 0
+	if sk != nil {
+		skip = sk.frame
+	}
 	if c.Kind == project.ClipImage {
 		head = fmt.Sprintf("trim=end_frame=%d,setpts=PTS-STARTPTS,", frames)
 		// An image's transparent parts show black on the first track. A graded one is flattened only after the grade,
@@ -365,11 +404,11 @@ func (g *graph) plainPiece(p piece, base bool, label string) {
 			head += "format=rgba,"
 		}
 	} else {
-		in := c.In + p.from - c.Start
+		in := c.In - skip + p.from - c.Start
 		// The first setpts puts the first picture frame at zero before fps rounds timestamps to the output grid.
 		head = fmt.Sprintf("setpts=PTS-STARTPTS,fps=%d,trim=start_frame=%d:end_frame=%d,setpts=PTS-STARTPTS,", tl.FPS, in, in+frames)
 		if c.Retime != nil {
-			head = retimeHead(c, p.from-c.Start, p.to-c.Start, tl.FPS)
+			head = retimeHead(c, p.from-c.Start, p.to-c.Start, tl.FPS, skip)
 		}
 		if !base && c.Key == nil {
 			// A masked clip keeps the source's chroma resolution until the mask has read it. A keyed clip keeps the
@@ -380,8 +419,11 @@ func (g *graph) plainPiece(p piece, base bool, label string) {
 			}
 		}
 	}
+	if c.Kind == project.ClipImage {
+		pic = g.input(c)
+	}
 	scale := fmt.Sprintf("[%d:v:0]%sscale=%d:%d:force_original_aspect_ratio=decrease:force_divisible_by=2:reset_sar=1",
-		g.input(c), head, tl.Width, tl.Height)
+		pic, head, tl.Width, tl.Height)
 	if c.Stabilize != nil {
 		// Stabilizing needs the clip's whole range, as analyzed, whatever part of it this piece shows.
 		scale = fmt.Sprintf("[%d:v:0]%s,%s", g.input(c), stabSource(tl, c), stabilize(tl, c, p.from-c.Start, frames))

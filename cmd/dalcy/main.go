@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/dalcyhq/dalcy/internal/ffmpeg"
@@ -28,10 +29,10 @@ const (
 const usage = `usage:
   dalcy probe [--json] <file>...
   dalcy check [-p project] [--plan ID] [--json]
-  dalcy render [-p project] [--plan ID] [--range A-B] [--draft] [--json]
-  dalcy graph [-p project] [--plan ID] [--json]
-  dalcy still --at T [-p project] [--plan ID] [--json]
-  dalcy sheet [-p project] [--plan ID] [--json] [<file>]
+  dalcy render [-p project] [--plan ID] [--range A-B] [--draft] [--full-decode] [--json]
+  dalcy graph [-p project] [--plan ID] [--full-decode] [--json]
+  dalcy still --at T [-p project] [--plan ID] [--full-decode] [--json]
+  dalcy sheet [-p project] [--plan ID] [--full-decode] [--json] [<file>]
   dalcy scope --at T [-p project] [--plan ID] [--json]
   dalcy measure [-p project] [--json] <file>
   dalcy verify [-p project] [--json] <file>
@@ -64,6 +65,8 @@ type app struct {
 	// span and draft are render's --range and --draft.
 	span  string
 	draft bool
+	// fullDecode is --full-decode of render, graph, still and sheet.
+	fullDecode bool
 	// at is still's --at.
 	at string
 	// threshold, noise, minSilence and model are the flags of scenes, silence and transcribe.
@@ -140,6 +143,9 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	fs.BoolVar(&a.json, "json", false, "print JSON")
 	if command != "probe" {
 		fs.StringVar(&a.project, "p", project.DefaultFile, "project file")
+	}
+	if slices.Contains([]string{"render", "graph", "still", "sheet"}, command) {
+		fs.BoolVar(&a.fullDecode, "full-decode", false, "decode every source from its first frame, without seeking")
 	}
 	switch command {
 	case "init":

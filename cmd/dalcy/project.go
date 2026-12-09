@@ -58,6 +58,8 @@ type renderResult struct {
 	Log     string  `json:"log"`
 	Frames  int     `json:"frames"`
 	Seconds float64 `json:"elapsed_s"`
+	// Notes say, for each video clip, where its picture input starts, or why it is decoded from the first frame.
+	Notes []string `json:"notes"`
 	// VerifyReport, Sheet and Checks are set for a full render.
 	VerifyReport string               `json:"verify_report,omitempty"`
 	Sheet        string               `json:"sheet,omitempty"`
@@ -94,7 +96,16 @@ func (a *app) load(ctx context.Context) (*ffmpeg.Tools, *project.Timeline, []pro
 	if ds == nil {
 		ds = []project.Diagnostic{}
 	}
+	tl.FullDecode = a.fullDecode
 	return tools, tl, ds, exitOK
+}
+
+// notesOf returns the plan's notes, never nil, so that JSON shows an empty list.
+func notesOf(plan *compile.Plan) []string {
+	if plan.Notes == nil {
+		return []string{}
+	}
+	return plan.Notes
 }
 
 func (a *app) check(ctx context.Context) int {
@@ -202,6 +213,7 @@ func (a *app) render(ctx context.Context) int {
 		Graph:       filepath.Join(dir, graphName),
 		Log:         filepath.Join(dir, logName),
 		Frames:      plan.Frames,
+		Notes:       notesOf(plan),
 		Diagnostics: ds,
 	}
 	if scriptName != "" {
