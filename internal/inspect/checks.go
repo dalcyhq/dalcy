@@ -26,6 +26,7 @@ const (
 	CheckGradeEffect  CheckName = "grade_effect"
 	CheckNoise        CheckName = "noise"
 	CheckSharpness    CheckName = "sharpness"
+	CheckBlend        CheckName = "blend"
 	CheckWindowMotion CheckName = "window_motion"
 	CheckTruePeak     CheckName = "true_peak"
 	CheckLoudness     CheckName = "loudness"
@@ -66,6 +67,7 @@ func Catalog() []CheckInfo {
 		{CheckWindowMotion, "a clip whose mask window has keys", StatusWarn, fmt.Sprintf("the matte of a keyed window is more than %g px (plus half its feather) from the position or size its keys give at the clip's first, middle or last frame, or the keys all have one value; size is judged only where the window is at least %g px on both sides, and a thinner one reports 'size not measured: window too thin'", edgeTolerance, MinMeasuredSize)},
 		{CheckNoise, "a clip with video_denoise", StatusWarn, fmt.Sprintf("a denoised clip keeps more than %g%% of its grain or less than %g%% of its edges at its middle frame, or has less than %g levels of grain to remove", maxNoise*100, minEdge*100, minGrain)},
 		{CheckSharpness, "a clip of a video file with blur or sharpen", StatusWarn, fmt.Sprintf("a blur does not lower, or a sharpen does not raise, the mean step between neighbouring pixels of the shown clip frame where the effect is strongest, measured through the render's graph with its mask, or that frame has less than %g levels of detail; an unmasked effect must move it by %g%% or more, a masked one only the right way; an effect with no shown frame, or a fitted picture under %dx%d px, reports 'not measured'", flatDetail, minChange*100, minFocusSide, minFocusSide)},
+		{CheckBlend, "a track with blend", StatusWarn, fmt.Sprintf("a clip's middle shown frame differs from the same frame stacked normally by under %g of 255; a clip under %g%% opaque there, a frame it does not show, or a picture under %dx%d px reports 'not measured'", minBlendChange, minBlendOpacity*100, minBlendSide, minBlendSide)},
 		{CheckTruePeak, "output.limiter", StatusFail, fmt.Sprintf("the true peak is above %g dBTP", TruePeakLimit)},
 		{CheckLoudness, "output.loudness", StatusFail, fmt.Sprintf("the integrated loudness is more than %g LU from output.loudness; a render with no sound to measure only warns", LoudnessTolerance)},
 	}

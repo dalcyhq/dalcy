@@ -96,6 +96,8 @@ type Track struct {
 	Clips []Clip `yaml:"clips"`
 	// Duck lowers the track's sound while the sound of another track plays.
 	Duck *Duck `yaml:"duck"`
+	// Blend is how an upper video track mixes its colors with the picture below: one of BlendModes, default normal.
+	Blend string `yaml:"blend"`
 }
 
 // Duck is `duck: {key, amount, attack, release}` of a track as written.

@@ -339,7 +339,7 @@ its handle. Every item then sits where dalcy places it, and the track keeps its 
 OTIO has no field for color, curves, lookup tables and masks, `transform`, `opacity`, fades, keyframes, `volume`,
 `audio_eq`, `hum`, `denoise`, `stabilize`, `video_denoise`, `chroma_key` and `luma_key`. The export writes them under `metadata.dalcy` on the clip and prints one warning
 for each clip that has some, and for each transition that is not a dissolve, to stderr; `--json` lists them as `warnings`. It adds no OTIO effect. The settings are written as parsed,
-with every field, so two different masks never give the same metadata. A track's `duck` is kept in the track's
+with every field, so two different masks never give the same metadata. A track's `duck` and `blend` are kept in the track's
 metadata and warned about the same way.
 
 The tracks are the program after the ops. Each `range.cut` removes its frames from every track, so clips are cut where
@@ -529,6 +529,13 @@ the middle of a transition or in a plain clip after one.
 
 The graph then has one `overlay` per upper video track, not one per clip.
 
+A track with `blend` other than `normal` takes the step in `compile.BlendChains` in place of that `overlay`.
+FFmpeg's `blend` ignores alpha and is wrong on YUV, so it mixes the two pictures in `gbrp`; the result goes back to
+4:2:0 and is laid over the untouched picture below with the track's alpha, so a gap, a fade or an `opacity` decides how
+much of the blend shows and a clear pixel leaves the picture below bit for bit. The track runs to the end of the window,
+clear after its last clip. `blend` is for upper video tracks only. The `blend` check of `verify` renders a clip's middle
+frame with and without the mode and warns when they match.
+
 Process each picture layer at its own stage, over the then-current picture and within that stage’s video end.
 Later time edits consume the processed output. Keep full canvas resolution until draft scaling or encoding.
 [Evaluation rules](layering.md#evaluation-rules) define the graph semantics.
@@ -622,6 +629,7 @@ and its test. The first version has these:
 | `denoise` | `method` (`fft`, default, or `nlm`), `strength` (0.01 to 1), `floor` dB (-80 to -20, default -50; `fft` only) | `afftdn`, `anlmdn` |
 | `video_denoise` | `method` (`hqdn3d` by default, or `nlmeans`), `strength` (0.1 to 1, default 0.5) | `hqdn3d`, `nlmeans` |
 | `duck` (track) | `key` track name, `amount` dB (1 to 40), `attack` ms (default 20), `release` ms (default 400) | `compand`, `sidechaincompress` |
+| `blend` (track) | one of the modes in `project.BlendModes`, default `normal` | `blend` in `gbrp`, `alphaextract`, `alphamerge`, `overlay` |
 | `filter` | raw ffmpeg filter text | inserted as written with a validation warning |
 
 `color`, `curves`, `lut`, `balance`, `vignette`, `blur` and `sharpen` change the clip's source picture, in the order the
