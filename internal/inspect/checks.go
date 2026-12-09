@@ -32,6 +32,7 @@ const (
 	CheckCompress     CheckName = "compress"
 	CheckTruePeak     CheckName = "true_peak"
 	CheckLoudness     CheckName = "loudness"
+	CheckCopyCut      CheckName = "copy_cut"
 )
 
 // lengthFrames is how many frames a length or a cut position may be off before its check reports it.
@@ -73,6 +74,7 @@ func Catalog() []CheckInfo {
 		{CheckBlend, "a track with blend", StatusWarn, fmt.Sprintf("a clip's middle shown frame differs from the same frame stacked normally by under %g of 255; a clip under %g%% opaque there, a frame it does not show, a clip with a shape_mask, or a picture under %dx%d px reports 'not measured'", minBlendChange, minBlendOpacity*100, minBlendSide, minBlendSide)},
 		{CheckCompress, "a clip with compress", StatusWarn, fmt.Sprintf("a clip with compress that plays for %g s or more has a level spread in the render, over the source's blocks louder than %g dB, that is not %g dB narrower than the source's; a track's compress is not checked, and "+compressSkips, compressSpan, quietDB, narrowing)},
 		{CheckTruePeak, "output.limiter", StatusFail, fmt.Sprintf("the true peak is above %g dBTP", TruePeakLimit)},
+		{CheckCopyCut, "output.copy", StatusFail, copyProblem()},
 		{CheckLoudness, "output.loudness", StatusFail, fmt.Sprintf("the integrated loudness is more than %g LU from output.loudness; a render with no sound to measure only warns", LoudnessTolerance)},
 	}
 }

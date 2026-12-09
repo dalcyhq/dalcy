@@ -600,6 +600,22 @@ encoding. AV1 and VP9 render several times slower than H.264 at their default pr
 renders of a 3 s test project gave the same video and audio packets for all four encoders. MP4 files matched byte for
 byte. `.mkv` and `.webm` files did not, because the Matroska muxer writes random IDs into each file.
 
+### Copy cut
+
+`output.copy: true` makes `render` copy one clip's streams into an `.mp4` without decoding or encoding them. It
+skips the compiler: `compile.CopyCut` decides, from the loaded timeline and a keyframe scan of the source, whether the
+project can be copied and gives the ffmpeg arguments (`-ss`, `-i`, `-t`, `-c copy`). `render`, `check`, the
+`copy_cut` verify check and the guide all read its answer, and the refusal table `compile.CopyRefusals` lists every
+reason it refuses. It never falls back to an encode.
+
+A copy starts at the last keyframe at or before `in`, and the picture and the sound both start there, so the first
+pictures show the frames between the keyframe and `in`. It ends at a packet time in decoding order, so it keeps up to
+the source's picture delay (`has_b_frames`) more pictures after `out`. The scan reads from one second before `in` to one
+second after it, at most `ffmpeg.MaxScanPackets` packets, and a source with keyframes further apart is refused before
+anything grows with the file's length. Only MP4 and MOV sources are copied, to `.mp4`: in the measured FFmpeg a copy
+from Matroska did not stop at its end, and a copy into Matroska started its sound 80 ms before its picture.
+`compile.CopySweep` holds the figures the sweep in the tests measured, and the guide states them.
+
 ### Keyframes into formulas
 
 dalcy turns a list of keys into one ffmpeg expression. The title in the sample has y keys 0 s → 120 and
