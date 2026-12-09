@@ -803,8 +803,13 @@ constant speed, the source range is read, followed by silence, and `rubberband=t
 speed with the source's pitch. `keep` on a clip with no speed or a ramp is refused.
 
 Both forms read the clip's whole source range and cut to the clip's exact sample count, as `retimeSound` does, so a
-piece cut from the clip and a chunk of a render get the samples of the whole render. Rubberband holds the sound back
-by a few milliseconds, never more than `PitchDelayMS`. A clip with `pitch` is not compared with its source at equal
+piece cut from the clip and a chunk of a render get the samples of the whole render. Rubberband's window is a fixed
+number of samples and its output wanders in time and level for short sound, so `PitchLimits` is the one table of what
+`check` accepts: an audio rate of at least 44,100 Hz, a speed from 0.7 to 2 on every key, and a shift of at most 12
+semitones. The table's delay and level bounds are measured, over its whole grid, on a 0.3 s tone burst against the same
+speed without pitch (50 ms and 0.7 to 1.7 times the peak); the sweep test fails when a value outside what it measures is
+written in the table. Beyond the table the delay reaches 198 ms (8 kHz, -24) and the level falls 24 dB (speed 16). A clip
+with `pitch` is not compared with its source at equal
 times (`SoundChanged` is true for it, as for a retimed clip), so the hum, denoise, compress and silence checks skip
 it. There is no pitch check: a check would have to track the pitch of the source and of the render, which is not
 exact on noise, chords or silence. `pitch` works on at most `MaxPitchSeconds` of the clip's length and of its source

@@ -139,12 +139,16 @@ func schemaText() (string, error) {
 		"level and the other side is lowered, so a pan of %d gives the left side gain %g and the right side gain %g.\n", project.PanLeft, project.PanRight,
 		project.PanLeft, left, right)
 	lo, hi := project.PitchSemitonesRange()
+	lim := project.PitchLimits
 	fmt.Fprintf(&b, "\n`pitch` `semitones` runs from %d to %d with up to 2 decimals; above 0 raises the voice. `keep: true` needs a "+
 		"constant `speed` on the clip and plays it at that speed with the source's pitch; without it the pitch follows the speed like "+
-		"tape, and `semitones` is added to that. A speed ramp keeps tape pitch. `pitch` works on at most %d seconds of sound and its "+
-		"sound may be early or late by up to %d ms against the picture. It gives `%s` for a shift of 5 semitones and `%s` for `keep` at "+
-		"speed 1.5. It needs an FFmpeg built with the `rubberband` filter (`ffmpeg -filters` lists it), and verify does not check "+
-		"the pitch of a clip with it.\n", lo, hi, project.MaxPitchSeconds, project.PitchDelayMS,
+		"tape, and `semitones` is added to that. A speed ramp keeps tape pitch. `pitch` needs an audio rate of at least %d Hz and "+
+		"a clip whose speed is from %g to %g (a ramp's keys too), and works on at most %d seconds of sound. Inside those limits a "+
+		"0.3 s tone burst measured through the real filter moves at most %g ms, early or late, from where the same speed without "+
+		"pitch puts it, and its peak is %g to %g times the unpitched peak; short sound and sharp attacks are smeared. It gives "+
+		"`%s` for a shift of 5 semitones and `%s` for `keep` at speed 1.5. It needs an FFmpeg built with the `rubberband` filter "+
+		"(`ffmpeg -filters` lists it), and verify does not check the pitch of a clip with it.\n", lo, hi, lim.MinRate,
+		lim.MinSpeed, lim.MaxSpeed, project.MaxPitchSeconds, lim.MaxDelayMS, lim.MinLevel, lim.MaxLevel,
 		compile.PitchFilter(1, (&project.Pitch{Semitones: 5}).Factor()), compile.PitchFilter(1.5, 1))
 	var gives []string
 	for _, m := range project.VideoDenoiseMethods {

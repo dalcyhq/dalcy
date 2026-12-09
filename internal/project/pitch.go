@@ -7,15 +7,30 @@ import (
 // A `pitch` effect shifts the pitch of a clip's sound, with or without keeping the pitch that the clip's speed would
 // change. Semitones are written with up to 2 decimals, so the factor is exact in the graph's text.
 const (
-	// MaxPitchSemitones bounds the shift in either direction; the pitch factor is then between 1/4 and 4.
-	MaxPitchSemitones = 24
+	// MaxPitchSemitones bounds the shift in either direction.
+	MaxPitchSemitones = 12
 	// pitchUnit makes semitones whole hundredths.
 	pitchUnit = 100
 	// MaxPitchSeconds bounds the sound that one pitch stage works on, both the clip's length and its source range.
 	MaxPitchSeconds = 3600
-	// PitchDelayMS is the most that rubberband holds the sound back from the picture, in milliseconds.
-	PitchDelayMS = 20
 )
+
+// PitchLimits is the one table of what a pitched clip accepts. Inside it, a 0.3 s tone burst that goes through the
+// real filter is placed within MaxDelayMS of where the same speed without pitch puts it, and its peak is between
+// MinLevel and MaxLevel times the peak of that unpitched burst. The sweep test measures the whole grid, so a value
+// here that is not measured to hold is a bug. Outside it the rubberband filter smears or moves short sound (at 8 kHz a
+// shift of -24 delayed a burst by 198 ms; at speed 16 it lost 24 dB), so `check` refuses.
+var PitchLimits = struct {
+	// MinRate is the lowest output audio rate; rubberband's window is a fixed number of samples, so a low rate makes
+	// it long in time.
+	MinRate int
+	// MinSpeed and MaxSpeed bound every speed of a clip with pitch, a ramp's keys included.
+	MinSpeed, MaxSpeed float64
+	// MaxDelayMS is the most that the burst moves, early or late, in milliseconds.
+	MaxDelayMS float64
+	// MinLevel and MaxLevel bound the burst's peak against the unpitched burst's.
+	MinLevel, MaxLevel float64
+}{MinRate: 44100, MinSpeed: 0.7, MaxSpeed: 2, MaxDelayMS: 50, MinLevel: 0.7, MaxLevel: 1.7}
 
 // Pitch is the pitch effect of a clip. Semitones moves the pitch up (above 0) or down. Keep stops the clip's speed
 // from changing the pitch: the sound then plays at the speed with the source's pitch, instead of like tape.
@@ -66,6 +81,15 @@ func (r *resolver) pitch(tl *Timeline, p fieldPath, fields map[string]any, pc *P
 		r.d.errorf(CodeEffect, p, "write semitones other than 0, or keep: true")
 		return false
 	}
+	lim := PitchLimits
+	if tl.AudioRate < lim.MinRate {
+		r.d.errorf(CodeEffect, p, "pitch needs an audio rate of at least %d Hz; the output's is %d", lim.MinRate, tl.AudioRate)
+		return false
+	}
+	if rt := pc.Retime; rt != nil && !rt.within(lim.MinSpeed, lim.MaxSpeed) {
+		r.d.errorf(CodeEffect, p, "pitch works on a clip whose speed is from %g to %g, a ramp's keys included", lim.MinSpeed, lim.MaxSpeed)
+		return false
+	}
 	limit := MaxPitchSeconds * tl.FPS
 	if pc.Length() > limit || pc.Out-pc.In > limit {
 		r.d.errorf(CodeEffect, p, "pitch works on at most %d seconds of sound; this clip plays %d frames from %d source frames, over %d", MaxPitchSeconds, pc.Length(), pc.Out-pc.In, limit)
@@ -77,3 +101,17 @@ func (r *resolver) pitch(tl *Timeline, p fieldPath, fields map[string]any, pc *P
 
 // PitchSemitonesRange returns the limits of `semitones`, for the guide.
 func PitchSemitonesRange() (lo, hi int) { return -MaxPitchSemitones, MaxPitchSemitones }
+
+// within reports whether every speed of the retime, a ramp's keys included, is from lo to hi.
+func (rt *Retime) within(lo, hi float64) bool {
+	in := func(v float64) bool { return v >= lo-1e-9 && v <= hi+1e-9 }
+	if rt.P > 0 {
+		return in(float64(rt.P) / float64(rt.Q))
+	}
+	for _, pc := range rt.Pieces {
+		if !in(float64(pc.A)/speedUnit) || !in(float64(pc.B)/speedUnit) {
+			return false
+		}
+	}
+	return true
+}
