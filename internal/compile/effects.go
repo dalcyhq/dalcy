@@ -8,30 +8,52 @@ import (
 	"github.com/dalcyhq/dalcy/internal/project"
 )
 
+// nestedKeys is the most keys of a curve that formula writes as one nested chain of ifs. FFmpeg's expression parser
+// accepts about 70 levels of nesting, so a longer curve, such as the keys of a tracker file, is written as a balanced
+// tree of ifs that is only a few levels deep.
+const nestedKeys = 60
+
 // formula writes a curve as an ffmpeg expression of the clip frame given by the expression at. It computes what
 // Curve.At does.
 func formula(c project.Curve, at string) string {
 	last := c[len(c)-1]
+	if len(c) > nestedKeys {
+		return fmt.Sprintf("if(lt(%s,%d),%s,if(lt(%s,%d),%s,%s))", at, c[0].Frame, number(c[0].Value), at, last.Frame,
+			segments(c, at, 1, len(c)), number(last.Value))
+	}
 	expr := number(last.Value)
 	for i := len(c) - 1; i > 0; i-- {
-		a, b := c[i-1], c[i]
-		u := fmt.Sprintf("((%s-%d)/%d)", at, a.Frame, b.Frame-a.Frame)
-		switch b.Ease {
-		case project.EaseIn:
-			u = fmt.Sprintf("pow(%s,2)", u)
-		case project.EaseOut:
-			u = fmt.Sprintf("(1-pow(1-%s,2))", u)
-		case project.EaseInOut:
-			u = fmt.Sprintf("if(lt(%s,0.5),2*pow(%s,2),1-2*pow(1-%s,2))", u, u, u)
-		case project.EaseHold:
-			u = "0"
-		}
-		expr = fmt.Sprintf("if(lt(%s,%d),%s+%s*%s,%s)", at, b.Frame, number(a.Value), number(b.Value-a.Value), u, expr)
+		expr = fmt.Sprintf("if(lt(%s,%d),%s,%s)", at, c[i].Frame, segment(c[i-1], c[i], at), expr)
 	}
 	if len(c) == 1 {
 		return expr
 	}
 	return fmt.Sprintf("if(lt(%s,%d),%s,%s)", at, c[0].Frame, number(c[0].Value), expr)
+}
+
+// segment writes the value between two keys, for a frame from a.Frame up to b.Frame.
+func segment(a, b project.Key, at string) string {
+	u := fmt.Sprintf("((%s-%d)/%d)", at, a.Frame, b.Frame-a.Frame)
+	switch b.Ease {
+	case project.EaseIn:
+		u = fmt.Sprintf("pow(%s,2)", u)
+	case project.EaseOut:
+		u = fmt.Sprintf("(1-pow(1-%s,2))", u)
+	case project.EaseInOut:
+		u = fmt.Sprintf("if(lt(%s,0.5),2*pow(%s,2),1-2*pow(1-%s,2))", u, u, u)
+	case project.EaseHold:
+		u = "0"
+	}
+	return fmt.Sprintf("%s+%s*%s", number(a.Value), number(b.Value-a.Value), u)
+}
+
+// segments writes the segments from key lo-1 to key hi-1 as a balanced tree of ifs on the frame.
+func segments(c project.Curve, at string, lo, hi int) string {
+	if hi-lo == 1 {
+		return segment(c[lo-1], c[lo], at)
+	}
+	mid := (lo + hi) / 2
+	return fmt.Sprintf("if(lt(%s,%d),%s,%s)", at, c[mid-1].Frame, segments(c, at, lo, mid), segments(c, at, mid, hi))
 }
 
 // number writes a value so that it can follow an operator.

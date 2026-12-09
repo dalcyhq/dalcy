@@ -222,6 +222,9 @@ func (a *app) chunkIdentity(tools *ffmpeg.Tools, tl *project.Timeline, loudness 
 			}
 		}
 	}
+	for _, f := range tl.TrackFiles {
+		names[f] = struct{}{}
+	}
 	if tl.Captions != nil {
 		names[tl.Captions.File] = struct{}{}
 		if project.FontIsFile(tl.Captions.Font) {

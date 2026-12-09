@@ -32,6 +32,8 @@ type Prober interface {
 
 // Timeline is a validated project with every time resolved to a frame number at FPS and every clip placed.
 type Timeline struct {
+	// TrackFiles are the tracker files that `follow` fields read, relative to Dir unless absolute.
+	TrackFiles []string `json:",omitempty"`
 	// File is the project file path as given to Load, and Dir the directory media paths are relative to.
 	File string
 	Dir  string

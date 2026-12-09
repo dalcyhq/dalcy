@@ -136,10 +136,20 @@ func schemaText() (string, error) {
 	}
 	b.WriteString(" " + strings.Join(limits, "; ") + ".")
 	fmt.Fprintf(&b, "\n\nA keyframe's `ease` is one of %s.\n\n", backticked(project.Easings()))
-	for _, n := range []string{"keyframe", "audio_eq.band", "mask", "mask.qualifier", "mask.window", "key.garbage", "balance.zone", "layer.color"} {
+	for _, n := range []string{"keyframe", "audio_eq.band", "mask", "mask.qualifier", "mask.window", "key.garbage", "follow", "balance.zone", "layer.color"} {
 		fmt.Fprintf(&b, "- `%s` takes %s\n", n, backticked(project.NestedFields(n)))
 	}
 	fmt.Fprintf(&b, "\nThe `mask.window` fields that take keyframes, in whole pixels, are %s.\n", backticked(project.WindowKeyedFields()))
+	fmt.Fprintf(&b, "\n`follow: {file, offset}` moves a `transform` or a window with a point that an outside tracker followed, "+
+		"because dalcy does not track. `file` is JSON, `{\"points\": [{\"t\": 0, \"x\": 812.5, \"y\": 301}, ...]}`: `t` is seconds from the "+
+		"clip's start, as the clip plays, and `x` and `y` are pixels of the output picture, so track the render of the clip's "+
+		"span, not the source file. Points rise in time, 2 to %d of them, at least 2 within the clip, in a file of at most %d bytes, on a clip of at most %d frames. "+
+		"Before the first point and after the last, the position holds. A `transform` with `follow` leaves out `x` and `y` and "+
+		"moves the clip by how far the point has moved from its first frame, plus `offset` ([dx, dy] pixels). A window with `follow` "+
+		"leaves out `x` and `y`, has a fixed `w` and `h`, and is centred on the point plus `offset`; the `mask`, `shape_mask` and "+
+		"garbage windows all take it. The points become keys by dropping every frame that a straight line between its neighbours "+
+		"holds to within %g px, and a track that needs more than %d keys is refused. Nothing checks that the point sits on the subject.\n",
+		project.MaxTrackPoints, project.MaxTrackBytes, project.MaxTrackFrames, project.TrackTolerance, project.MaxTrackKeys)
 	fmt.Fprintf(&b, "\nThe `garbage` field of `chroma_key` and `luma_key` is a garbage matte: a window, placed like a `mask` window, "+
 		"whose outside the key clears. `invert: true` clears the inside instead. Its fields that take keyframes are the "+
 		"window's, %s; `feather` softens the edge inside the window. On a 1920x1080 picture, a rectangle at x 480, y 0, 960 by 1080 gives `%s`, which runs after the key's own "+
