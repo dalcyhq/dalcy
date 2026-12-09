@@ -95,7 +95,7 @@ func (r *Report) checkBlack(tl *project.Timeline, m *Measurement) {
 				visible := t.Kind == project.KindVideo && (c.Kind == project.ClipMedia || i == 0 && c.Kind == project.ClipImage)
 				from, to := overlap(tl, c, unfaded(tl, c, s))
 				// A clip that is moved or see-through may rightly leave black.
-				visible = visible && !c.Transformed() && len(c.Opacity) == 0
+				visible = visible && !c.Transformed() && len(c.Opacity) == 0 && len(c.Grades) == 0
 				if visible && to-from >= RangeSeconds-1e-6 && !underColor(tl, i, from, to) {
 					found = true
 					r.add("black", StatusWarn, "black picture from %.2fs to %.2fs, where clip %s plays", from, to, c.Name())

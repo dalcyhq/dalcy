@@ -1,7 +1,7 @@
 # dalcy design
 
-The `probe`, `check`, `render`, `graph`, `still`, `sheet`, `measure` and `verify` commands work for cuts, transitions, keyframes
-and fades on several video and audio tracks ([tasks 1 to 6](#11-tasks)).
+The `probe`, `check`, `render`, `graph`, `still`, `sheet`, `measure` and `verify` commands work for cuts, transitions, keyframes,
+fades and color changes on several video and audio tracks ([tasks 1 to 6](#11-tasks)).
 See [Project file](#3-project-file) for the timeline format,
 [Recording and replaying a delivery](#recording-and-replaying-a-delivery) for reproducibility, and
 [Tasks](#11-tasks) for implementation milestones.
@@ -394,15 +394,18 @@ and its test. The first version has these:
 | `transform` | **x**, **y**, **scale**, **rotate**, anchor | `scale` with `eval=frame`, `rotate`, `overlay` x/y onto a transparent canvas |
 | `opacity` | **value** | `format=yuva420p`, `colorchannelmixer` `aa` |
 | `crop` | w, h, **x**, **y** | `crop` |
-| `color` | **exposure**, **contrast**, **saturation**, **gamma**, **temperature** | `eq` with `eval=frame`, `colortemperature` |
-| `curves` | per-channel points | `curves` |
-| `lut` | file | `lut3d` |
+| `color` | **exposure** (stops), **contrast**, **saturation**, **gamma**, **temperature** (kelvin) | `exposure`, `colortemperature`, `eq` with `eval=frame` |
+| `curves` | `master`, `red`, `green`, `blue`: `[in, out]` points from 0 to 1, each `in` at least 1/255 above the last | `curves` |
+| `lut` | `file` | `lut3d` |
 | `fade_in`, `fade_out` | length | alpha as for `opacity`, `afade` |
 | `volume` (clip field) | **dB** | `volume` with `eval=frame` |
 | `audio_eq` | bands | `equalizer`, `highpass`, `lowpass` |
 | `denoise` | strength | `afftdn` |
 | `duck` (track) | key track, amount | `sidechaincompress` |
 | `filter` | raw ffmpeg filter text | inserted as written with a validation warning |
+
+`color`, `curves` and `lut` change the clip's source picture, in the order the clip lists them, before bars are
+added around it and before `transform`, `opacity` and fades.
 
 Qualifiers, power windows, keying, speed changes and stabilizing come after the first version (task list).
 
