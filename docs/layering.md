@@ -359,8 +359,8 @@ live project bytes with the plan’s base digest under the same exclusive writer
 Atomically replace the project with the inspected candidate only on a base match. If the live bytes already
 match the candidate, return success with `already_applied`; otherwise a base mismatch returns `stale_base`
 without a write. Install the accepted replay records before replacing the YAML. The one managed field,
-`replay_head`, ties the inspected project to its accepted history. The agent then delivers the inspected
-render with its bundle. The rules for input hashes, record ordering and digest verification are in
+`replay_head`, ties the inspected project to its accepted history. The agent passes the inspected full render’s
+receipt ID to `deliver`. The rules for input hashes, record ordering and digest verification are in
 [Recording and replaying a delivery](design.md#recording-and-replaying-a-delivery).
 
 Task 7 should exercise this path with real commands: start from the original project, feed the plan ID into

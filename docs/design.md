@@ -220,7 +220,7 @@ tracks:
 | `dalcy captions` | SRT from the transcripts of the clips on the timeline | SRT | 8 |
 | `dalcy edit plan --base REV --ops FILE` | Build an isolated candidate and report changes to clips and layers | plan ID, revisions, resolved changes | 7 |
 | `dalcy edit apply --plan PLAN` | Replace the matching base with the inspected candidate | revision and application status | 7 |
-| `dalcy deliver --plan PLAN --out DIR` | Publish the applied cut’s inspected render and its replay bundle together | delivery paths and digests | 7 |
+| `dalcy deliver --render RECEIPT --out DIR` | Publish the selected full render and its replay bundle together | delivery paths and digests | 7 |
 | `dalcy replay BUNDLE --media-dir DIR --out DIR --json` | Rebuild a delivered cut in a fresh directory and compare it with the recorded result | stage and hash comparisons | 7 |
 | `dalcy init [dir]` | Write a starter `edit.dalcy.yaml` listing the media files found in `dir` | file | 9 |
 
@@ -236,10 +236,11 @@ operation list and current project.
 ### Recording and replaying a delivery
 
 Make two things portable: the exact accepted project and a recipe for rebuilding it from the first saved
-project. From task 7 the agent publishes the approved render with `dalcy deliver --plan PLAN --out DIR --json`.
-Deliver requires an applied candidate, a successful full render of that candidate, and matching media hashes.
-It copies the inspected output and exports its replay bundle beside it. Publish the delivery directory only
-when all referenced records and files are present. An unaccepted preview never replaces a delivery.
+project. Each successful full render returns an immutable receipt ID with its plan, project revision, input
+hashes, output SHA-256 and inspection artifact paths. The agent keeps the receipt for the render it inspected.
+`dalcy deliver --render RECEIPT --out DIR --json` requires that receipt’s candidate to be applied and its
+input hashes to match. Copy that receipt’s output into staging and hash the staged file. Publish the directory
+only if the digest matches and the bundle includes that receipt and all required records and assets.
 
 | Save in the versioned bundle | What replay uses |
 |---|---|
@@ -282,8 +283,12 @@ whose revision disagrees with its recorded snapshot must be explicitly imported 
 Replay into an empty output directory. Verify the bundle’s object hashes, bind originals by hash and report
 missing or changed dependencies before rendering. Preserve the logical project paths when resolving relocated
 media. Restore the baseline and replay batches with the recorded implementation. Check the project revision
-at each step. Recompile the final graph and compare arguments using logical paths for relocatable inputs
-and scratch outputs. Replay consumes the **saved** transcript, model response or generated asset at its
+at each step. Keep the exact executed graph and argument vector in the receipt. Also save their portable
+forms: before FFmpeg escaping, serialize each compiler-known file operand by logical asset ID and content
+hash, or by role for scratch/output paths. Use that rule inside graph filters too, including font, subtitle
+and LUT operands. Preserve literal text, filter order and every other argument. Compare the portable graph
+and arguments on replay, then execute with paths bound to the verified local files.
+Replay consumes the **saved** transcript, model response or generated asset at its
 recorded step. The driving agent may call a model again to make a new edit, but that creates a different run.
 
 Report the earliest divergent stage in JSON with the record, expected and actual digest, and first differing
@@ -620,7 +625,10 @@ pass in CI.
    changed inputs under a fixed layer, reported end-anchor rewrite, unchanged project on rejection,
    isolated artifacts, stale-base detection and apply retries. Split a clip pinned at 10f into [10,16) and
    [16,22) and keep its layer end at 22f. Verify that assigning IDs preserves rendered frames. Deliver the cut
-   and [replay it](#recording-and-replaying-a-delivery) from a clean directory with relocated originals.
+   and [replay it](#recording-and-replaying-a-delivery) from a clean directory with relocated originals and
+   a relocated font used in the graph. Require equal portable graphs and decoded frames. Select the first
+   of two different full renders of one plan and require its receipt’s bytes in the delivery. Change those
+   bytes before copying and require a digest error with no published directory.
    Compare each revision, decoded video/audio/timing and file bytes. Test a changed input, missing font,
    unavailable tool build, saved model output with the model offline, and a retry after an interrupted apply.
 8. **Footage understanding.** `scenes`, `silence`, `transcribe` (whisper.cpp), `captions`. *Owner sees:* an
