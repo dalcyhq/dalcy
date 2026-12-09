@@ -260,7 +260,9 @@ fresh ID). A layer reorder by ID exchanges wrappers only within a common effect 
 splice, blend or overlay barrier rather than moving an effect to a different input implicitly.
 For a bypass preview, `still --without ID` disables those same layer nodes or the named clip’s effects.
 
-Layer filters are constant `color.contrast`, `color.gamma` and `color.saturation`. A rectangle selects output
+Layer filters are constant `color.contrast`, `color.gamma` and `color.saturation`, `curves` and `lut`, each of which may
+take a [mask](design.md#masks) (not in a layer with a rectangle). A masked effect is merged in 4:4:4 with the
+picture as it was, only on the frames the layer covers. A rectangle selects output
 pixels, origin upper left, right/bottom exclusive, on the full-size opaque 4:4:4 canvas. Omit it for the
 whole picture. Split, crop, process and overlay the patch at its original position, or gate the full-frame
 filter directly. Use the union of the selected fragments **on the appropriate stage input**. An inherited

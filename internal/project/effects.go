@@ -150,7 +150,7 @@ func number(v any) (float64, bool) {
 	case uint64:
 		return float64(n), true
 	case float64:
-		return n, true
+		return n, !math.IsNaN(n) && !math.IsInf(n, 0)
 	}
 	return 0, false
 }
@@ -325,16 +325,18 @@ func (r *resolver) effect(tl *Timeline, p fieldPath, name string, body any, pc *
 			r.d.errorf(CodeEffect, p.child("mask"), "a mask works on video and color clips; an image or text clip has transparency")
 			return false
 		}
+		var grade Grade
 		switch name {
 		case "color":
-			good = r.color(tl, p, rest, pc)
+			grade, good = r.color(tl, p, rest, pc.Length())
 		case "curves":
-			good = r.toneCurves(p, rest, pc)
+			grade, good = r.toneCurves(p, rest)
 		default:
-			good = r.lut(p, rest, pc)
+			grade, good = r.lut(p, rest)
 		}
 		if good {
-			pc.Grades[len(pc.Grades)-1].Mask = mask
+			grade.Mask = mask
+			pc.Grades = append(pc.Grades, grade)
 		}
 		return good
 	case "fade_in", "fade_out":
@@ -430,12 +432,12 @@ func (r *resolver) stabilize(tl *Timeline, p fieldPath, fields map[string]any, p
 	return true
 }
 
-func (r *resolver) color(tl *Timeline, p fieldPath, fields map[string]any, pc *PlacedClip) bool {
+func (r *resolver) color(tl *Timeline, p fieldPath, fields map[string]any, length int) (Grade, bool) {
 	if len(fields) == 0 || !r.onlyFields(p, fields, "exposure", "contrast", "saturation", "gamma", "temperature") {
 		if len(fields) == 0 {
 			r.d.errorf(CodeEffect, p, "color takes exposure, contrast, saturation, gamma or temperature")
 		}
-		return false
+		return Grade{}, false
 	}
 	var c Color
 	ok := true
@@ -447,12 +449,11 @@ func (r *resolver) color(tl *Timeline, p fieldPath, fields map[string]any, pc *P
 		{"gamma", gamma, &c.Gamma}, {"temperature", kelvin, &c.Temperature}} {
 		if v, set := fields[f.name]; set {
 			var good bool
-			*f.to, good = r.curve(tl, p.child(f.name), v, f.kind, pc.Length())
+			*f.to, good = r.curve(tl, p.child(f.name), v, f.kind, length)
 			ok = ok && good
 		}
 	}
-	pc.Grades = append(pc.Grades, Grade{Color: &c})
-	return ok
+	return Grade{Color: &c}, ok
 }
 
 var channels = []string{"master", "red", "green", "blue"}
@@ -461,12 +462,12 @@ var channels = []string{"master", "red", "green", "blue"}
 // with one index.
 const curveSteps = 255
 
-func (r *resolver) toneCurves(p fieldPath, fields map[string]any, pc *PlacedClip) bool {
+func (r *resolver) toneCurves(p fieldPath, fields map[string]any) (Grade, bool) {
 	if len(fields) == 0 || !r.onlyFields(p, fields, channels...) {
 		if len(fields) == 0 {
 			r.d.errorf(CodeEffect, p, "curves takes master, red, green or blue")
 		}
-		return false
+		return Grade{}, false
 	}
 	var out []Channel
 	for _, name := range channels {
@@ -491,29 +492,27 @@ func (r *resolver) toneCurves(p fieldPath, fields map[string]any, pc *PlacedClip
 		}
 		if len(list) < 2 || len(points) != len(list) {
 			r.d.errorf(CodeEffect, p.child(name), "write two or more [in, out] points from 0 to 1, with each `in` rising to a distinct 8-bit index (in times %d, cut to a whole number)", curveSteps)
-			return false
+			return Grade{}, false
 		}
 		out = append(out, Channel{Name: name, Points: points})
 	}
-	pc.Grades = append(pc.Grades, Grade{Curves: out})
-	return true
+	return Grade{Curves: out}, true
 }
 
-func (r *resolver) lut(p fieldPath, fields map[string]any, pc *PlacedClip) bool {
+func (r *resolver) lut(p fieldPath, fields map[string]any) (Grade, bool) {
 	if !r.onlyFields(p, fields, "file") {
-		return false
+		return Grade{}, false
 	}
 	file, _ := fields["file"].(string)
 	if file == "" {
 		r.d.errorf(CodeRequired, p.child("file"), "lut takes a `file`, such as a .cube table")
-		return false
+		return Grade{}, false
 	}
 	if !r.readable(file) {
 		r.d.errorf(CodeMediaFile, p.child("file"), "lookup table %s is not a readable file", file)
-		return false
+		return Grade{}, false
 	}
-	pc.Grades = append(pc.Grades, Grade{LUT: filepath.Clean(file)})
-	return true
+	return Grade{LUT: filepath.Clean(file)}, true
 }
 
 // readable reports whether a file named in the project, relative to its directory unless absolute, can be used.

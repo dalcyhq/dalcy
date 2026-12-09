@@ -372,7 +372,11 @@ func (g *graph) plainPiece(p piece, base bool, label string) {
 			head = retimeHead(c, p.from-c.Start, p.to-c.Start, tl.FPS)
 		}
 		if !base {
-			head += "format=yuva420p,"
+			// A masked clip keeps the source's chroma resolution until the mask has read it.
+			head += "format=" + sourceFormat(c, true) + ","
+			if !slices.ContainsFunc(c.Grades, func(gr project.Grade) bool { return gr.Mask != nil }) {
+				head = strings.TrimSuffix(head, sourceFormat(c, true)+",") + "yuva420p,"
+			}
 		}
 	}
 	scale := fmt.Sprintf("[%d:v:0]%sscale=%d:%d:force_original_aspect_ratio=decrease:force_divisible_by=2:reset_sar=1",
