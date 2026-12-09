@@ -63,8 +63,12 @@ func Measure(ctx context.Context, tools *ffmpeg.Tools, file string, info *ffmpeg
 	}
 	const frames, logName = "measure.frames.txt", "measure.log"
 	args := []string{"-hide_banner", "-nostdin", "-nostats", "-y", "-i", file,
-		"-map", "0:v:0", "-vf", fmt.Sprintf("setpts=PTS-STARTPTS,scdet=threshold=%d,blackdetect=d=%g,signalstats,"+
-			"metadata=mode=print:key=lavfi.signalstats.YAVG:file=%s", cutThreshold, RangeSeconds, frames)}
+		// blackdetect ends a span at the start of the next frame that is not black, and a span still open at the end
+		// of the file at the start of the last frame. The white frame added for it makes a black tail count that last
+		// frame; it is added after the filters that count and compare frames.
+		"-map", "0:v:0", "-vf", fmt.Sprintf("setpts=PTS-STARTPTS,scdet=threshold=%d,signalstats,"+
+			"metadata=mode=print:key=lavfi.signalstats.YAVG:file=%s,tpad=stop=1:color=white,blackdetect=d=%g",
+			cutThreshold, frames, RangeSeconds)}
 	if info.Audio != nil {
 		args = append(args, "-map", "0:a:0", "-af", fmt.Sprintf("silencedetect=n=%s:d=%g,"+
 			"astats=measure_perchannel=none:measure_overall=Number_of_samples,ebur128=peak=true:framelog=verbose",

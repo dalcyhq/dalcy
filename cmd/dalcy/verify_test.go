@@ -163,6 +163,62 @@ func TestMeasure(t *testing.T) {
 	require.Less(t, m.Luma[1], 30.0)
 }
 
+// A black tail counts its last frame: 12 black frames at 24 fps are 0.5 s, 11 followed by a white one are not.
+func TestMeasureBlackTail(t *testing.T) {
+	cases := map[string]struct {
+		enable string
+		want   int
+	}{
+		"12 frames to the end":  {enable: "gte(n,12)", want: 1},
+		"11 frames, then white": {enable: "between(n,12,22)", want: 0},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			ffmpegRun(t, "-f", "lavfi", "-i", "color=c=white:s=320x180:r=24:d=1,drawbox=c=black:t=fill:enable='"+tc.enable+"'",
+				"-c:v", "libx264", "-pix_fmt", "yuv420p", filepath.Join(dir, "m.mp4"))
+			var m struct {
+				Frames int                          `json:"frames"`
+				Black  []struct{ From, To float64 } `json:"black"`
+			}
+			runJSON(t, dir, &m, "measure", "m.mp4")
+			require.Equal(t, 24, m.Frames)
+			require.Len(t, m.Black, tc.want)
+			if tc.want == 1 {
+				require.InDelta(t, 0.5, m.Black[0].From, 0.001)
+				require.InDelta(t, 1, m.Black[0].To, 0.001)
+			}
+		})
+	}
+}
+
+// The silence check reads the source at the same time as the render does. The picture starts 0.5 s into the file
+// and the tone ends before it, so the silent render is right.
+func TestVerifySilenceWithDelayedPicture(t *testing.T) {
+	dir := t.TempDir()
+	ffmpegRun(t, "-itsoffset", "0.5", "-f", "lavfi", "-i", "color=c=white:s=320x180:r=24:d=1",
+		"-f", "lavfi", "-i", "aevalsrc='lt(t,0.4)*sin(2*PI*440*t)/8':s=48000:d=1.5",
+		"-map", "0:v", "-map", "1:a", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", filepath.Join(dir, "a.mp4"))
+	writeProject(t, dir, "edit.dalcy.yaml", header+`media: {a: a.mp4}
+tracks:
+  - name: main
+    kind: video
+    clips:
+      - {media: a, in: 0s, out: 1s}
+`)
+	var res struct {
+		Checks []struct {
+			Name   string `json:"name"`
+			Status string `json:"status"`
+		} `json:"checks"`
+	}
+	runJSON(t, dir, &res, "render")
+	require.NotEmpty(t, res.Checks)
+	for _, c := range res.Checks {
+		require.Equal(t, "pass", c.Status, c.Name)
+	}
+}
+
 // A render whose output does not match the timeline exits 3 and still leaves its report and sheet. The stand-in
 // ffmpeg cuts the output short after a full render.
 func TestRenderFailsVerify(t *testing.T) {

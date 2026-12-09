@@ -110,8 +110,18 @@ func (r *Report) checkSilence(ctx context.Context, tools *ffmpeg.Tools, tl *proj
 			if !c.Audio || to-from < RangeSeconds-1e-6 {
 				continue
 			}
-			sourceFrom := float64(c.In-c.Start)/float64(tl.FPS) + from
-			peak, err := sourcePeak(ctx, tools, tl.Dir, c.File, sourceFrom, to-from)
+			// Source times count from the first picture frame, as in the render; ffmpeg seeks from the file's start.
+			var offset float64
+			if c.Info != nil && c.Info.Video != nil {
+				offset = c.Info.Video.StartTime - c.Info.StartTime
+			}
+			sourceFrom := float64(c.In-c.Start)/float64(tl.FPS) + from + offset
+			// Sound that would start before the file does is silence the render added.
+			length := to - from + min(0, sourceFrom)
+			if length <= 0 {
+				continue
+			}
+			peak, err := sourcePeak(ctx, tools, tl.Dir, c.File, max(0, sourceFrom), length)
 			if err != nil {
 				return err
 			}
@@ -163,8 +173,9 @@ var maxVolumeRe = regexp.MustCompile(`max_volume: (\S+) dB`)
 
 // sourcePeak returns the loudest sample, in dB, of one range of a media file's sound.
 func sourcePeak(ctx context.Context, tools *ffmpeg.Tools, dir, file string, from, length float64) (float64, error) {
-	cmd := exec.CommandContext(ctx, tools.FFmpeg, "-hide_banner", "-nostdin", "-nostats", "-i", file,
-		"-ss", fmt.Sprintf("%.6f", from), "-t", fmt.Sprintf("%.6f", length), "-map", "0:a:0", "-af", "volumedetect", "-f", "null", "-")
+	// The range is cut inside the filter chain: -ss and -t on the output would apply after volumedetect.
+	cmd := exec.CommandContext(ctx, tools.FFmpeg, "-hide_banner", "-nostdin", "-nostats", "-i", file, "-map", "0:a:0",
+		"-af", fmt.Sprintf("atrim=start=%.6f:duration=%.6f,volumedetect", from, length), "-f", "null", "-")
 	cmd.Dir = dir
 	out, err := cmd.CombinedOutput()
 	if err != nil {
