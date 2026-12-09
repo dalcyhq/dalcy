@@ -198,7 +198,18 @@ ops:
 | `range.cut` | `from`, `to` | Removes the range from every track and closes the gap. Blends and keyframes keep the values each surviving frame had. It may not remove all the picture. |
 | `layer.add` | `id`, `effects`, and optionally `from`, `to`, `rect` | Changes the picture of the range (all of it by default) with constant `color` `contrast`, `gamma` and `saturation`, inside `rect: {x, y, w, h}` if given. Sound is untouched. |
 
-`check` reads the ops in order and stops at the first wrong one. `render`, `still`, `sheet`, `graph` and `verify`
+`check` reads the ops in order and stops at the first wrong one. `check --json` gives the project's `revision`, the
+SHA-256 of its bytes, and the ops as `steps`.
+
+`edit plan --base REVISION --ops FILE.json` adds the JSON array of ops to the end of `ops` and checks the result. The
+project is written as it was, except that `ops` is written out again; its top level must be a block mapping, and a
+project written as one `{...}` is refused. The plan lives in `.dalcy/plans/<ID>/` and its
+ID follows from the base and candidate bytes. The report gives both revisions and, for each new step, its frames and
+the picture length before and after it. A wrong step fails with its index and leaves no plan. `--plan ID` makes
+`check`, `graph`, `render`, `still`, `sheet` and `scope` read the candidate, with media found beside the project
+and everything written inside the plan's directory. `edit apply --plan ID` replaces the project, under a lock
+file, only while its revision is still the plan's base. It reports `applied`, `already_applied` when the project is
+already the candidate, or fails with `stale_base`. `render`, `still`, `sheet`, `graph` and `verify`
 work on the program after the ops.
 
 ## 4. Commands
@@ -218,7 +229,7 @@ work on the program after the ops.
 | `dalcy silence <file>` | Silent ranges in raw footage (`silencedetect`) | JSON | 8 |
 | `dalcy transcribe <file>` | Words with start and end times (whisper.cpp) | JSON | 8 |
 | `dalcy captions` | SRT from the transcripts of the clips on the timeline | SRT | 8 |
-| `dalcy edit plan --base REV --ops FILE` | Build an isolated candidate and report changes to clips and layers | plan ID, revisions, resolved changes | 7 |
+| `dalcy edit plan --base REV --ops FILE` | Build an isolated candidate and report its steps | plan ID, revisions, resolved steps | 7 |
 | `dalcy edit apply --plan PLAN` | Replace the matching base with the inspected candidate | revision and application status | 7 |
 | `dalcy deliver --render RECEIPT --out DIR` | Publish the selected full render and its replay bundle together | delivery paths and digests | 7 |
 | `dalcy replay BUNDLE --media-dir DIR --out DIR --json` | Rebuild a delivered cut in a fresh directory and compare it with the recorded result | stage and hash comparisons | 7 |

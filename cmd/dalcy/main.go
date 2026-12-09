@@ -10,6 +10,7 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strings"
 
 	"github.com/dalcyhq/dalcy/internal/ffmpeg"
@@ -26,14 +27,16 @@ const (
 
 const usage = `usage:
   dalcy probe [--json] <file>...
-  dalcy check [-p project] [--json]
-  dalcy render [-p project] [--range A-B] [--draft] [--json]
-  dalcy graph [-p project] [--json]
-  dalcy still --at T [-p project] [--json]
-  dalcy sheet [-p project] [--json] [<file>]
-  dalcy scope --at T [-p project] [--json]
+  dalcy check [-p project] [--plan ID] [--json]
+  dalcy render [-p project] [--plan ID] [--range A-B] [--draft] [--json]
+  dalcy graph [-p project] [--plan ID] [--json]
+  dalcy still --at T [-p project] [--plan ID] [--json]
+  dalcy sheet [-p project] [--plan ID] [--json] [<file>]
+  dalcy scope --at T [-p project] [--plan ID] [--json]
   dalcy measure [-p project] [--json] <file>
   dalcy verify [-p project] [--json] <file>
+  dalcy edit plan --base REVISION --ops FILE [-p project] [--json]
+  dalcy edit apply --plan ID [-p project] [--json]
 
 The project file is ` + project.DefaultFile + ` in the current directory unless -p names another.
 `
@@ -57,6 +60,42 @@ type app struct {
 	draft bool
 	// at is still's --at.
 	at string
+	// base, ops and plan are edit's --base, --ops and --plan; plan also selects the candidate that check, graph,
+	// render, still, sheet and scope read.
+	base, ops, plan string
+	// planRevision is the revision the candidate of plan must have when it is loaded.
+	planRevision string
+	// origin is the directory of the original project while a plan's candidate is the project; it is empty otherwise.
+	origin string
+}
+
+// dir returns the directory the project's media are relative to.
+func (a *app) dir() string {
+	if a.origin != "" {
+		return a.origin
+	}
+	return filepath.Dir(a.project)
+}
+
+// workDir returns dalcy's working directory, relative to dir; a plan has its own.
+func (a *app) workDir() string {
+	if a.plan != "" {
+		return filepath.Join(workDir, plansDir, a.plan)
+	}
+	return workDir
+}
+
+func (a *app) previewDir() string { return filepath.Join(a.workDir(), "preview") }
+
+// depth is how many directories below dir the working directory is.
+func (a *app) depth() int { return strings.Count(filepath.ToSlash(a.workDir()), "/") + 1 }
+
+// fullOutput returns the file a full render writes: the project's own, or inside the plan's directory.
+func (a *app) fullOutput(tl *project.Timeline) string {
+	if a.plan != "" {
+		return filepath.Join(a.workDir(), filepath.Base(tl.Output.File))
+	}
+	return ""
 }
 
 // diagnostic is a project diagnostic, with the ffmpeg log details when ffmpeg failed.
@@ -74,13 +113,13 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	}
 	command := args[0]
 	switch command {
-	case "probe", "check", "render", "graph", "still", "sheet", "scope", "measure", "verify":
+	case "probe", "check", "render", "graph", "still", "sheet", "scope", "measure", "verify", "edit":
 	case "help", "-h", "-help", "--help":
 		fmt.Fprint(stdout, usage)
 		return exitOK
 	default:
 		a.json = wantsJSON(args)
-		return a.fail(exitProject, "usage", fmt.Errorf("unknown command %q; use probe, check, render, graph, still, sheet, scope, measure or verify", command))
+		return a.fail(exitProject, "usage", fmt.Errorf("unknown command %q; use probe, check, render, graph, still, sheet, scope, measure, verify or edit", command))
 	}
 
 	fs := flag.NewFlagSet(command, flag.ContinueOnError)
@@ -90,11 +129,17 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		fs.StringVar(&a.project, "p", project.DefaultFile, "project file")
 	}
 	switch command {
+	case "edit":
+		fs.StringVar(&a.base, "base", "", "revision the ops apply to")
+		fs.StringVar(&a.ops, "ops", "", "JSON file of ops")
 	case "render":
 		fs.StringVar(&a.span, "range", "", "part of the timeline, as START-END")
 		fs.BoolVar(&a.draft, "draft", false, "480p with a fast preset")
 	case "still", "scope":
 		fs.StringVar(&a.at, "at", "", "timeline time")
+	}
+	if command != "probe" && command != "measure" && command != "verify" {
+		fs.StringVar(&a.plan, "plan", "", "read the candidate of a plan")
 	}
 	operands, err := parseArgs(fs, args[1:])
 	if errors.Is(err, flag.ErrHelp) {
@@ -111,12 +156,22 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	if (command == "measure" || command == "verify") && len(operands) != 1 {
 		return a.fail(exitProject, "usage", fmt.Errorf("%s takes one file", command))
 	}
+	if command == "edit" && len(operands) != 1 {
+		return a.fail(exitProject, "usage", errors.New("edit takes plan or apply"))
+	}
+	if a.plan != "" && command != "edit" {
+		if err := a.usePlan(); err != nil {
+			return a.fail(exitProject, "plan", err)
+		}
+	}
 	takesFiles := command == "probe" || command == "sheet" || command == "measure" || command == "verify"
-	if !takesFiles && len(operands) > 0 {
+	if !takesFiles && command != "edit" && len(operands) > 0 {
 		return a.fail(exitProject, "usage", fmt.Errorf("%s takes no arguments; name the project with -p", command))
 	}
 
 	switch command {
+	case "edit":
+		return a.editCommand(ctx, operands[0])
 	case "probe":
 		return a.probe(ctx, operands)
 	case "check":
