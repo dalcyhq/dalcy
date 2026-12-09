@@ -102,7 +102,7 @@ func checkImportDestination(tl *project.Timeline, dest, input string) error {
 // writeFileAtomic writes data to a temporary file in file's directory, syncs it and renames it over file, so that a
 // failure at any step leaves an earlier file as it was.
 func writeFileAtomic(file string, data []byte) error {
-	f, err := createTemp(file)
+	f, err := createTemp(file, ".captions-", "")
 	if err != nil {
 		return err
 	}
@@ -121,8 +121,9 @@ func writeFileAtomic(file string, data []byte) error {
 }
 
 // createTemp makes the temporary file for file with its final mode, before any text is written to it: the mode of
-// file when it exists, so that a private file is never made readable by others, else 0666 less the umask.
-func createTemp(file string) (*os.File, error) {
+// file when it exists, so that a private file is never made readable by others, else 0666 less the umask. The name is
+// prefix, 16 random hex digits and suffix, beside file; a name that exists is never reused.
+func createTemp(file, prefix, suffix string) (*os.File, error) {
 	mode := os.FileMode(0o666)
 	st, serr := os.Stat(file)
 	if serr == nil {
@@ -131,7 +132,7 @@ func createTemp(file string) (*os.File, error) {
 	var f *os.File
 	var err error
 	for range 10 {
-		f, err = os.OpenFile(filepath.Join(filepath.Dir(file), fmt.Sprintf(".captions-%016x", rand.Uint64())),
+		f, err = os.OpenFile(filepath.Join(filepath.Dir(file), fmt.Sprintf("%s%016x%s", prefix, rand.Uint64(), suffix)),
 			os.O_WRONLY|os.O_CREATE|os.O_EXCL, mode)
 		if !errors.Is(err, os.ErrExist) {
 			break
