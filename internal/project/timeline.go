@@ -186,6 +186,9 @@ var bitrateRe = regexp.MustCompile(`^\d+[kM]?$`)
 
 var volumeRe = regexp.MustCompile(`^([+-]?\d+(?:\.\d+)?)dB$`)
 
+// maxTransitionSeconds is the longest blend ffmpeg's xfade renders.
+const maxTransitionSeconds = 60
+
 // transitionKinds are the supported blends. A wipe is named for the way its edge moves.
 var transitionKinds = []string{"dissolve", "wipeleft", "wiperight", "wipeup", "wipedown"}
 
@@ -376,6 +379,8 @@ func (r *resolver) join(tl *Timeline, p fieldPath, c Clip, pc, prev *PlacedClip,
 	switch {
 	case length <= 0:
 		r.d.errorf(CodeTransition, tp.child("length"), "length (%s) must be at least one frame", c.Transition.Length)
+	case length > maxTransitionSeconds*tl.FPS:
+		r.d.errorf(CodeTransition, tp.child("length"), "a transition may last at most %d seconds", maxTransitionSeconds)
 	case length > prev.Length() || length > pc.Length():
 		r.d.errorf(CodeTransition, tp.child("length"), "%d frames is longer than a clip it joins (%d and %d frames)",
 			length, prev.Length(), pc.Length())

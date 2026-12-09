@@ -152,7 +152,7 @@ tracks:
   clip starts `length` earlier, so the track gets `length` shorter; later unpinned clips move earlier too. This is
   what ffmpeg's `xfade` and `acrossfade` do. `kind` is `dissolve` (a crossfade), `wipeleft`, `wiperight`,
   `wipeup` or `wipedown`, named for the way the edge moves. A clip with a transition takes no `at`, neither clip may
-  be shorter than `length`, and the two transitions of one clip may not overlap.
+  be shorter than `length`, `length` is at most 60 s, and the two transitions of one clip may not overlap.
 - **Keyframes.** Any parameter marked "animatable" in the effect catalog takes either a value or a list of
   `{at, value, ease}`. `at` is time from the clip's start, so moving a clip moves its animation. `ease` is
   `linear` (default), `in`, `out`, `in_out` or `hold`, and shapes the move toward the next key. Before the first

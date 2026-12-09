@@ -241,6 +241,12 @@ func (g *graph) picture(w Window, label string) {
 
 // videoRun builds the frames of a run inside the window and returns the pad that carries them.
 func (g *graph) videoRun(r run, base bool, label string) string {
+	// Above the first track a blend must mix colour by how much of it is seen: the colour of a clear pixel would
+	// otherwise tint it. So the sides are premultiplied by alpha, and the result divided by it again.
+	premultiply, restore := "", ""
+	if !base {
+		premultiply, restore = "format=gbrap,premultiply=inplace=1,", "unpremultiply=inplace=1,format=yuva420p,"
+	}
 	fps := g.tl.FPS
 	seconds := func(frames int) float64 { return float64(frames) / float64(fps) }
 	first := r.pieces[0]
@@ -252,7 +258,7 @@ func (g *graph) videoRun(r run, base bool, label string) string {
 			g.videoPiece(p, base, fmt.Sprintf("%s_%d", label, j))
 			// xfade needs both sides at the same constant rate and time base.
 			next := fmt.Sprintf("%s_%dc", label, j)
-			g.chain("[%s_%d]fps=%d,settb=1/%d[%s]", label, j, fps, fps, next)
+			g.chain("[%s_%d]%sfps=%d,settb=1/%d[%s]", label, j, premultiply, fps, fps, next)
 			if j == 0 {
 				under = next
 				continue
@@ -267,8 +273,8 @@ func (g *graph) videoRun(r run, base bool, label string) string {
 				under, next, kind, seconds(p.clip.Overlap), seconds(p.clip.Start-first.from), joined)
 			under = joined
 		}
-		g.chain("[%s]trim=start_frame=%d:end_frame=%d,setpts=PTS-STARTPTS[%s]",
-			under, r.from-first.from, r.to-first.from, label)
+		g.chain("[%s]%strim=start_frame=%d:end_frame=%d,setpts=PTS-STARTPTS[%s]",
+			under, restore, r.from-first.from, r.to-first.from, label)
 	}
 	return label
 }

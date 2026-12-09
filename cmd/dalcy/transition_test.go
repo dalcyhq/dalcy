@@ -134,3 +134,46 @@ func TestTransitionDiagnostics(t *testing.T) {
 		})
 	}
 }
+
+// The colour stored in a clear pixel does not show in a dissolve above the first track.
+func TestDissolveIgnoresClearColor(t *testing.T) {
+	dir := t.TempDir()
+	ffmpegRun(t, "-f", "lavfi", "-i", "color=c=white:s=320x180:d=1,format=rgba", "-frames:v", "1", filepath.Join(dir, "white.png"))
+	for name, clear := range map[string]string{"black": "black@0", "white": "white@0"} {
+		ffmpegRun(t, "-f", "lavfi", "-i", "color=c="+clear+":s=320x180:d=1,format=rgba", "-frames:v", "1",
+			filepath.Join(dir, "clear.png"))
+		writeProject(t, dir, "edit.dalcy.yaml", header+`media: {clear: clear.png, white: white.png}
+tracks:
+  - {name: main, kind: video, clips: [{color: "#000000", length: 36f}]}
+  - name: over
+    kind: video
+    clips:
+      - {media: clear, length: 24f}
+      - {media: white, length: 24f, transition: {kind: dissolve, length: 12f}}
+`)
+		// Halfway, white is half seen over black.
+		requireColor(t, stillAt(t, dir, "18f"), 160, 90, 128, 128, 128, "clear "+name)
+		requireColor(t, stillAt(t, dir, "30f"), 160, 90, 255, 255, 255, "after, clear "+name)
+	}
+}
+
+func TestTransitionLongestLength(t *testing.T) {
+	dir := t.TempDir()
+	project := func(length string) {
+		writeProject(t, dir, "edit.dalcy.yaml", `dalcy: 1
+output: {file: out.mp4, size: 320x180, fps: 1}
+tracks:
+  - name: main
+    kind: video
+    clips:
+      - {color: "#000000", length: 61s}
+      - {color: "#ffffff", length: 61s, transition: {kind: dissolve, length: `+length+`}}
+`)
+	}
+	project("60s")
+	stillAt(t, dir, "31s")
+	project("61s")
+	res := runDalcy(t, dir, "check", "--json")
+	require.Equal(t, 1, res.code, "stdout: %s", res.stdout)
+	require.Contains(t, string(res.stderr), "at most 60 seconds")
+}
