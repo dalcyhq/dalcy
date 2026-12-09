@@ -67,6 +67,9 @@ type VideoStream struct {
 	// `smpte170m`, `tv`, `pc`), or empty when it says nothing.
 	ColorSpace string `json:"color_space,omitempty"`
 	ColorRange string `json:"color_range,omitempty"`
+	// ChromaLocation is where the stream puts its chroma samples, as ffprobe names it (`left`, `center`, `topleft`), or
+	// empty when it says nothing.
+	ChromaLocation string `json:"chroma_location,omitempty"`
 	// AlphaMode reports the stream tag that WebM sets when the picture has alpha stored beside a yuv420p stream.
 	AlphaMode bool `json:"alpha_mode,omitempty"`
 }
@@ -126,7 +129,7 @@ func roundRatio(a, b int64) int {
 }
 
 // cacheVersion changes when Probe describes a file differently, so that older cache entries are not used.
-const cacheVersion = 9
+const cacheVersion = 10
 
 // Prober reads media files with ffprobe and keeps the results in an optional cache directory, keyed by absolute
 // path, size and modification time.
@@ -337,6 +340,7 @@ type probeOutput struct {
 		PixFmt       string `json:"pix_fmt"`
 		ColorSpace   string `json:"color_space"`
 		ColorRange   string `json:"color_range"`
+		ChromaLoc    string `json:"chroma_location"`
 		Tags         struct {
 			AlphaMode string `json:"alpha_mode"`
 		} `json:"tags"`
@@ -377,7 +381,7 @@ func parseProbe(path string, b []byte) (*MediaInfo, error) {
 			info.Video = &VideoStream{
 				Codec: s.CodecName, Tag: s.CodecTag, Width: s.Width, Height: s.Height,
 				RateNum: num, RateDen: den, Frames: frames, Duration: parseFloat(s.Duration),
-				StartTime: parseFloat(s.StartTime), PixFmt: s.PixFmt, ColorSpace: s.ColorSpace, ColorRange: s.ColorRange, AlphaMode: s.Tags.AlphaMode == "1",
+				StartTime: parseFloat(s.StartTime), PixFmt: s.PixFmt, ColorSpace: s.ColorSpace, ColorRange: s.ColorRange, ChromaLocation: unspecifiedToEmpty(s.ChromaLoc), AlphaMode: s.Tags.AlphaMode == "1",
 				ConstantRate: num > 0 && den > 0 && avgNum*den == num*avgDen,
 			}
 			tickNum, tickDen := parseRate(s.TimeBase)
@@ -418,4 +422,12 @@ func parseRate(s string) (int, int) {
 		return 0, 0
 	}
 	return num, den
+}
+
+// unspecifiedToEmpty returns "" for the names ffprobe gives to a position the stream does not state.
+func unspecifiedToEmpty(loc string) string {
+	if loc == "unspecified" || loc == "unknown" {
+		return ""
+	}
+	return loc
 }
