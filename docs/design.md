@@ -212,6 +212,23 @@ file, only while its revision is still the plan's base. It reports `applied`, `a
 already the candidate, or fails with `stale_base`. `render`, `still`, `sheet`, `graph` and `verify`
 work on the program after the ops.
 
+### Starter project
+
+`dalcy init [dir] [file...]` writes `dir/edit.dalcy.yaml` (default `.`) for the media in `dir`. It probes every
+regular file there that does not start with a dot or end in `.yaml`, in name order, and skips what is not media. When
+files are named, it uses only those, relative to `dir`, in the order given, and a named file that is not media is an
+error. Each media file is listed under `media` with a name made from its file name (other characters become `_`, and
+a repeat gets `_2`, `_3`). Each video file becomes one clip that plays the whole file on the track `main`, and each
+audio-only file one on the track `audio`; images are listed and not placed. `output.size` and `output.fps` come from
+the first video file (`--size WxH` overrides the size), else 1920x1080 at 24.
+
+Clips are named `clip-1`, `clip-2` and so on, in clip order, video first. These are the IDs that `clip.split` and
+the other ops of [layering.md](layering.md#ids-when-an-edit-divides-an-instance) extend with the lowest unused
+`clip-N`, so a plan written against the starter names its clips before it applies. The starter is loaded as a project
+before it is written, so one that does not load is never saved. `init` stops with exit 1 when the project file exists,
+unless `--force` replaces it, which numbers the clips again. The report (`--json`) lists each clip's ID, media name
+and frames, and the frames of the program.
+
 ## 4. Commands
 
 | Command | Job | Output | Task |

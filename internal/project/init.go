@@ -1,0 +1,111 @@
+package project
+
+import (
+	"context"
+	"fmt"
+	"math"
+	"os"
+	"path/filepath"
+	"regexp"
+	"sort"
+	"strings"
+
+	"github.com/dalcyhq/dalcy/internal/ffmpeg"
+)
+
+// StarterClip is a clip that Starter placed.
+type StarterClip struct {
+	ID     string `json:"id"`
+	Media  string `json:"media"`
+	Frames int    `json:"frames"`
+}
+
+// Starter returns a project file for the media in dir, and the clips it places. With files it uses those, relative to
+// dir, in the order given; otherwise it uses the files of dir that probe as media, in name order. Each video file
+// becomes a clip of the whole file on the track `main`, and each audio file one on the track `audio`; images are listed
+// in `media` and not placed. The clips are named clip-1, clip-2 and so on, in that order.
+func Starter(ctx context.Context, prober Prober, dir string, files []string, size string) ([]byte, []StarterClip, error) {
+	scan := len(files) == 0
+	if scan {
+		entries, err := os.ReadDir(dir)
+		if err != nil {
+			return nil, nil, err
+		}
+		for _, e := range entries {
+			if e.Type().IsRegular() && !strings.HasPrefix(e.Name(), ".") && !strings.HasSuffix(e.Name(), ".yaml") {
+				files = append(files, e.Name())
+			}
+		}
+		sort.Strings(files)
+	}
+	type media struct {
+		name, file string
+		info       *ffmpeg.MediaInfo
+	}
+	var found []media
+	used := map[string]bool{}
+	for _, f := range files {
+		info, err := prober.Probe(ctx, filepath.Join(dir, f))
+		if err != nil {
+			// A file found by scanning that is not media is not part of the project; a file that was named is an error.
+			if scan {
+				continue
+			}
+			return nil, nil, err
+		}
+		name := nameRe.ReplaceAllString(strings.TrimSuffix(f, filepath.Ext(f)), "_")
+		for base, n := name, 2; used[name]; n++ {
+			name = fmt.Sprintf("%s_%d", base, n)
+		}
+		used[name] = true
+		found = append(found, media{name, filepath.ToSlash(f), info})
+	}
+	fps := 24
+	auto := size == ""
+	if auto {
+		size = "1920x1080"
+	}
+	for _, m := range found {
+		if v := m.info.Video; v != nil && !isImage(m.file) {
+			if auto {
+				size = fmt.Sprintf("%dx%d", v.Width&^1, v.Height&^1)
+			}
+			fps = max(1, min(240, int(math.Round(v.FrameRate()))))
+			break
+		}
+	}
+	var sb strings.Builder
+	fmt.Fprintf(&sb, "# Starter project made by `dalcy init`: each clip plays a whole file. Edit it with ops.\ndalcy: %d\n\n", FormatVersion)
+	fmt.Fprintf(&sb, "output:\n  file: out.mp4\n  size: %s\n  fps: %d\n\nmedia:\n", size, fps)
+	for _, m := range found {
+		fmt.Fprintf(&sb, "  %s: %s\n", m.name, m.file)
+	}
+	var clips []StarterClip
+	track := func(name, kind string, picture bool) {
+		var lines []string
+		for _, m := range found {
+			v, a := m.info.Video, m.info.Audio
+			var frames int
+			switch {
+			case picture && v != nil && !isImage(m.file):
+				frames = v.FramesAt(fps)
+			case !picture && v == nil && a != nil:
+				frames = int(math.Floor(a.Duration * float64(fps)))
+			default:
+				continue
+			}
+			c := StarterClip{ID: fmt.Sprintf("clip-%d", len(clips)+1), Media: m.name, Frames: frames}
+			clips = append(clips, c)
+			lines = append(lines, fmt.Sprintf("      - {id: %s, media: %s, in: 0f, out: %df}\n", c.ID, c.Media, frames))
+		}
+		if len(lines) > 0 {
+			fmt.Fprintf(&sb, "  - name: %s\n    kind: %s\n    clips:\n%s", name, kind, strings.Join(lines, ""))
+		}
+	}
+	sb.WriteString("\ntracks:\n")
+	track("main", KindVideo, true)
+	track("audio", KindAudio, false)
+	return []byte(sb.String()), clips, nil
+}
+
+var nameRe = regexp.MustCompile(`[^A-Za-z0-9_]`)
