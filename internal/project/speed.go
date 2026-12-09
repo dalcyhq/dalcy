@@ -31,8 +31,12 @@ func (rt *Retime) SourceFrames(a, b int) (first, last int) {
 // starts to be on screen: ceil(k*Q/P).
 func (rt *Retime) Slot(k int) int { return (k*rt.Q + rt.P - 1) / rt.P }
 
+// minTempoSamples is the fewest samples atempo may be asked to produce: measured with FFmpeg 9.1, a stretch that comes
+// out shorter (6,000 samples at 8x, 12,000 at 16x) fails the render with "Invalid data" once other sound follows.
+const minTempoSamples = 1024
+
 // speed reads the `speed` of a media clip whose range has been read, and sets its retime. A speed of 1 is no retime.
-func (r *resolver) speed(p fieldPath, v any, pc *PlacedClip) bool {
+func (r *resolver) speed(tl *Timeline, p fieldPath, v any, pc *PlacedClip) bool {
 	f, ok := number(v)
 	n := math.Round(f * speedUnit)
 	if !ok || math.Abs(f*speedUnit-n) > 1e-6 || n < MinSpeed*speedUnit || n > MaxSpeed*speedUnit {
@@ -50,6 +54,12 @@ func (r *resolver) speed(p fieldPath, v any, pc *PlacedClip) bool {
 		return true
 	}
 	frames := pc.Out - pc.In
+	// The sound of the range, played faster, must still have minTempoSamples samples.
+	if need := (minTempoSamples*num*tl.FPS + den*tl.AudioRate - 1) / (den * tl.AudioRate); pc.Audio && num > den && frames < need {
+		r.d.errorf(CodeInvalid, p, "a clip with sound at this speed needs at least %d source frames (in to out) at %d fps; this one has %d",
+			need, tl.FPS, frames)
+		return false
+	}
 	pc.Retime = &Retime{P: num, Q: den, Frames: (frames*den + num - 1) / num}
 	return true
 }
