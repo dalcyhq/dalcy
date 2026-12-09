@@ -645,11 +645,15 @@ The size edges come from a sweep of one-frame encodes at even sizes with `-pix_f
 (driver 610.88 under WSL2): `h264_nvenc` opens from 146 wide and 50 high and fails at 4098; `hevc_nvenc` opens from 130
 wide and 34 high and fails at 8194. `av1_nvenc` is listed by `ffmpeg -encoders` but fails to open on that GPU with
 "No capable devices found", so its row holds no limit and no default measured there. The loader refuses what the table
-refuses: a codec with no NVENC row, a size outside the row for the output picture or for the `--draft` picture (`project.EncodedSize` is the one function that gives the size a render encodes), a `crf` or `preset` outside the ranges, `output.copy` and
-`--chunks` (parts that separate encoder sessions write are not shown to join exactly).
+refuses without a mode: a codec with no NVENC row, a `crf` or `preset` outside the ranges, and `output.copy`.
+`--chunks` is refused too (parts that separate encoder sessions write are not shown to join exactly).
 
-A name in `ffmpeg -encoders` does not show that the encoder opens, so `compile.HardwareRefusal` encodes one picture at
-the size the render encodes (the draft size for `--draft`) before `render` and `check` go on, and refuses with the reason ffmpeg gives. Nothing falls back to
+The picture size is checked where the mode is known. `project.EncodedSize` is the one function that gives the size a
+render encodes: the output size, or the `--draft` size, which scales a tall picture to 480 lines. `compile.HardwareRefusal`
+applies the table's size range to that size and then opens the encoder with one real picture of it, because a name in
+`ffmpeg -encoders` does not show that the encoder opens. Only `render`, `render --draft`, `check` and `check --draft`
+call it; `still`, `sheet`, `graph` and the other commands that load a project never apply the size rule. A refusal names
+the picture, such as "the --draft picture (64x480)". Nothing falls back to
 software. `verify` has no hardware check: whether a file came from NVENC shows only in an encoder tag that some
 containers do not write, so a check would not be exact on every correct render. Hardware output is not repeatable
 across GPUs and drivers; only the software path keeps byte-identical renders.

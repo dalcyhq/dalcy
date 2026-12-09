@@ -144,11 +144,9 @@ func (a *app) check(ctx context.Context) int {
 	if tl == nil {
 		return code
 	}
-	// A draft encodes a smaller picture than the full render, so check asks about both.
-	for _, draft := range []bool{false, true} {
-		if err := compile.HardwareRefusal(ctx, tools, tl, draft); err != nil {
-			return a.fail(exitProject, "hardware", err)
-		}
+	// `--draft` makes check ask about the draft picture, which is the one a draft render encodes.
+	if err := compile.HardwareRefusal(ctx, tools, tl, a.draft); err != nil {
+		return a.fail(exitProject, "hardware", err)
 	}
 	var copied *copyInfo
 	if tl.Output.Copy {

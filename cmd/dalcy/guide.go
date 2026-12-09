@@ -402,7 +402,7 @@ func nvencText() string {
 			"default `%s`; `--draft` uses `%s`. %s.\n", c.Name, h.Encoder, h.CQMax, h.DefaultCQ, backticked(h.Presets),
 			h.DefaultPreset, h.DraftPreset, size)
 	}
-	b.WriteString("\n`check` and `render` first encode one picture at the size the render encodes (`--draft` scales to 480 lines, so a tall, narrow picture can be refused for its draft size), and refuse with the reason when the " +
+	b.WriteString("\n`check` and `render` first encode one picture at the size the render encodes (`--draft` scales to 480 lines, so a tall, narrow picture can be refused for its draft size only: `check --draft` and `render --draft` say so, and a full render is not affected), and refuse with the reason when the " +
 		"machine cannot, because ffmpeg lists encoders the GPU cannot open. Nothing falls back to software: remove `hardware` " +
 		"to encode in software. `--chunks` and `output.copy` are refused with `hardware`, and so is a codec with no NVENC " +
 		"encoder. `verify` cannot tell hardware from software output.\n")

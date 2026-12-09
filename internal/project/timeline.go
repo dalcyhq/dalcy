@@ -465,7 +465,8 @@ func (r *resolver) resolveOutput(tl *Timeline) {
 }
 
 // resolveHardware returns the hardware encoder that `output.video.hardware` names for the codec, or nil when the
-// field is unset or the table refuses it.
+// field is unset or the codec has none. The picture size is not checked here, because the loader serves commands that
+// encode nothing; compile.HardwareRefusal checks the size a render encodes.
 func (r *resolver) resolveHardware(tl *Timeline, vp fieldPath, vc *VideoCodec, name string) *HardwareEncoder {
 	hp := vp.child("hardware")
 	switch {
@@ -476,17 +477,6 @@ func (r *resolver) resolveHardware(tl *Timeline, vp fieldPath, vc *VideoCodec, n
 	case vc.NVENC == nil:
 		r.d.errorf(CodeUnsupported, hp, "%s has no NVENC encoder; remove hardware or use %s", vc.Name, nvencCodecs())
 	default:
-		for _, draft := range []bool{false, true} {
-			w, h := EncodedSize(tl.Width, tl.Height, draft)
-			if why := vc.NVENC.Refusal(w, h); why != "" {
-				mode := "the output picture"
-				if draft {
-					mode = fmt.Sprintf("the --draft picture (%dx%d)", w, h)
-				}
-				r.d.errorf(CodeInvalid, hp, "%s for %s; remove hardware to encode in software", why, mode)
-				return nil
-			}
-		}
 		return vc.NVENC
 	}
 	return nil
