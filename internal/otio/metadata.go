@@ -22,7 +22,11 @@ func (b *builder) clipMetadata(c *project.PlacedClip) (map[string]any, []string)
 		m["color"] = c.Color
 	}
 	if c.Retime != nil {
-		set("speed", fmt.Sprintf("%d/%d", c.Retime.P, c.Retime.Q))
+		speed := "ramp"
+		if c.Retime.P != 0 {
+			speed = fmt.Sprintf("%d/%d", c.Retime.P, c.Retime.Q)
+		}
+		set("speed", speed)
 	}
 	if len(c.Volume) > 0 {
 		set("volume_db", c.Volume)

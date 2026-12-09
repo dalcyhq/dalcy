@@ -45,10 +45,11 @@ func (a *app) export(ctx context.Context, operands []string) int {
 	if err != nil {
 		return a.fail(exitProject, "export", err)
 	}
-	if err := checkReplaceable(file, a.force); err != nil {
+	replace, err := checkReplaceable(file, a.force)
+	if err != nil {
 		return a.fail(exitProject, "export", err)
 	}
-	if err := publish(file, append(data, '\n'), a.force); err != nil {
+	if err := publish(file, append(data, '\n'), replace); err != nil {
 		return a.fail(exitProject, "write", err)
 	}
 	res := exportResult{File: file, Tracks: sum.Tracks, Clips: sum.Clips, Transitions: sum.Transitions, Warnings: sum.Warnings}
@@ -66,21 +67,31 @@ func (a *app) export(ctx context.Context, operands []string) int {
 	return exitOK
 }
 
-// checkReplaceable refuses an output file that already exists, unless force is set and the file is an OTIO file that
-// dalcy wrote: a JSON document whose top-level object is a Timeline with metadata.dalcy.exporter set to otio.Exporter.
-// Any other file stays as it is, whatever it is.
-func checkReplaceable(file string, force bool) error {
-	f, err := os.Open(file)
+// checkReplaceable refuses an output file that already exists, unless force is set and the file is a regular OTIO file
+// that dalcy wrote: a JSON document whose top-level object is a Timeline with metadata.dalcy.exporter set to otio.Exporter.
+// Any other file stays as it is, whatever it is. It reports whether an existing export is to be replaced; a file that is
+// absent now must still be absent when publish links it, even with force.
+func checkReplaceable(file string, force bool) (bool, error) {
+	info, err := os.Lstat(file)
 	if errors.Is(err, os.ErrNotExist) {
-		return nil
+		return false, nil
 	}
 	if err != nil {
-		return err
+		return false, err
+	}
+	if !force {
+		return false, fmt.Errorf("%s exists; --force replaces a file that an earlier export wrote", file)
+	}
+	left := fmt.Errorf("%s is not an OTIO file written by dalcy export, so it is left as it is", file)
+	// Only a regular file is read: a link, device or pipe is never opened.
+	if !info.Mode().IsRegular() {
+		return false, left
+	}
+	f, err := os.Open(file)
+	if err != nil {
+		return false, err
 	}
 	defer func() { _ = f.Close() }()
-	if !force {
-		return fmt.Errorf("%s exists; --force replaces a file that an earlier export wrote", file)
-	}
 	var head struct {
 		Schema   string `json:"OTIO_SCHEMA"`
 		Metadata struct {
@@ -90,13 +101,13 @@ func checkReplaceable(file string, force bool) error {
 		} `json:"metadata"`
 	}
 	if err := json.NewDecoder(f).Decode(&head); err != nil || head.Schema != otio.SchemaTimeline || head.Metadata.Dalcy.Exporter != otio.Exporter {
-		return fmt.Errorf("%s is not an OTIO file written by dalcy export, so it is left as it is", file)
+		return false, left
 	}
-	return nil
+	return true, nil
 }
 
 // publish writes data to file by way of a temporary file in the same directory, so that a failed write leaves an
-// earlier file as it was. Without replace, an existing file stops it.
+// earlier file as it was. Without replace, a file that exists by then stops it, even if it appeared after the check.
 func publish(file string, data []byte, replace bool) error {
 	f, err := os.CreateTemp(filepath.Dir(file), ".otio-*")
 	if err != nil {
