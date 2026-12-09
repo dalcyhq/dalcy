@@ -1,6 +1,11 @@
 package inspect
 
-import "fmt"
+import (
+	"fmt"
+	"strings"
+
+	"github.com/dalcyhq/dalcy/internal/project"
+)
 
 // CheckName names one check of a verify report.
 type CheckName string
@@ -11,6 +16,8 @@ const (
 	CheckAudioLength  CheckName = "audio_length"
 	CheckFrameCount   CheckName = "frame_count"
 	CheckFormat       CheckName = "format"
+	CheckContainer    CheckName = "container"
+	CheckCodecTag     CheckName = "codec_tag"
 	CheckBlack        CheckName = "black"
 	CheckSilence      CheckName = "silence"
 	CheckCuts         CheckName = "cuts"
@@ -47,6 +54,9 @@ func Catalog() []CheckInfo {
 			frames, aacFrame*1000)},
 		{CheckFrameCount, "", StatusFail, "the decoded frame count differs from the timeline's"},
 		{CheckFormat, "", StatusFail, "the size, frame rate, codecs or sample rate differ from `output`"},
+		{CheckContainer, "", StatusFail, "ffprobe's format name differs from the one the output file's extension names (" +
+			strings.Join(project.ContainerExts(), ", ") + "); another extension is not compared"},
+		{CheckCodecTag, tagNeeds(), StatusWarn, "the video's MP4 tag is not the one QuickTime and Safari need"},
 		{CheckBlack, "", StatusWarn, fmt.Sprintf("a black range of %g s or more lies where a media clip or first-track image should show", RangeSeconds)},
 		{CheckSilence, "", StatusWarn, fmt.Sprintf("a silent range of %g s or more lies where a clip's source has sound at %g dB or louder", RangeSeconds, audibleDB)},
 		{CheckCuts, "", StatusWarn, "no cut is detected within " + frames + " of a hard cut between two media files on the first track"},
@@ -59,6 +69,17 @@ func Catalog() []CheckInfo {
 		{CheckTruePeak, "output.limiter", StatusFail, fmt.Sprintf("the true peak is above %g dBTP", TruePeakLimit)},
 		{CheckLoudness, "output.loudness", StatusFail, fmt.Sprintf("the integrated loudness is more than %g LU from output.loudness; a render with no sound to measure only warns", LoudnessTolerance)},
 	}
+}
+
+// tagNeeds names the video codecs whose MP4 files need a particular tag, from the codec table.
+func tagNeeds() string {
+	var names []string
+	for _, c := range project.VideoCodecs {
+		if c.MP4Tag != "" {
+			names = append(names, fmt.Sprintf("%s (%s)", c.Name, c.MP4Tag))
+		}
+	}
+	return "output.video.codec " + strings.Join(names, " or ") + " in a .mp4 file"
 }
 
 // catalogStatus returns what a problem of check name sets, so a report and the guide read one table.

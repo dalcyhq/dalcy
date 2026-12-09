@@ -61,6 +61,8 @@ type ResolvedOutput struct {
 	Preset       string
 	AudioCodec   string
 	AudioBitrate string
+	// Container is the output file's extension without the dot, lower case.
+	Container string
 	// Loudness is the target loudness in LUFS of the mix, or nil to leave it as mixed.
 	Loudness *float64
 	// Limiter reports whether a limiter holds the mix under LimiterCeiling.
@@ -332,34 +334,39 @@ func (r *resolver) resolveOutput(tl *Timeline) {
 	}
 
 	vp := op.child("video")
-	switch o.Video.Codec {
-	case "", "h264":
-		tl.Output.VideoCodec = "h264"
-	default:
-		r.d.errorf(CodeUnsupported, vp.child("codec"), "video codec %q is not supported; use h264", o.Video.Codec)
+	vc, ok := LookupVideo(cmp.Or(o.Video.Codec, DefaultVideoCodec))
+	if !ok {
+		r.d.errorf(CodeUnsupported, vp.child("codec"), "video codec %q is not supported; use %s", o.Video.Codec, codecNames(VideoCodecs, func(c VideoCodec) string { return c.Name }))
+		vc, _ = LookupVideo(DefaultVideoCodec)
 	}
-	tl.Output.CRF = 18
+	tl.Output.VideoCodec = vc.Name
+	tl.Output.CRF = vc.DefaultCRF
 	if o.Video.CRF != nil {
 		tl.Output.CRF = *o.Video.CRF
-		if tl.Output.CRF < 0 || tl.Output.CRF > 51 {
-			r.d.errorf(CodeInvalid, vp.child("crf"), "crf %d is outside 0-51", tl.Output.CRF)
+		if tl.Output.CRF < 0 || tl.Output.CRF > vc.CRFMax {
+			r.d.errorf(CodeInvalid, vp.child("crf"), "crf %d is outside 0-%d for %s", tl.Output.CRF, vc.CRFMax, vc.Name)
 		}
 	}
-	tl.Output.Preset = "medium"
+	tl.Output.Preset = vc.DefaultPreset
 	if o.Video.Preset != "" {
-		if !validPreset(o.Video.Preset) {
-			r.d.errorf(CodeInvalid, vp.child("preset"), "unknown x264 preset %q", o.Video.Preset)
+		if !slices.Contains(vc.Presets, o.Video.Preset) {
+			r.d.errorf(CodeInvalid, vp.child("preset"), "unknown %s preset %q (%s); use %s", vc.Name, o.Video.Preset, vc.PresetScale,
+				strings.Join(vc.Presets, ", "))
 		}
 		tl.Output.Preset = o.Video.Preset
 	}
 
 	ap := op.child("audio")
-	switch o.Audio.Codec {
-	case "", "aac":
-		tl.Output.AudioCodec = "aac"
-	default:
-		r.d.errorf(CodeUnsupported, ap.child("codec"), "audio codec %q is not supported; use aac", o.Audio.Codec)
+	ac, ok := LookupAudio(cmp.Or(o.Audio.Codec, DefaultAudioCodec))
+	if !ok {
+		r.d.errorf(CodeUnsupported, ap.child("codec"), "audio codec %q is not supported; use %s", o.Audio.Codec, codecNames(AudioCodecs, func(c AudioCodec) string { return c.Name }))
+		ac, _ = LookupAudio(DefaultAudioCodec)
 	}
+	tl.Output.AudioCodec = ac.Name
+	if ac.Rates != nil && !slices.Contains(ac.Rates, tl.AudioRate) {
+		r.d.errorf(CodeInvalid, op.child("audio_rate"), "%s takes only the sample rates %v, not %d; change audio_rate or use %s", ac.Name, ac.Rates, tl.AudioRate, DefaultAudioCodec)
+	}
+	r.checkContainer(tl, op, vc, ac)
 	if l := o.Loudness; l != nil {
 		if !(*l >= -70 && *l <= -5) {
 			r.d.errorf(CodeInvalid, op.child("loudness"), "loudness %g LUFS is outside -70 to -5", *l)
@@ -367,7 +374,7 @@ func (r *resolver) resolveOutput(tl *Timeline) {
 		tl.Output.Loudness = l
 	}
 	tl.Output.Limiter = o.Limiter
-	tl.Output.AudioBitrate = "192k"
+	tl.Output.AudioBitrate = ac.DefaultBitrate
 	if o.Audio.Bitrate != "" {
 		if !bitrateRe.MatchString(o.Audio.Bitrate) {
 			r.d.errorf(CodeInvalid, ap.child("bitrate"), "invalid bitrate %q, such as 192k", o.Audio.Bitrate)
@@ -376,12 +383,29 @@ func (r *resolver) resolveOutput(tl *Timeline) {
 	}
 }
 
-func validPreset(p string) bool {
-	switch p {
-	case "ultrafast", "superfast", "veryfast", "faster", "fast", "medium", "slow", "slower", "veryslow", "placebo":
-		return true
+func codecNames[T any](list []T, name func(T) string) string {
+	var names []string
+	for _, c := range list {
+		names = append(names, name(c))
 	}
-	return false
+	return strings.Join(names, ", ")
+}
+
+// checkContainer sets the container from the output file's extension and refuses a codec it cannot hold. An
+// extension that is none of the containers keeps working for the default codecs, as it did before the others existed.
+func (r *resolver) checkContainer(tl *Timeline, op fieldPath, vc *VideoCodec, ac *AudioCodec) {
+	tl.Output.Container = strings.ToLower(strings.TrimPrefix(filepath.Ext(tl.Output.File), "."))
+	c, ok := LookupContainer(tl.Output.Container)
+	switch {
+	case !ok && vc.Name == DefaultVideoCodec && ac.Name == DefaultAudioCodec:
+	case !ok:
+		r.d.errorf(CodeUnsupported, op.child("file"), "output file %q must end in %s for %s with %s", tl.Output.File,
+			strings.Join(ContainerExts(), ", "), vc.Name, ac.Name)
+	case !slices.Contains(c.Video, vc.Name):
+		r.d.errorf(CodeUnsupported, op.child("file"), ".%s holds %s, not %s; change the codec or the file name", c.Ext, strings.Join(c.Video, ", "), vc.Name)
+	case !slices.Contains(c.Audio, ac.Name):
+		r.d.errorf(CodeUnsupported, op.child("file"), ".%s holds %s sound, not %s; change the codec or the file name", c.Ext, strings.Join(c.Audio, ", "), ac.Name)
+	}
 }
 
 func (r *resolver) resolveTracks(tl *Timeline) {

@@ -74,9 +74,12 @@ func Verify(ctx context.Context, tools *ffmpeg.Tools, tl *project.Timeline, file
 	r.expect(m.Frames == tl.Frames(), CheckFrameCount, "%d frames; the timeline has %d", m.Frames, tl.Frames())
 
 	got := fmt.Sprintf("%s %g fps %s, %s %d Hz", m.Size, m.FPS, m.VideoCodec, m.AudioCodec, m.SampleRate)
-	expected := fmt.Sprintf("%dx%d %d fps %s, %s %d Hz", tl.Width, tl.Height, tl.FPS, tl.Output.VideoCodec,
-		tl.Output.AudioCodec, tl.AudioRate)
+	vc, _ := project.LookupVideo(tl.Output.VideoCodec)
+	ac, _ := project.LookupAudio(tl.Output.AudioCodec)
+	expected := fmt.Sprintf("%dx%d %d fps %s, %s %d Hz", tl.Width, tl.Height, tl.FPS, vc.ProbeName,
+		ac.ProbeName, tl.AudioRate)
 	r.expect(got == expected, CheckFormat, "file is %s; output says %s", got, expected)
+	r.checkContainer(tl, m)
 
 	r.checkBlack(tl, m)
 	if err := r.checkSilence(ctx, tools, tl, m); err != nil {
@@ -103,6 +106,24 @@ func Verify(ctx context.Context, tools *ffmpeg.Tools, tl *project.Timeline, file
 	}
 	r.checkLoudness(tl, m)
 	return r, nil
+}
+
+// checkContainer fails when the file's container is not the one its extension names, and warns when an H.265 MP4 has
+// a tag QuickTime does not play. An extension that is none of the known containers has nothing to compare and passes.
+func (r *Report) checkContainer(tl *project.Timeline, m *Measurement) {
+	if c, ok := project.LookupContainer(tl.Output.Container); ok {
+		r.expect(m.Container == c.Formats, CheckContainer, "file is %q; .%s should be %q", m.Container, c.Ext, c.Formats)
+	} else {
+		r.add(CheckContainer, StatusPass, "file is %q; .%s is not one of %s, so nothing is compared", m.Container,
+			tl.Output.Container, strings.Join(project.ContainerExts(), ", "))
+	}
+	if vc, _ := project.LookupVideo(tl.Output.VideoCodec); vc.MP4Tag != "" && tl.Output.Container == "mp4" {
+		status := StatusPass
+		if m.VideoTag != vc.MP4Tag {
+			status = StatusWarn
+		}
+		r.add(CheckCodecTag, status, "video tag is %q; %s in MP4 needs %q to play in QuickTime and Safari", m.VideoTag, vc.Name, vc.MP4Tag)
+	}
 }
 
 // checkBlack warns about black picture where a clip should be visible: a media clip on any video track, or an

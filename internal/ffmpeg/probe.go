@@ -33,7 +33,9 @@ type MediaInfo struct {
 
 // VideoStream describes the first video stream of a file.
 type VideoStream struct {
-	Codec  string `json:"codec"`
+	Codec string `json:"codec"`
+	// Tag is the codec tag string, such as `hvc1` or `hev1`.
+	Tag    string `json:"tag,omitempty"`
 	Width  int    `json:"width"`
 	Height int    `json:"height"`
 	// RateNum/RateDen is the stream's frame rate (r_frame_rate).
@@ -327,6 +329,7 @@ type probeOutput struct {
 	Streams []struct {
 		CodecType    string `json:"codec_type"`
 		CodecName    string `json:"codec_name"`
+		CodecTag     string `json:"codec_tag_string"`
 		Width        int    `json:"width"`
 		Height       int    `json:"height"`
 		RFrameRate   string `json:"r_frame_rate"`
@@ -372,7 +375,7 @@ func parseProbe(path string, b []byte) (*MediaInfo, error) {
 			frames, _ := strconv.Atoi(s.NbFrames)
 			avgNum, avgDen := parseRate(s.AvgFrameRate)
 			info.Video = &VideoStream{
-				Codec: s.CodecName, Width: s.Width, Height: s.Height,
+				Codec: s.CodecName, Tag: s.CodecTag, Width: s.Width, Height: s.Height,
 				RateNum: num, RateDen: den, Frames: frames, Duration: parseFloat(s.Duration),
 				StartTime: parseFloat(s.StartTime), PixFmt: s.PixFmt, ColorSpace: s.ColorSpace, ColorRange: s.ColorRange, AlphaMode: s.Tags.AlphaMode == "1",
 				ConstantRate: num > 0 && den > 0 && avgNum*den == num*avgDen,

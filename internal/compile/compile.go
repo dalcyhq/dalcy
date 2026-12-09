@@ -90,9 +90,11 @@ func Build(tl *project.Timeline, graphFile string, o Options) (*Plan, error) {
 		return &Plan{Graph: g.String(), Args: append(g.inputArgs(), "-/filter_complex", graphFile, "-map", "[outa]", "-f", "null", "-")}, nil
 	}
 	picture := "outv"
+	vc, _ := project.LookupVideo(tl.Output.VideoCodec)
+	ac, _ := project.LookupAudio(tl.Output.AudioCodec)
 	preset := tl.Output.Preset
 	if o.Draft {
-		preset = "ultrafast"
+		preset = vc.DraftPreset
 		if tl.Height > DraftHeight {
 			picture = "fullv"
 		}
@@ -133,14 +135,23 @@ func Build(tl *project.Timeline, graphFile string, o Options) (*Plan, error) {
 		args = append(args, "-map", "[outa]")
 	}
 	if o.Part != PartSound {
-		args = append(args, "-c:v", "libx264", "-preset", preset, "-crf", strconv.Itoa(tl.Output.CRF),
-			"-pix_fmt", "yuv420p", "-r", strconv.Itoa(tl.FPS), "-threads:v", strconv.Itoa(EncoderThreads))
+		args = append(args, "-c:v", vc.Encoder, vc.PresetFlag, preset, "-crf", strconv.Itoa(tl.Output.CRF))
+		args = append(args, vc.Extra...)
+		// The tag is for MP4 only; a part is MPEG-TS and the join sets the tag.
+		if vc.MP4Tag != "" && o.Part == PartAll && strings.EqualFold(filepath.Ext(output), ".mp4") {
+			args = append(args, "-tag:v", vc.MP4Tag)
+		}
+		args = append(args, "-pix_fmt", "yuv420p", "-r", strconv.Itoa(tl.FPS))
+		if vc.Threads {
+			args = append(args, "-threads:v", strconv.Itoa(EncoderThreads))
+		}
 	}
 	if o.Part != PartPicture {
-		args = append(args, "-c:a", tl.Output.AudioCodec, "-b:a", tl.Output.AudioBitrate, "-ar", strconv.Itoa(tl.AudioRate))
+		args = append(args, "-c:a", ac.Encoder, "-b:a", tl.Output.AudioBitrate, "-ar", strconv.Itoa(tl.AudioRate))
 	}
-	// faststart is an MP4 muxer option; a part is written in another container.
-	if o.Part == PartAll {
+	// faststart is an MP4 muxer option; a part is written in another container. The project's other containers
+	// ignore it, but a project that names none of them keeps the option it always had.
+	if c, known := project.LookupContainer(tl.Output.Container); o.Part == PartAll && (!known || c.FastStart) {
 		args = append(args, "-movflags", "+faststart")
 	}
 	args = append(args, "-progress", "pipe:1", "-nostats", out)

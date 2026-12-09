@@ -30,6 +30,16 @@ type chunkJob struct {
 	tmp, final       string
 }
 
+// checkChunkCodec refuses a codec whose MPEG-TS parts cannot be joined without encoding again.
+func checkChunkCodec(tl *project.Timeline) error {
+	vc, _ := project.LookupVideo(tl.Output.VideoCodec)
+	if vc.ChunkJoin {
+		return nil
+	}
+	return fmt.Errorf("%s cannot be joined from MPEG-TS parts; render in one pass or use %s", vc.Name,
+		strings.Join(project.JoinableVideoCodecs(), " or "))
+}
+
 // chunkedRender renders the picture in a.chunks parts and the sound in one pass, then joins them without encoding
 // the picture again. A part whose final file exists from an earlier run is not rendered again; its name holds a hash
 // of everything it was made from.
@@ -89,7 +99,12 @@ func (a *app) chunkedRender(ctx context.Context, tools *ffmpeg.Tools, tl *projec
 		return fmt.Errorf("failed to write the join list: %w", err)
 	}
 	args := []string{"-hide_banner", "-nostdin", "-y", "-f", "concat", "-i", listFile, "-i", jobs[0].final,
-		"-map", "0:v:0", "-map", "1:a:0", "-c", "copy", "-movflags", "+faststart", "-progress", "pipe:1", "-nostats", output}
+		"-map", "0:v:0", "-map", "1:a:0", "-c", "copy"}
+	// QuickTime and Safari play H.265 in MP4 only under the hvc1 tag, which MPEG-TS parts do not carry.
+	if vc, _ := project.LookupVideo(tl.Output.VideoCodec); vc.MP4Tag != "" && strings.EqualFold(filepath.Ext(output), ".mp4") {
+		args = append(args, "-tag:v", vc.MP4Tag)
+	}
+	args = append(args, "-movflags", "+faststart", "-progress", "pipe:1", "-nostats", output)
 	// The join is made beside the output and published only when it checks out, so a failure leaves an earlier output.
 	// The stage is created with the final mode, and its name is unique, so no file that exists is overwritten.
 	ext := filepath.Ext(output)
