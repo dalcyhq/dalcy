@@ -38,6 +38,7 @@ const usage = `usage:
   dalcy scenes [--threshold N] [-p project] [--json] <file>
   dalcy silence [--noise DB] [--min SECONDS] [-p project] [--json] <file>
   dalcy transcribe [--model FILE] [-p project] [--json] <file>
+  dalcy init [--force] [--size WxH] [-o FILE] [dir [file...]] [--json]
   dalcy captions [--model FILE] [-o FILE] [-p project] [--json]
   dalcy edit plan --base REVISION --ops FILE [-p project] [--json]
   dalcy edit apply --plan ID [-p project] [--json]
@@ -67,6 +68,8 @@ type app struct {
 	// threshold, noise, minSilence and model are the flags of scenes, silence and transcribe.
 	threshold, noise, minSilence float64
 	model, output                string
+	force                        bool
+	size                         string
 	// base, ops and plan are edit's --base, --ops and --plan; plan also selects the candidate that check, graph,
 	// render, still, sheet and scope read.
 	base, ops, plan string
@@ -120,13 +123,13 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	}
 	command := args[0]
 	switch command {
-	case "probe", "check", "render", "graph", "still", "sheet", "scope", "measure", "verify", "edit", "scenes", "silence", "transcribe", "captions":
+	case "probe", "check", "render", "graph", "still", "sheet", "scope", "measure", "verify", "edit", "scenes", "silence", "transcribe", "captions", "init":
 	case "help", "-h", "-help", "--help":
 		fmt.Fprint(stdout, usage)
 		return exitOK
 	default:
 		a.json = wantsJSON(args)
-		return a.fail(exitProject, "usage", fmt.Errorf("unknown command %q; use probe, check, render, graph, still, sheet, scope, measure, verify, edit, scenes, silence, transcribe or captions", command))
+		return a.fail(exitProject, "usage", fmt.Errorf("unknown command %q; use probe, check, render, graph, still, sheet, scope, measure, verify, edit, scenes, silence, transcribe, captions or init", command))
 	}
 
 	fs := flag.NewFlagSet(command, flag.ContinueOnError)
@@ -136,6 +139,10 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		fs.StringVar(&a.project, "p", project.DefaultFile, "project file")
 	}
 	switch command {
+	case "init":
+		fs.BoolVar(&a.force, "force", false, "replace an existing project")
+		fs.StringVar(&a.size, "size", "", "output size WxH (default: the first video file)")
+		fs.StringVar(&a.output, "o", "", "output file of the project (default out.mp4)")
 	case "edit":
 		fs.StringVar(&a.base, "base", "", "revision the ops apply to")
 		fs.StringVar(&a.ops, "ops", "", "JSON file of ops")
@@ -155,7 +162,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	case "still", "scope":
 		fs.StringVar(&a.at, "at", "", "timeline time")
 	}
-	if command != "probe" && command != "measure" && command != "verify" && !a.rawFile(command) {
+	if command != "probe" && command != "measure" && command != "verify" && !a.rawFile(command) && command != "init" {
 		fs.StringVar(&a.plan, "plan", "", "read the candidate of a plan")
 	}
 	operands, err := parseArgs(fs, args[1:])
@@ -184,7 +191,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 			return a.fail(exitProject, "plan", err)
 		}
 	}
-	takesFiles := command == "probe" || command == "sheet" || command == "measure" || command == "verify" || a.rawFile(command)
+	takesFiles := command == "probe" || command == "sheet" || command == "measure" || command == "verify" || a.rawFile(command) || command == "init"
 	if !takesFiles && command != "edit" && len(operands) > 0 {
 		return a.fail(exitProject, "usage", fmt.Errorf("%s takes no arguments; name the project with -p", command))
 	}
@@ -204,6 +211,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return a.sheet(ctx, operands)
 	case "scope":
 		return a.scope(ctx)
+	case "init":
+		return a.initProject(ctx, operands)
 	case "captions":
 		return a.captions(ctx)
 	case "scenes", "silence", "transcribe":

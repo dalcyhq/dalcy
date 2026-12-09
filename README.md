@@ -45,6 +45,21 @@ go run ./cmd/dalcy render -p examples/tos/edit.dalcy.yaml --range 2s-5s --draft
 
 These write into `examples/tos/.dalcy/preview/`. Sheet labels need a font that FFmpeg can find through fontconfig.
 
+### Starting a project
+
+`dalcy init` writes a project that plays each file whole, and `range.cut` ops trim it. This rebuilds the first
+three-shot cut from the `examples/tos/media/` shots (the files are named in the order they play):
+
+```sh
+cd examples/tos/media
+dalcy init . ship.mp4 celia.mp4 thom.mp4 --size 1920x1080
+dalcy edit plan --base "$(dalcy check --json | jq -r .revision)" --ops ops.json
+dalcy edit apply --plan <ID>
+```
+
+`ops.json` holds the cuts, last first so that each one's frames are still where the plan says:
+`range.cut` 317f-341f, 197f-245f, 195f-197f, 99f-123f, 84f-99f and 0f-12f.
+
 ### Interview with pauses cut and captions
 
 `examples/interview/` shows a minute of an interview with the physical geographer Hannah Cloke, from
