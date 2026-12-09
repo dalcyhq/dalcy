@@ -625,9 +625,17 @@ and a project that sets `crf` or `preset` with one, or `profile` with another co
 The compiler always passes the profile's pixel format, because prores_ks converts any other format to `yuv422p10le`
 without a message and dnxhd writes no file for a format its profile does not take. dnxhd also writes nothing below
 256x120, so the loader refuses a smaller `output.size`, and `--draft` refuses a draft picture below it. ffprobe reports
-a profile name for ProRes and DNxHR and none for FFV1. Each profile has a worst case bytes per pixel, measured from
-noise in every plane. The loader estimates the file as the picture at that figure plus the PCM sound and refuses a
-project over `MaxEditFileBytes` (64 GiB) before ffmpeg runs.
+a profile name for ProRes and DNxHR and none for FFV1. FFV1 writes nothing below 4x4 for some pixel formats, so the
+loader refuses a smaller size. Each profile has a worst size per pixel and a least frame size, measured from noise and
+a solid color at sizes from the codec's smallest picture to 1920x1080. A frame is estimated at the larger of the two,
+with the picture padded to whole 16x16 blocks for ProRes and DNxHR, 4096 more bytes for DNxHR (it rounds every frame up
+to a multiple of 4096), and the container's overhead. The loader adds the PCM sound and refuses a project over
+`MaxEditFileBytes` (64 GiB) before ffmpeg runs.
+
+A `--chunks` render writes the picture as MPEG-TS parts and the sound as one temporary file: `.m4a` for AAC and `.mka`
+for the others, since the M4A muxer writes only AAC. `project.ChunkRefusal` decides each video, sound and container
+cell before any part runs: AAC joins into `.mp4` and `.mov`, Opus into `.mp4`, and PCM into `.mov`. Matroska is
+refused, because a joined Matroska file reports no length and the join check cannot pass.
 
 `output.audio.codec` also takes `pcm16`, `pcm24` and `pcm32f` (signed 16 and 24 bit and 32 bit float, little endian),
 which have no `bitrate`. `.mov` holds `h264`, `prores` and `dnxhr` with `aac` or PCM, and `.mkv` also holds `ffv1`

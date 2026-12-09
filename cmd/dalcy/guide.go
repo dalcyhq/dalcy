@@ -375,10 +375,19 @@ func codecsText() (string, error) {
 	for _, c := range project.Containers {
 		fmt.Fprintf(&b, "- `.%s` holds video %s and sound %s.\n", c.Ext, backticked(c.Video), backticked(c.Audio))
 	}
+	b.WriteString("\nWith `--chunks` the picture is joined from video parts and the sound from one temporary file, and a sound codec joins only into the containers listed (a part of another container is refused before any part is rendered):\n\n")
+	for _, c := range project.AudioCodecs {
+		exts := make([]string, len(c.ChunkJoins))
+		for i, e := range c.ChunkJoins {
+			exts[i] = "." + e
+		}
+		fmt.Fprintf(&b, "- With `%s` sound, `--chunks` joins into %s (temporary sound file `%s`).\n", c.Name, backticked(exts), c.ChunkSound)
+	}
+	dnxhr, _ := project.LookupVideo("dnxhr")
 	fmt.Fprintf(&b, "\nA render with an edit or archive codec (%s) is refused when the project loads if its estimated file passes %s: "+
-		"the picture at the largest size per pixel of the profile (measured from noise, so real footage is smaller) plus the "+
-		"sound. Measured with %s. Only the profiles listed here were measured.\n",
-		strings.Join(project.EditCodecNames(), ", "), gibibytes(project.MaxEditFileBytes), project.EditMeasured)
+		"each frame at the larger of the profile's least frame size and its largest size per pixel (measured from noise, so real "+
+		"footage is smaller), plus %d bytes for the container, and %d more for dnxhr, which rounds a frame up to 4096 bytes; plus the sound. Measured with %s. Only the profiles listed here were measured.\n",
+		strings.Join(project.EditCodecNames(), ", "), gibibytes(project.MaxEditFileBytes), project.FrameOverheadBytes, dnxhr.FrameSlack, project.EditMeasured)
 	fmt.Fprintf(&b, "\nAny other extension takes only `%s` with `%s`.\n", project.DefaultVideoCodec, project.DefaultAudioCodec)
 	return b.String(), nil
 }
@@ -445,7 +454,7 @@ func profileFormats(c *project.VideoCodec) string {
 		if name == "" {
 			name = "no name"
 		}
-		parts = append(parts, fmt.Sprintf("`%s` %s (ffprobe %q, up to %.1f bytes a pixel)", p.Name, probe, name, float64(p.MilliBytesPerPixel)/1000))
+		parts = append(parts, fmt.Sprintf("`%s` %s (ffprobe %q, up to %.2f bytes a pixel, at least %d bytes a frame)", p.Name, probe, name, float64(p.MilliBytesPerPixel)/1000, p.FrameFloorBytes))
 	}
 	return "Profiles: " + strings.Join(parts, "; ")
 }

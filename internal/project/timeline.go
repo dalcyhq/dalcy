@@ -554,7 +554,7 @@ func (r *resolver) checkEditSize(tl *Timeline) {
 	if !ok {
 		return
 	}
-	est := EditFileBytes(p, ac, tl.Width, tl.Height, tl.Frames(), tl.SoundFrames(), tl.FPS, tl.AudioRate)
+	est := EditFileBytes(vc, p, ac, tl.Width, tl.Height, tl.Frames(), tl.SoundFrames(), tl.FPS, tl.AudioRate)
 	if est > MaxEditFileBytes {
 		r.d.errorf(CodeInvalid, fieldPath{"output"}.child("video").child("profile"),
 			"%s %s at %dx%d for %d frames would write about %s, over the limit of %s; use a shorter timeline, a smaller size or a lower profile",
