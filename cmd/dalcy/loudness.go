@@ -49,7 +49,7 @@ func (a *app) measureLoudness(ctx context.Context, tools *ffmpeg.Tools, tl *proj
 		return nil, a.fail(exitFFmpeg, "loudnorm", err)
 	}
 	if m != nil {
-		if why := compile.LinearError(tl, m); why != "" {
+		if why := compile.GainError(tl, m); why != "" {
 			return nil, a.fail(exitProject, "loudness", errors.New(why))
 		}
 	}

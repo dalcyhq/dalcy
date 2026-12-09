@@ -487,15 +487,15 @@ is set from `amount`, and the result was measured to within about 1 dB at 6, 12 
 the ducked track has no sound is not ducked. A key shorter than the ducked track is padded with silence, so the
 track plays out and recovers. The key is named by the track name, which must be unique among tracks.
 
-`output.loudness` (LUFS, -70 to -5) turns on two-pass loudness normalization of a full render. The first pass plays
-the whole mix through `loudnorm` in measuring mode to nowhere, with a graph and log of its own in a directory
-under `.dalcy/` that is removed afterwards; the render then runs `loudnorm` with those numbers and `linear=true` at
--1.5 dBTP, so the mix keeps its dynamics, and the graph holds the measured numbers. `loudnorm` goes over to changing
-the level as it plays when the gain would take the true peak over -1.5 dBTP or the mix is wider than 11 LU, so dalcy
-checks both after the first pass and stops with exit 1 and the numbers, rendering nothing, when a steady gain cannot
-reach the target. `graph` runs the first pass too. A draft or a
-`--range` is not normalized. A mix with no sound is left as it is. `verify` gets a `loudness` check that fails when the
-file is more than 1 LU from the target, and warns only when the meter has nothing to measure (-70 LUFS).
+`output.loudness` (LUFS, -70 to -5) turns on two-pass loudness setting of a full render. The first pass plays the whole
+mix through `loudnorm` in measuring mode to nowhere, with a graph and log of its own in a directory under `.dalcy/`
+that is removed afterwards. It gives the integrated loudness and the true peak. The render then applies one constant
+gain, `volume=<target - measured>dB`, to the mix: it can raise or lower the level, and it never changes the dynamics.
+There is no limiter, so when the gain would take the true peak over -1.5 dBTP dalcy stops with exit 1 and the
+numbers, and renders nothing. Lower the target or tame the peaks in the edit. The graph holds the gain. `graph` runs
+the first pass too. A draft or a `--range` is not set. A mix with no sound is left as it is. `verify` gets a
+`loudness` check that fails when the file is more than 1 LU from the target, and warns only when the meter has nothing
+to measure (-70 LUFS).
 
 ### Filter constraints
 

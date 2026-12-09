@@ -15,19 +15,18 @@ type Loudness struct {
 	Integrated, TruePeak, Range, Threshold, Offset float64
 }
 
-// LoudnessFilter returns the loudnorm filter for the project's target. With no measurement it measures and prints;
-// with one it sets the gain linearly, so that the mix keeps its dynamics, to the target.
+// LoudnessFilter returns the filter for the project's target. With no measurement it is loudnorm in measuring mode
+// (its output is not used). With one it is a plain constant gain, which can raise or lower the mix and never changes
+// its dynamics.
 func LoudnessFilter(tl *project.Timeline, m *Loudness) string {
 	target := -16.0
 	if tl.Output.Loudness != nil {
 		target = *tl.Output.Loudness
 	}
-	f := fmt.Sprintf("loudnorm=I=%g:TP=%g:LRA=%g", target, loudnessCeiling, loudnessRange)
 	if m == nil {
-		return f + ":print_format=json"
+		return fmt.Sprintf("loudnorm=I=%g:TP=%g:LRA=%g:print_format=json", target, loudnessCeiling, loudnessRange)
 	}
-	return fmt.Sprintf("%s:measured_I=%g:measured_TP=%g:measured_LRA=%g:measured_thresh=%g:offset=%g:linear=true",
-		f, m.Integrated, m.TruePeak, m.Range, m.Threshold, m.Offset)
+	return fmt.Sprintf("volume=%.4fdB", target-m.Integrated)
 }
 
 // ParseLoudness reads the JSON that loudnorm prints at the end of its log. It returns nil, with no error, when the
@@ -60,23 +59,20 @@ func ParseLoudness(log string) (*Loudness, error) {
 	return &m, nil
 }
 
-// LinearError says why the mix cannot be brought to the project's target by a steady gain, or returns "" when it can.
-// loudnorm, asked to, goes over to adjusting the level as it plays when the gain would take the true peak over
-// the ceiling or the mix is wider than the loudness range it is given, and that would change the mix's dynamics.
-func LinearError(tl *project.Timeline, m *Loudness) string {
+// GainError says why a constant gain cannot bring the mix to the project's target, or returns "" when it can: the gain
+// would take the true peak over the ceiling, and dalcy has no limiter to hold it there.
+func GainError(tl *project.Timeline, m *Loudness) string {
 	gain := *tl.Output.Loudness - m.Integrated
-	switch {
-	case m.TruePeak+gain > loudnessCeiling+1e-9:
+	if m.TruePeak+gain > loudnessCeiling+1e-9 {
 		return fmt.Sprintf("the mix is %.1f LUFS with a true peak of %.1f dBTP, so a gain of %+.1f dB to reach %g LUFS "+
-			"would put the peak at %.1f dBTP, over the %g dBTP limit; lower output.loudness or tame the peak",
+			"would put the peak at %.1f dBTP, over the %g dBTP limit; lower output.loudness or tame the peaks",
 			m.Integrated, m.TruePeak, gain, *tl.Output.Loudness, m.TruePeak+gain, loudnessCeiling)
-	case m.Range > loudnessRange:
-		return fmt.Sprintf("the mix has a loudness range of %.1f LU, over the %g LU that a steady gain keeps", m.Range, loudnessRange)
 	}
 	return ""
 }
 
-// loudnessCeiling is the true peak in dBTP, and loudnessRange the loudness range in LU, that the second pass is given.
+// loudnessCeiling is the true peak in dBTP that the mix may reach after the gain, and loudnessRange the loudness range
+// that the measuring pass is told (it does not affect the measurement).
 const (
 	loudnessCeiling = -1.5
 	loudnessRange   = 11.0
