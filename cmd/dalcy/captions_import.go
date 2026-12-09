@@ -51,7 +51,7 @@ func (a *app) importCaptions(ctx context.Context, file string) int {
 	if err := captions.WriteSRT(&srt, cues); err != nil {
 		return a.fail(exitProject, "write", err)
 	}
-	if err := os.WriteFile(dest, srt.Bytes(), 0o644); err != nil {
+	if err := writeFileAtomic(dest, srt.Bytes()); err != nil {
 		return a.fail(exitProject, "write", err)
 	}
 	return a.emit(map[string]any{"file": out, "cues": len(cues), "from_s": float64(cues[0].From) / 1000, "to_s": float64(cues[len(cues)-1].To) / 1000})
@@ -95,4 +95,28 @@ func checkImportDestination(tl *project.Timeline, dest, input string) error {
 		}
 	}
 	return nil
+}
+
+// writeFileAtomic writes data to a temporary file in file's directory, syncs it and renames it over file, so that a
+// failure at any step leaves an earlier file as it was.
+func writeFileAtomic(file string, data []byte) error {
+	f, err := os.CreateTemp(filepath.Dir(file), ".captions-*")
+	if err != nil {
+		return err
+	}
+	defer func() { _ = os.Remove(f.Name()) }()
+	_, err = f.Write(data)
+	if err == nil {
+		err = f.Sync()
+	}
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err == nil {
+		err = os.Chmod(f.Name(), 0o644)
+	}
+	if err != nil {
+		return err
+	}
+	return os.Rename(f.Name(), file)
 }
