@@ -154,6 +154,9 @@ type PlacedClip struct {
 	// FitW and FitH are the size of the clip's picture after it is fitted to the output size, measured by the render's
 	// own scale; they are 0 when it was not measured.
 	FitW, FitH int
+	// PictureChange says where the file's picture changes size, pixel aspect ratio or rotation before the clip's end,
+	// or is empty when it does not or was not scanned.
+	PictureChange string
 	// Audio reports whether the clip plays the sound of its media.
 	Audio bool
 	// Volume is the level of that sound in dB; empty leaves it as it is.

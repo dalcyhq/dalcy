@@ -3,8 +3,11 @@ package project
 import (
 	"context"
 	"fmt"
+	"math"
 	"path/filepath"
 	"slices"
+
+	"github.com/dalcyhq/dalcy/internal/ffmpeg"
 )
 
 // Limits of a `smooth` clip, which plays a retimed clip with motion-interpolated frames in between.
@@ -14,6 +17,12 @@ const (
 	// MaxSmoothFrames is the most output frames a smooth clip may last. Interpolation costs time for every output
 	// frame, so the bound is checked before any render starts.
 	MaxSmoothFrames = 1800
+	// MaxSmoothScan is the most frames a smooth clip's video file may have. The check decodes every frame of the file
+	// to see whether its picture changes size, so the scan is bounded here, before it starts.
+	MaxSmoothScan = 3600
+	// SmoothChangeMargin is how many frames past a clip's last frame a change of the picture must come to leave the clip
+	// alone: FFmpeg's fps and trim need to see the frames after the last one to give it.
+	SmoothChangeMargin = 2
 	// MinSmoothSide is the least width and height, in pixels, that the interpolator takes. It is the size of the
 	// picture after it is fitted to the output size, which can be smaller than the output.
 	MinSmoothSide = 32
@@ -92,6 +101,20 @@ var SmoothRules = []SmoothRule{
 		}
 		return ""
 	}},
+	{"scan length", fmt.Sprintf("a video file of at most %d frames", MaxSmoothScan), func(pc *PlacedClip) string {
+		if n := smoothFileFrames(pc.Info.Video); n > MaxSmoothScan {
+			return fmt.Sprintf("needs a video file of at most %d frames, to scan its picture for a change of size; %s has about %d; cut the file shorter first",
+				MaxSmoothScan, pc.Media, n)
+		}
+		return ""
+	}},
+	{"constant picture", fmt.Sprintf("one picture size and rotation from the start of the file to %d frames after the clip's end", SmoothChangeMargin),
+		func(pc *PlacedClip) string {
+			if pc.PictureChange != "" {
+				return fmt.Sprintf("needs one picture size and rotation from the start of its file to %d frames after the clip's end, because FFmpeg rebuilds its filters at a change and counts frames again; %s: %s", SmoothChangeMargin, pc.Name(), pc.PictureChange)
+			}
+			return ""
+		}},
 	{"fitted size", fmt.Sprintf("at least %d pixels on each side after the picture is fitted to the output size", MinSmoothSide),
 		func(pc *PlacedClip) string {
 			// A zero size is not measured: a prober that cannot decode a frame leaves it so.
@@ -101,6 +124,18 @@ var SmoothRules = []SmoothRule{
 			return fmt.Sprintf("needs a picture of at least %d pixels on each side after it is fitted to the output size; %s fits to %dx%d",
 				MinSmoothSide, pc.Name(), pc.FitW, pc.FitH)
 		}},
+}
+
+// smoothFileFrames is the number of frames the file's video stream holds, as the container counts them, or as its
+// length and rate give them.
+func smoothFileFrames(v *ffmpeg.VideoStream) int {
+	if v.Frames > 0 {
+		return v.Frames
+	}
+	if v.RateDen <= 0 {
+		return 0
+	}
+	return int(math.Ceil(v.Duration * float64(v.RateNum) / float64(v.RateDen)))
 }
 
 func joinNames(names []string) string {
@@ -126,9 +161,11 @@ func SmoothRefusal(pc *PlacedClip) string {
 	return ""
 }
 
-// Fitter is a Prober that also gives the size a file's picture has after the render's fit. *ffmpeg.Prober implements it.
+// Fitter is a Prober that also measures a file's picture: its size after the render's fit, and whether its geometry
+// changes anywhere in the file. *ffmpeg.Prober implements it.
 type Fitter interface {
 	Fitted(ctx context.Context, path string, w, h int) (int, int, error)
+	PictureChange(ctx context.Context, path string) (string, float64, error)
 }
 
 // smooth checks a media clip's `smooth: true`, once its range and speed are read: SmoothRules, with the fitted size
@@ -147,6 +184,16 @@ func (r *resolver) smooth(tl *Timeline, p fieldPath, kind string, pc *PlacedClip
 			file := pc.File
 			if !filepath.IsAbs(file) {
 				file = filepath.Join(r.dir, file)
+			}
+			change, at, err := f.PictureChange(r.ctx, file)
+			if err != nil {
+				r.d.errorf(CodeMediaFile, p, "cannot scan the picture of %s for smooth: %s", pc.Name(), err)
+				return false
+			}
+			// FFmpeg's trim has seen its last frame before a later change arrives, and stops the clip's chain, when the change is
+			// a margin of frames past the clip's last frame.
+			if change != "" && at < pc.Info.Video.StartTime+float64(pc.Out+SmoothChangeMargin)/float64(tl.FPS) {
+				pc.PictureChange = change
 			}
 			w, h, err := f.Fitted(r.ctx, file, tl.Width, tl.Height)
 			if err != nil {

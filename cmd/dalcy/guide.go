@@ -181,7 +181,16 @@ func schemaText() (string, error) {
 		fmt.Fprintf(&b, "- %s: %s\n", rule.Name, rule.Limit)
 	}
 	fmt.Fprintf(&b, "\nThe picture's fitted size is measured by one scale of the file's first frame with the render's own filter, so "+
-		"a source with a pixel aspect ratio or a rotation is measured as it is rendered. The filter is `%s`. It detects a cut "+
+		"a source with a pixel aspect ratio or a rotation is measured as it is rendered. That is the size of every frame only "+
+		"if the picture never changes: when a file's frame size changes, FFmpeg rebuilds its filters and counts frames "+
+		"again. In a run on a file that changes from 160x90 to 160x60 after 48 frames, a plain clip taken across the change "+
+		"rendered 26 of its 48 frames and a clip taken from the second size rendered none, whether or not it was smooth. So "+
+		"`smooth` decodes every frame of the file, which is why the file may have at most %d frames, and refuses the clip at "+
+		"the first change of size, or of rotation, that comes before %d frames past the clip's end. A change at the clip's end "+
+		"counts: in a run, a clip that ended where the size changed came out with 82 frames for a timeline of 80, and a clip "+
+		"that ended 8 frames before the change was right. A change of pixel aspect ratio alone leaves the frames right in a "+
+		"run, so it is not refused. A change of rotation, read from each frame's display matrix, is refused as a precaution and was not "+
+		"measured: no run changed the rotation of a file. The filter is `%s`. It detects a cut "+
 		"between two source frames by frame difference, at the `scd_threshold` in that text. In a run on a clip with a hard "+
 		"cut at speed 0.5, the frame made between the last frame of one shot and the first of the next repeated the last "+
 		"frame of the first shot; with detection off it was a blend of the two shots. A cut under the threshold is blended. "+
@@ -191,7 +200,7 @@ func schemaText() (string, error) {
 		"render. Interpolation guesses: in a frame of a test clip made this way, moving numerals were smeared and small fast "+
 		"squares showed double edges. Fast motion and anything covered or uncovered between two source frames give such "+
 		"artifacts. dalcy makes no promise of quality and `verify` does not measure it: look at a sheet or a still.\n",
-		compile.SmoothFilter(24), smoothMeasuredMs)
+		project.MaxSmoothScan, project.SmoothChangeMargin, compile.SmoothFilter(24), smoothMeasuredMs)
 	b.WriteString("\nA `compress` value is a number in this range, in dB for `threshold` and `makeup` and in ms for `attack` and " +
 		"`release`. A clip's effect and a track's `compress` field take the same values:")
 	var limits []string
