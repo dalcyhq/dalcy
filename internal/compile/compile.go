@@ -35,7 +35,7 @@ type Plan struct {
 const EncoderThreads = 8
 
 // DraftHeight is the picture height of a draft render.
-const DraftHeight = 480
+const DraftHeight = project.DraftHeight
 
 // Options selects what Build renders. The zero value is the whole timeline as the project describes it.
 type Options struct {
@@ -95,7 +95,7 @@ func Build(tl *project.Timeline, graphFile string, o Options) (*Plan, error) {
 	ac, _ := project.LookupAudio(tl.Output.AudioCodec)
 	preset := tl.Output.Preset
 	if o.Draft {
-		preset = vc.DraftPreset
+		preset = DraftPreset(tl)
 		if tl.Height > DraftHeight {
 			picture = "fullv"
 		}
@@ -136,14 +136,13 @@ func Build(tl *project.Timeline, graphFile string, o Options) (*Plan, error) {
 		args = append(args, "-map", "[outa]")
 	}
 	if o.Part != PartSound {
-		args = append(args, "-c:v", vc.Encoder, vc.PresetFlag, preset, "-crf", strconv.Itoa(tl.Output.CRF))
-		args = append(args, vc.Extra...)
+		args = append(args, encoderArgs(tl, vc, preset)...)
 		// The tag is for MP4 only; a part is MPEG-TS and the join sets the tag.
 		if vc.MP4Tag != "" && o.Part == PartAll && strings.EqualFold(filepath.Ext(output), ".mp4") {
 			args = append(args, "-tag:v", vc.MP4Tag)
 		}
 		args = append(args, "-pix_fmt", "yuv420p", "-r", strconv.Itoa(tl.FPS))
-		if vc.Threads {
+		if vc.Threads && tl.Output.Hardware == "" {
 			args = append(args, "-threads:v", strconv.Itoa(EncoderThreads))
 		}
 	}
@@ -166,6 +165,25 @@ func Build(tl *project.Timeline, graphFile string, o Options) (*Plan, error) {
 		frames = 0 // the sound has no picture frames; it runs to the end of the sound
 	}
 	return &Plan{Graph: g.String(), Args: args, Output: out, Frames: frames, Notes: g.notes}, nil
+}
+
+// DraftPreset returns the fastest preset of the project's encoder, software or hardware.
+func DraftPreset(tl *project.Timeline) string {
+	vc, _ := project.LookupVideo(tl.Output.VideoCodec)
+	if tl.Output.Hardware != "" {
+		return vc.NVENC.DraftPreset
+	}
+	return vc.DraftPreset
+}
+
+// encoderArgs returns the encoder, preset and quality options for the project's video codec. Hardware and software
+// encoding both come from here, so a render and `check` read one table.
+func encoderArgs(tl *project.Timeline, vc *project.VideoCodec, preset string) []string {
+	cq := strconv.Itoa(tl.Output.CRF)
+	if hw := vc.NVENC; tl.Output.Hardware != "" {
+		return append([]string{"-c:v", hw.Encoder, "-preset", preset, "-cq", cq}, hw.Extra...)
+	}
+	return append([]string{"-c:v", vc.Encoder, vc.PresetFlag, preset, "-crf", cq}, vc.Extra...)
 }
 
 // Picture returns the ffmpeg input arguments and the filter chains that produce the window's frames, at the output

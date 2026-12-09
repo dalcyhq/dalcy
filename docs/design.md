@@ -627,6 +627,37 @@ encoding. AV1 and VP9 render several times slower than H.264 at their default pr
 renders of a 3 s test project gave the same video and audio packets for all four encoders. MP4 files matched byte for
 byte. `.mkv` and `.webm` files did not, because the Matroska muxer writes random IDs into each file.
 
+### Hardware encoding
+
+`output.video.hardware: nvenc` replaces the software encoder with the codec's NVENC encoder (`VideoCodec.NVENC` in
+the codec table). The picture graph is the same; only the encoder arguments change
+(`-c:v h264_nvenc -preset p5 -cq N -rc vbr -b:v 0`). `crf` is the constant quality value, 1 to 51 (0 means
+"automatic" to the encoder), and `preset` is `p1` to `p7`. Software projects keep their arguments.
+
+| `output.video.codec` | Encoder | `crf` default | Smallest size | Largest size |
+|---|---|---|---|---|
+| `h264` | `h264_nvenc` | 22 | 146x50 | 4096x4096 |
+| `h265` | `hevc_nvenc` | 27 | 130x34 | 8192x8192 |
+| `av1` | `av1_nvenc` | 30 | not in the table | not in the table |
+| `vp9` | none | | | |
+
+The size edges come from a sweep of one-frame encodes at even sizes with `-pix_fmt yuv420p` on an RTX 4070 SUPER
+(driver 610.88 under WSL2): `h264_nvenc` opens from 146 wide and 50 high and fails at 4098; `hevc_nvenc` opens from 130
+wide and 34 high and fails at 8194. `av1_nvenc` is listed by `ffmpeg -encoders` but fails to open on that GPU with
+"No capable devices found", so its row holds no limit and no default measured there. The loader refuses what the table
+refuses without a mode: a codec with no NVENC row, a `crf` or `preset` outside the ranges, and `output.copy`.
+`--chunks` is refused too (parts that separate encoder sessions write are not shown to join exactly).
+
+The picture size is checked where the mode is known. `project.EncodedSize` is the one function that gives the size a
+render encodes: the output size, or the `--draft` size, which scales a tall picture to 480 lines. `compile.HardwareRefusal`
+applies the table's size range to that size and then opens the encoder with one real picture of it, because a name in
+`ffmpeg -encoders` does not show that the encoder opens. Only `render`, `render --draft`, `check` and `check --draft`
+call it; `still`, `sheet`, `graph` and the other commands that load a project never apply the size rule. A refusal names
+the picture, such as "the --draft picture (64x480)". Nothing falls back to
+software. `verify` has no hardware check: whether a file came from NVENC shows only in an encoder tag that some
+containers do not write, so a check would not be exact on every correct render. Hardware output is not repeatable
+across GPUs and drivers; only the software path keeps byte-identical renders.
+
 ### Copy cut
 
 `output.copy: true` makes `render` copy one clip's streams into an `.mp4` without decoding or encoding them. It

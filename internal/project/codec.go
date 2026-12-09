@@ -2,6 +2,7 @@ package project
 
 import (
 	"fmt"
+	"math"
 	"slices"
 	"strconv"
 	"strings"
@@ -36,6 +37,62 @@ type VideoCodec struct {
 	MP4Tag string
 	// ChunkJoin is set when MPEG-TS parts of the codec join without encoding again, tested with the pinned FFmpeg.
 	ChunkJoin bool
+	// NVENC is the NVIDIA hardware encoder for the codec, or nil when there is none.
+	NVENC *HardwareEncoder
+}
+
+// HardwareNVENC is the one `output.video.hardware` value; unset means software encoding.
+const HardwareNVENC = "nvenc"
+
+// HardwareEncoder describes the hardware encoder of one codec. `crf` is passed as the encoder's constant quality
+// value and `preset` as its p1 to p7 speed setting. The size limits come from the sweep in `docs/design.md`: the
+// largest and smallest size at which a one-frame encode opened; zero means the table holds no limit and only the
+// machine check decides.
+type HardwareEncoder struct {
+	// Encoder is the ffmpeg encoder name.
+	Encoder string
+	// CQMax is the highest constant quality value; the lowest is 1, because 0 means "automatic" to the encoder.
+	CQMax, DefaultCQ int
+	// DefaultPreset and DraftPreset are the speed settings used when the project names none, and for `--draft`.
+	DefaultPreset, DraftPreset string
+	// Presets lists the accepted preset values, slowest first.
+	Presets []string
+	// Extra are fixed encoder options placed after the quality value.
+	Extra []string
+	// MinWidth, MinHeight, MaxWidth and MaxHeight bound the output size.
+	MinWidth, MinHeight, MaxWidth, MaxHeight int
+}
+
+// DraftHeight is the picture height of a draft render, which scales the picture down to it.
+const DraftHeight = 480
+
+// EncodedSize returns the size of the pictures a render encodes: the output size, or for a draft the size
+// `scale=-2:DraftHeight` gives (the width rounded to an even number). Every check of what an encoder will be given
+// reads this one function.
+func EncodedSize(width, height int, draft bool) (int, int) {
+	if !draft || height <= DraftHeight {
+		return width, height
+	}
+	return max(2, int(math.Round(float64(width)*DraftHeight/float64(height)/2))*2), DraftHeight
+}
+
+var nvencPresets = []string{"p7", "p6", "p5", "p4", "p3", "p2", "p1"}
+
+// nvenc builds the table row of a codec; the size limits are the measured ones.
+func nvenc(encoder string, defaultCQ, minW, minH, maxW, maxH int) *HardwareEncoder {
+	return &HardwareEncoder{Encoder: encoder, CQMax: 51, DefaultCQ: defaultCQ, DefaultPreset: "p5", DraftPreset: "p1",
+		Presets: nvencPresets, Extra: []string{"-rc", "vbr", "-b:v", "0"}, MinWidth: minW, MinHeight: minH, MaxWidth: maxW, MaxHeight: maxH}
+}
+
+// Refusal returns why the encoder cannot write a picture of the given size, or "" when the table allows it.
+func (h *HardwareEncoder) Refusal(w, ht int) string {
+	switch {
+	case w < h.MinWidth || ht < h.MinHeight:
+		return fmt.Sprintf("%s cannot encode a picture smaller than %dx%d", h.Encoder, h.MinWidth, h.MinHeight)
+	case h.MaxWidth > 0 && (w > h.MaxWidth || ht > h.MaxHeight):
+		return fmt.Sprintf("%s cannot encode a picture larger than %dx%d", h.Encoder, h.MaxWidth, h.MaxHeight)
+	}
+	return ""
 }
 
 var x264Presets = []string{"placebo", "veryslow", "slower", "slow", "medium", "fast", "faster", "veryfast", "superfast", "ultrafast"}
@@ -49,13 +106,13 @@ const (
 // VideoCodecs lists the video codecs by project name.
 var VideoCodecs = []VideoCodec{
 	{Name: "h264", Encoder: "libx264", ProbeName: "h264", CRFMax: 51, DefaultCRF: 18, DefaultPreset: "medium",
-		DraftPreset: "ultrafast", Presets: x264Presets, PresetFlag: "-preset", PresetScale: "x264", Threads: true, ChunkJoin: true},
+		DraftPreset: "ultrafast", Presets: x264Presets, PresetFlag: "-preset", PresetScale: "x264", Threads: true, ChunkJoin: true, NVENC: nvenc("h264_nvenc", 22, 146, 50, 4096, 4096)},
 	{Name: "h265", Encoder: "libx265", ProbeName: "hevc", CRFMax: 51, DefaultCRF: 22, DefaultPreset: "medium",
 		DraftPreset: "ultrafast", Presets: x264Presets, PresetFlag: "-preset", PresetScale: "x264", Extra: []string{"-x265-params", "log-level=error"},
-		Threads: true, MP4Tag: "hvc1", ChunkJoin: true},
+		Threads: true, MP4Tag: "hvc1", ChunkJoin: true, NVENC: nvenc("hevc_nvenc", 27, 130, 34, 8192, 8192)},
 	{Name: "av1", Encoder: "libsvtav1", ProbeName: "av1", CRFMax: 63, DefaultCRF: 30, DefaultPreset: "8",
 		DraftPreset: "12", Presets: numbers(0, 13), PresetFlag: "-preset",
-		PresetScale: "SVT-AV1, lower is slower"},
+		PresetScale: "SVT-AV1, lower is slower", NVENC: nvenc("av1_nvenc", 30, 0, 0, 0, 0)},
 	{Name: "vp9", Encoder: "libvpx-vp9", ProbeName: "vp9", CRFMax: 63, DefaultCRF: 30, DefaultPreset: "2",
 		DraftPreset: "8", Presets: numbers(0, 8), PresetFlag: "-cpu-used",
 		PresetScale: "libvpx cpu-used, lower is slower", Extra: []string{"-b:v", "0", "-row-mt", "1"}, Threads: true},

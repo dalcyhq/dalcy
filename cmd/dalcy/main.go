@@ -37,7 +37,7 @@ type command struct {
 // commands lists every subcommand in the order the help text shows them. run, the help text and guide read this table.
 var commands = []command{
 	{"probe", "dalcy probe [--json] <file>..."},
-	{"check", "dalcy check [-p project] [--plan ID] [--json]"},
+	{"check", "dalcy check [-p project] [--plan ID] [--draft] [--json]"},
 	{"render", "dalcy render [-p project] [--plan ID] [--range A-B] [--draft] [--chunks N [--jobs J]] [--report] [--full-decode] [--json]"},
 	{"graph", "dalcy graph [-p project] [--plan ID] [--full-decode] [--json]"},
 	{"still", "dalcy still --at T [-p project] [--plan ID] [--full-decode] [--json]"},
@@ -301,6 +301,8 @@ func (a *app) newFlags(command string) *flag.FlagSet {
 	case "edit":
 		fs.StringVar(&a.base, "base", "", "revision the ops apply to")
 		fs.StringVar(&a.ops, "ops", "", "JSON file of ops")
+	case "check":
+		fs.BoolVar(&a.draft, "draft", false, "check the picture a draft render encodes: with output.video.hardware, its size")
 	case "render":
 		fs.StringVar(&a.span, "range", "", "part of the timeline, as START-END")
 		fs.BoolVar(&a.draft, "draft", false, "480p with a fast preset")

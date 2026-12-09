@@ -59,10 +59,13 @@ type Timeline struct {
 // ResolvedOutput holds the output settings with defaults filled in. File is relative to Timeline.Dir unless
 // absolute.
 type ResolvedOutput struct {
-	File         string
-	VideoCodec   string
-	CRF          int
-	Preset       string
+	File       string
+	VideoCodec string
+	CRF        int
+	Preset     string
+	// Hardware is `output.video.hardware`, empty for software encoding. CRF and Preset then hold the hardware
+	// encoder's quality value and preset.
+	Hardware     string
 	AudioCodec   string
 	AudioBitrate string
 	// Container is the output file's extension without the dot, lower case.
@@ -401,17 +404,23 @@ func (r *resolver) resolveOutput(tl *Timeline) {
 	}
 	tl.Output.VideoCodec = vc.Name
 	tl.Output.CRF = vc.DefaultCRF
+	tl.Output.Preset = vc.DefaultPreset
+	crfMin, crfMax, presets, presetScale := 0, vc.CRFMax, vc.Presets, vc.PresetScale
+	if hw := r.resolveHardware(tl, vp, vc, o.Video.Hardware); hw != nil {
+		tl.Output.Hardware = o.Video.Hardware
+		tl.Output.CRF, tl.Output.Preset = hw.DefaultCQ, hw.DefaultPreset
+		crfMin, crfMax, presets, presetScale = 1, hw.CQMax, hw.Presets, hw.Encoder+", p1 is fastest"
+	}
 	if o.Video.CRF != nil {
 		tl.Output.CRF = *o.Video.CRF
-		if tl.Output.CRF < 0 || tl.Output.CRF > vc.CRFMax {
-			r.d.errorf(CodeInvalid, vp.child("crf"), "crf %d is outside 0-%d for %s", tl.Output.CRF, vc.CRFMax, vc.Name)
+		if tl.Output.CRF < crfMin || tl.Output.CRF > crfMax {
+			r.d.errorf(CodeInvalid, vp.child("crf"), "crf %d is outside %d-%d for %s", tl.Output.CRF, crfMin, crfMax, vc.Name)
 		}
 	}
-	tl.Output.Preset = vc.DefaultPreset
 	if o.Video.Preset != "" {
-		if !slices.Contains(vc.Presets, o.Video.Preset) {
-			r.d.errorf(CodeInvalid, vp.child("preset"), "unknown %s preset %q (%s); use %s", vc.Name, o.Video.Preset, vc.PresetScale,
-				strings.Join(vc.Presets, ", "))
+		if !slices.Contains(presets, o.Video.Preset) {
+			r.d.errorf(CodeInvalid, vp.child("preset"), "unknown %s preset %q (%s); use %s", vc.Name, o.Video.Preset, presetScale,
+				strings.Join(presets, ", "))
 		}
 		tl.Output.Preset = o.Video.Preset
 	}
@@ -455,6 +464,35 @@ func (r *resolver) resolveOutput(tl *Timeline) {
 	}
 }
 
+// resolveHardware returns the hardware encoder that `output.video.hardware` names for the codec, or nil when the
+// field is unset or the codec has none. The picture size is not checked here, because the loader serves commands that
+// encode nothing; compile.HardwareRefusal checks the size a render encodes.
+func (r *resolver) resolveHardware(tl *Timeline, vp fieldPath, vc *VideoCodec, name string) *HardwareEncoder {
+	hp := vp.child("hardware")
+	switch {
+	case name == "":
+		return nil
+	case name != HardwareNVENC:
+		r.d.errorf(CodeUnsupported, hp, "hardware encoder %q is not supported; use %s", name, HardwareNVENC)
+	case vc.NVENC == nil:
+		r.d.errorf(CodeUnsupported, hp, "%s has no NVENC encoder; remove hardware or use %s", vc.Name, nvencCodecs())
+	default:
+		return vc.NVENC
+	}
+	return nil
+}
+
+// nvencCodecs names the codecs that have an NVENC encoder.
+func nvencCodecs() string {
+	var names []string
+	for _, c := range VideoCodecs {
+		if c.NVENC != nil {
+			names = append(names, c.Name)
+		}
+	}
+	return strings.Join(names, ", ")
+}
+
 // copyEncoding names the encoding settings that o sets; `output.copy` refuses all of them.
 func copyEncoding(o Output) []string {
 	var set []string
@@ -463,7 +501,7 @@ func copyEncoding(o Output) []string {
 		set  bool
 	}{
 		{"output.video.codec", o.Video.Codec != ""}, {"output.video.crf", o.Video.CRF != nil},
-		{"output.video.preset", o.Video.Preset != ""}, {"output.audio.codec", o.Audio.Codec != ""},
+		{"output.video.preset", o.Video.Preset != ""}, {"output.video.hardware", o.Video.Hardware != ""}, {"output.audio.codec", o.Audio.Codec != ""},
 		{"output.audio.bitrate", o.Audio.Bitrate != ""}, {"output.loudness", o.Loudness != nil}, {"output.limiter", o.Limiter},
 	} {
 		if f.set {
