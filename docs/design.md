@@ -806,10 +806,10 @@ Both forms read the clip's whole source range and cut to the clip's exact sample
 piece cut from the clip and a chunk of a render get the samples of the whole render. Rubberband's window is a fixed
 number of samples and its output wanders in time and level for short sound, so `PitchLimits` is the one table of what
 `check` accepts: an audio rate of at least 44,100 Hz, a speed from 0.7 to 2 on every key, and a shift of at most 12
-semitones. The table's delay and level bounds (`MaxDelayMS`, `MinLevel`, `MaxLevel`) are the measured worst case of a sweep, over
-a 0.3 s tone burst against the same speed without pitch, with room for settings the sweep did not draw. The sweep covers
+semitones. The table's delay and level bounds (`MaxDelayMS`, `MinLevel`, `MaxLevel`) are the measured worst case of a sweep of that one fixture, over
+a 0.3 s 440 Hz tone burst at amplitude 0.4, against where its speed puts it and the source's amplitude, with room for settings the sweep did not draw. The sweep covers
 a dense grid at 48 kHz, a coarser one at 44.1, 96 and 192 kHz, and seeded random settings, and the table records its
-worst case and its size; the sweep test fails when any setting passes a bound or the record is below what it finds. Beyond the table the delay reaches 198 ms (8 kHz, -24) and the level falls 24 dB (speed 16). A clip
+worst case and its size; the sweep test fails when any setting passes a bound or the record is below what it finds. Other sound differs: a 15 kHz burst at 2x with `keep` had 5.34 times the peak, so the figures say nothing about it. Beyond the table the delay reaches 198 ms (8 kHz, -24) and the level falls 24 dB (speed 16). A clip
 with `pitch` is not compared with its source at equal
 times (`SoundChanged` is true for it, as for a retimed clip), so the hum, denoise, compress and silence checks skip
 it. There is no pitch check: a check would have to track the pitch of the source and of the render, which is not

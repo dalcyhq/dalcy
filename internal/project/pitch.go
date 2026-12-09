@@ -16,8 +16,8 @@ const (
 )
 
 // PitchLimits is the one table of what a pitched clip accepts. Inside it, a 0.3 s tone burst that goes through the
-// real filter is placed within MaxDelayMS of where the same speed without pitch puts it, and its peak is between
-// MinLevel and MaxLevel times the peak of that unpitched burst. The bounds are the measured worst case of a sweep of
+// real filter is placed within MaxDelayMS of 1 s over the speed, and its peak is between
+// MinLevel and MaxLevel times the source's amplitude. Those figures are the fixture's: other sound can differ. The bounds are the measured worst case of a sweep of
 // Settings settings (a dense grid and seeded random ones), with room for the settings it did not draw; the sweep test
 // fails when any setting passes a bound or the Measured values are below what it finds. Outside it the rubberband filter smears or moves short sound (at 8 kHz a
 // shift of -24 delayed a burst by 198 ms; at speed 16 it lost 24 dB), so `check` refuses.
@@ -29,14 +29,20 @@ var PitchLimits = struct {
 	MinSpeed, MaxSpeed float64
 	// MaxDelayMS is the most that the burst moves, early or late, in milliseconds.
 	MaxDelayMS float64
-	// MinLevel and MaxLevel bound the burst's peak against the unpitched burst's.
+	// MinLevel and MaxLevel bound the burst's peak against the source's amplitude, 0.4.
 	MinLevel, MaxLevel float64
 	// MeasuredDelayMS, MeasuredMinLevel and MeasuredMaxLevel are the worst case that the sweep found over Settings
 	// settings; the bounds above leave room for settings the sweep did not draw.
 	MeasuredDelayMS, MeasuredMinLevel, MeasuredMaxLevel float64
 	Settings                                            int
+	// HighBurstHz is the tone of a burst near the top of the band, which the sweep's bounds do not cover. At 48 kHz and
+	// speed 2, a burst of it with keep and HighSemitones peaks at HighKeepLevel times the source's amplitude, and the
+	// same speed without pitch peaks at HighTapeLevel, because tape speed moves it past half the sample rate.
+	HighBurstHz                  int
+	HighSemitones                float64
+	HighKeepLevel, HighTapeLevel float64
 }{MinRate: 44100, MinSpeed: 0.7, MaxSpeed: 2, MaxDelayMS: 80, MinLevel: 0.5, MaxLevel: 2,
-	MeasuredDelayMS: 55, MeasuredMinLevel: 0.76, MeasuredMaxLevel: 1.8, Settings: 2060}
+	MeasuredDelayMS: 55, MeasuredMinLevel: 0.76, MeasuredMaxLevel: 1.8, Settings: 2060, HighBurstHz: 15000, HighSemitones: 3, HighKeepLevel: 1.07, HighTapeLevel: 0.24}
 
 // Pitch is the pitch effect of a clip. Semitones moves the pitch up (above 0) or down. Keep stops the clip's speed
 // from changing the pitch: the sound then plays at the speed with the source's pitch, instead of like tape.

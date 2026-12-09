@@ -143,15 +143,20 @@ func schemaText() (string, error) {
 	fmt.Fprintf(&b, "\n`pitch` `semitones` runs from %d to %d with up to 2 decimals; above 0 raises the voice. `keep: true` needs a "+
 		"constant `speed` on the clip and plays it at that speed with the source's pitch; without it the pitch follows the speed like "+
 		"tape, and `semitones` is added to that. A speed ramp keeps tape pitch. `pitch` needs an audio rate of at least %d Hz and "+
-		"a clip whose speed is from %g to %g (a ramp's keys too), and works on at most %d seconds of sound. Inside those limits a "+
-		"0.3 s tone burst moves at most %g ms, early or late, from where the same speed without pitch puts it, and its peak is %g to %g "+
-		"times the unpitched peak; the measured worst case over %d settings was %g ms and %g to %g times, and short sound and sharp "+
-		"attacks are smeared. "+
+		"a clip whose speed is from %g to %g (a ramp's keys too), and works on at most %d seconds of sound. The sweep that sets these limits "+
+		"used one fixture: a 0.3 s burst of a 440 Hz tone at amplitude 0.4, at 1 s in a 3 s clip. Over %d settings of it the measured "+
+		"worst case was a start %g ms early or late of where the speed puts it and a peak %g to %g times the source's, and the sweep "+
+		"fails above %g ms or outside %g to %g times. Other sound can differ: the pitch and speed change how loud a burst is, and "+
+		"short, high or sharp sound is smeared more, so the figures are the fixture's only. "+
+		"Sound near the top of the band can leave them: a speed-up without `keep` moves it past half the sample rate, so at 48 kHz "+
+		"and speed 2 a 0.3 s %d Hz burst peaks at %g times the source's with `keep` and %g semitones, and at %g times with the "+
+		"same speed and no pitch effect. "+
 		"It gives "+
 		"`%s` for a shift of 5 semitones and `%s` for `keep` at speed 1.5. It needs an FFmpeg built with the `rubberband` filter "+
 		"(`ffmpeg -filters` lists it), and verify does not check the pitch of a clip with it.\n", lo, hi, lim.MinRate,
-		lim.MinSpeed, lim.MaxSpeed, project.MaxPitchSeconds, lim.MaxDelayMS, lim.MinLevel, lim.MaxLevel,
-		lim.Settings, lim.MeasuredDelayMS, lim.MeasuredMinLevel, lim.MeasuredMaxLevel,
+		lim.MinSpeed, lim.MaxSpeed, project.MaxPitchSeconds, lim.Settings, lim.MeasuredDelayMS, lim.MeasuredMinLevel,
+		lim.MeasuredMaxLevel, lim.MaxDelayMS, lim.MinLevel, lim.MaxLevel,
+		lim.HighBurstHz, lim.HighKeepLevel, lim.HighSemitones, lim.HighTapeLevel,
 		compile.PitchFilter(1, (&project.Pitch{Semitones: 5}).Factor()), compile.PitchFilter(1.5, 1))
 	var gives []string
 	for _, m := range project.VideoDenoiseMethods {
