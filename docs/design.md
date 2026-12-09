@@ -489,6 +489,11 @@ A track becomes one video stream and one audio stream:
   `acrossfade=d=<L>`, where dalcy computes `O` as the length of the stream so far minus `L`.
 - Later video tracks are built in `yuva420p` so their gaps and text backgrounds stay transparent.
 
+`xfade` takes 4:4:4 pictures, so FFmpeg converts the 4:2:0 frames of a transition's clips to 4:4:4 and back, which
+changes their chroma, for the frames outside the blend as well. A clip that takes part in a transition goes through the
+same `format=yuv444p,format=yuv420p` pair (above the first track, the premultiply and unpremultiply pair) when a window
+shows it without the blend, so a range or draft render has the frames of the full render.
+
 The graph then has one `overlay` per upper video track, not one per clip.
 
 Process each picture layer at its own stage, over the then-current picture and within that stage’s video end.
