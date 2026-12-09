@@ -77,6 +77,16 @@ func TransitionKinds() []string { return slices.Clone(transitionKinds) }
 // TransitionTable lists each kind with the xfade transition that renders it.
 func TransitionTable() []TransitionKind { return slices.Clone(transitionTable) }
 
+// TransitionBaseOnly reports whether kind may be used on the first video track only.
+func TransitionBaseOnly(kind string) bool {
+	for _, k := range transitionTable {
+		if k.Name == kind {
+			return k.BaseOnly
+		}
+	}
+	return false
+}
+
 // TransitionXFade returns the xfade transition that renders kind, or "" for an unknown kind.
 func TransitionXFade(kind string) string {
 	for _, k := range transitionTable {

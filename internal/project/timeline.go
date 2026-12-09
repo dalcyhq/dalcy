@@ -274,22 +274,25 @@ const maxTransitionSeconds = 60
 type TransitionKind struct {
 	Name  string
 	XFade string
+	// BaseOnly is set for a kind that paints opaque black outside the picture, which covers what lies below a track
+	// above the first; such a kind is refused there.
+	BaseOnly bool
 }
 
 // transitionTable lists the supported blends. A wipe or slide is named for the way its edge moves. An editor's
 // dissolve is xfade's `fade`, and xfade's own `dissolve`, which swaps scattered pixels, is `scatter`.
 var transitionTable = func() []TransitionKind {
-	t := []TransitionKind{{"dissolve", "fade"}}
+	t := []TransitionKind{{Name: "dissolve", XFade: "fade"}}
 	for _, n := range strings.Fields(`wipeleft wiperight wipeup wipedown fadeblack fadewhite slideleft slideright
 		slideup slidedown circleopen circleclose`) {
-		t = append(t, TransitionKind{n, n})
+		t = append(t, TransitionKind{Name: n, XFade: n})
 	}
-	t = append(t, TransitionKind{"scatter", "dissolve"})
+	t = append(t, TransitionKind{Name: "scatter", XFade: "dissolve"})
 	for _, n := range strings.Fields(`circlecrop rectcrop distance radial smoothleft smoothright smoothup smoothdown
 		vertopen vertclose horzopen horzclose pixelize diagtl diagtr diagbl diagbr hlslice hrslice vuslice vdslice
 		hblur fadegrays wipetl wipetr wipebl wipebr squeezeh squeezev zoomin fadefast fadeslow hlwind hrwind vuwind
 		vdwind coverleft coverright coverup coverdown revealleft revealright revealup revealdown`) {
-		t = append(t, TransitionKind{n, n})
+		t = append(t, TransitionKind{Name: n, XFade: n, BaseOnly: n == "circlecrop" || n == "rectcrop"})
 	}
 	return t
 }()
@@ -465,7 +468,7 @@ func (r *resolver) resolveTracks(tl *Timeline) {
 			r.d.errorf(CodeInvalid, p.child("kind"), "the first track is `kind: video`; it is the bottom of the picture")
 		default:
 			clips += len(t.Clips)
-			placed[i] = r.placeTrack(tl, p, t, ids)
+			placed[i] = r.placeTrack(tl, p, t, ids, i > 0 && t.Kind == KindVideo)
 			placed[i].Blend = r.trackBlend(p, t, i)
 			tl.Tracks = append(tl.Tracks, placed[i])
 			if i > 0 {
@@ -489,8 +492,8 @@ func (r *resolver) resolveTracks(tl *Timeline) {
 	}
 }
 
-// placeTrack places the clips of one track. ids holds the clip ids already used anywhere in the project.
-func (r *resolver) placeTrack(tl *Timeline, tp fieldPath, t Track, ids map[string]fieldPath) *PlacedTrack {
+// placeTrack places the clips of one track; upper is set for a video track above the first. ids holds the clip ids already used anywhere in the project.
+func (r *resolver) placeTrack(tl *Timeline, tp fieldPath, t Track, ids map[string]fieldPath, upper bool) *PlacedTrack {
 	pt := &PlacedTrack{Name: t.Name, Kind: t.Kind}
 	if len(t.Clips) == 0 {
 		r.d.errorf(CodeEmptyTimeline, tp.child("clips"), "the track has no clips")
@@ -509,7 +512,7 @@ func (r *resolver) placeTrack(tl *Timeline, tp fieldPath, t Track, ids map[strin
 			}
 		}
 		pc := r.placeClip(tl, t.Kind, p, c, end)
-		if pc != nil && c.Transition != nil && !r.join(tl, p, c, pc, prev, i == 0) {
+		if pc != nil && c.Transition != nil && !r.join(tl, p, c, pc, prev, i == 0, upper) {
 			pc = nil
 		}
 		prev = pc
@@ -524,7 +527,7 @@ func (r *resolver) placeTrack(tl *Timeline, tp fieldPath, t Track, ids map[strin
 
 // join starts pc early by the length of its transition, so that it blends with prev. It reports whether the
 // transition is valid.
-func (r *resolver) join(tl *Timeline, p fieldPath, c Clip, pc, prev *PlacedClip, first bool) bool {
+func (r *resolver) join(tl *Timeline, p fieldPath, c Clip, pc, prev *PlacedClip, first, upper bool) bool {
 	tp := p.child("transition")
 	kind := c.Transition.Kind
 	switch {
@@ -536,6 +539,10 @@ func (r *resolver) join(tl *Timeline, p fieldPath, c Clip, pc, prev *PlacedClip,
 		return false
 	case !slices.Contains(transitionKinds, kind):
 		r.d.errorf(CodeTransition, tp.child("kind"), "unknown transition %q; use %s", kind, strings.Join(transitionKinds, ", "))
+		return false
+	case upper && TransitionBaseOnly(kind):
+		r.d.errorf(CodeTransition, tp.child("kind"), "%s paints opaque black where a clip is clear, so it is for the first track only; "+
+			"use another kind above it", kind)
 		return false
 	}
 	length, ok := r.frame(tl, tp.child("length"), c.Transition.Length, true)

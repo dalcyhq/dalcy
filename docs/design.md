@@ -170,7 +170,8 @@ tracks:
   clip starts `length` earlier, so the track gets `length` shorter; later unpinned clips move earlier too. This is
   what ffmpeg's `xfade` and `acrossfade` do. `kind` is `dissolve` (a crossfade), `scatter` (xfade's own `dissolve`,
   which swaps scattered pixels), or the name of another `xfade` transition: wipes, slides, covers, reveals, diagonals, slices, winds, crops,
-  fades to black, white or gray, and more. `dalcy guide` lists them from the code table. A kind has no settings.
+  fades to black, white or gray, and more. `dalcy guide` lists them from the code table. A kind has no settings. `circlecrop` and `rectcrop`
+  paint opaque black outside the picture, so a track above the first refuses them.
   The sound of every kind crosses over the same length, as for a dissolve. A clip with a transition takes no `at`, neither clip may
   be shorter than `length`, `length` is at most 60 s, and the two transitions of one clip may not overlap.
 - **Keyframes.** Any parameter marked "animatable" in the effect catalog takes either a value or a list of
