@@ -53,6 +53,9 @@ func (a *app) graph(ctx context.Context) int {
 	if tl == nil {
 		return code
 	}
+	if code := a.stabilize(ctx, tools, tl); code != exitOK {
+		return code
+	}
 	graphName := filepath.Join(a.workDir(), "graph.txt")
 	loudness, code := a.measureLoudness(ctx, tools, tl)
 	if code != exitOK {
@@ -146,6 +149,9 @@ func (a *app) frameFor(ctx context.Context, command string) (*ffmpeg.Tools, *pro
 	if tl == nil {
 		return nil, nil, 0, nil, code
 	}
+	if code := a.stabilize(ctx, tools, tl); code != exitOK {
+		return nil, nil, 0, nil, code
+	}
 	frame, warnings := frameAt(tl, at)
 	if frame >= tl.Frames() {
 		return nil, nil, 0, nil, a.fail(exitProject, project.CodeRange,
@@ -190,6 +196,9 @@ func (a *app) sheet(ctx context.Context, files []string) int {
 		var code int
 		tools, tl, ds, code = a.load(ctx)
 		if tl == nil {
+			return code
+		}
+		if code = a.stabilize(ctx, tools, tl); code != exitOK {
 			return code
 		}
 		dir = tl.Dir

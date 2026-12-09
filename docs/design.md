@@ -464,6 +464,7 @@ and its test. The first version has these:
 | `fade_in`, `fade_out` | length | alpha as for `opacity`, `afade` |
 | `volume` (clip field) | **dB** | `volume` with `eval=frame` |
 | `audio_eq` | `bands`: up to 8 of `type` (`highpass`, `lowpass`, `peak`), `freq` Hz, and for `peak` `gain` dB and `q` | `equalizer`, `highpass`, `lowpass` |
+| `stabilize` | `smoothing` (time, default 0.5s, at most 5s and 1000 frames), `zoom` (`auto`, or percent from 0 to 50) | `vidstabdetect`, `vidstabtransform` |
 | `denoise` | `strength` (0.01 to 1), `floor` dB (-80 to -20, default -50) | `afftdn` |
 | `duck` (track) | `key` track name, `amount` dB (1 to 40), `attack` ms (default 20), `release` ms (default 400) | `compand`, `sidechaincompress` |
 | `filter` | raw ffmpeg filter text | inserted as written with a validation warning |
@@ -512,6 +513,28 @@ inputs and fails some renders on the pinned FFmpeg) is a later task. The sound e
 count samples of the retimed clip. `verify` does not compare a retimed clip's sound with the source at equal times, so
 it gives no silence warning for it. A word that a caption takes from the clip's media is kept only where it starts
 before the source out point, even when the rounded-up last frame of the clip lasts past it.
+
+### Stabilizing
+
+`stabilize` removes camera shake from an opaque video clip on the first video track, in two passes. Pass 1 plays the
+clip's whole range (`in` to `out`, at the output rate and size) through `vidstabdetect` (shakiness 5, accuracy 15) to
+nowhere, and keeps its motion file in `.dalcy/stab/`. Pass 2 is `vidstabtransform` in the clip's chain, over the same
+whole range and before the other picture effects and the bars, and then the piece that the window needs is cut from
+it. A piece that a `range.cut` leaves therefore moves as in the whole clip. `smoothing` is the time on each side of a
+frame over which the camera path is averaged: longer keeps slow pans and removes slower shake. `zoom: auto` zooms in by
+the least amount that keeps the moving picture inside the frame, and a percent zooms in by that much; the edge a move
+uncovers shows the previous picture. Pass 2 needs the motion file, so `graph`, `still`, `sheet` and `render` run pass 1
+first when it is missing; `check` does not.
+
+The motion file is named by a hash of the media bytes, `in`, `out`, the output size and rate, the detection
+options and the ffmpeg version, followed by the SHA-256 of its own bytes. The graph names that file, so a different
+analysis gives a different graph, and a file whose bytes do not match its name is made again. `smoothing` and `zoom`
+are not part of the key: they only change pass 2.
+
+`check` refuses `stabilize` on a clip that is not a video file, that is on an upper track (its picture is composed
+over transparency), whose file has an alpha channel, that has a `speed` field, or that also has a masked grade (the
+mask window is placed on the fitted picture that stabilizing moves). `smoothing` and `zoom` must be finite numbers
+in range. Tracking, rolling-shutter repair and horizon lock are not done.
 
 ### Sound effects
 

@@ -136,6 +136,13 @@ func checkWindow(tl *project.Timeline, w Window) error {
 	if w.From < 0 || w.From >= w.To || w.To > tl.Frames() {
 		return fmt.Errorf("frames %d-%d are not inside the picture of %d frames", w.From, w.To, tl.Frames())
 	}
+	for _, t := range tl.Tracks {
+		for _, c := range t.Clips {
+			if c.Stabilize != nil && c.Analysis == nil {
+				return fmt.Errorf("clip %s is stabilized but has no analysis", c.Name())
+			}
+		}
+	}
 	return nil
 }
 
@@ -370,6 +377,10 @@ func (g *graph) plainPiece(p piece, base bool, label string) {
 	}
 	scale := fmt.Sprintf("[%d:v:0]%sscale=%d:%d:force_original_aspect_ratio=decrease:force_divisible_by=2:reset_sar=1",
 		g.input(c), head, tl.Width, tl.Height)
+	if c.Stabilize != nil {
+		// Stabilizing needs the clip's whole range, as analyzed, whatever part of it this piece shows.
+		scale = fmt.Sprintf("[%d:v:0]%s,%s", g.input(c), stabSource(tl, c), stabilize(tl, c, p.from-c.Start, frames))
+	}
 	place := fmt.Sprintf("pad=%d:%d:-1:-1:%s,setsar=1,format=%s[%s]", tl.Width, tl.Height, bars, format, label)
 	if len(c.Grades) == 0 {
 		g.chain("%s,%s", scale, place)

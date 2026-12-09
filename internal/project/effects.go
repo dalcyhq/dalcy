@@ -1,6 +1,7 @@
 package project
 
 import (
+	"math"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -99,7 +100,27 @@ type Effects struct {
 	EQ []Band
 	// Denoise is the strength, and DenoiseFloor the noise level in dB that it is set for.
 	Denoise, DenoiseFloor float64
+	// Stabilize removes camera shake from the clip's source picture, or is nil.
+	Stabilize *Stabilize
 }
+
+// Stabilize holds the values of a `stabilize` effect. Smoothing is the number of frames on each side of a frame
+// that the camera path is averaged over. AutoZoom asks for the least zoom that keeps the moving picture inside the
+// frame; otherwise Zoom is the fixed zoom in percent.
+type Stabilize struct {
+	Smoothing int
+	Zoom      float64
+	AutoZoom  bool
+}
+
+// MaxStabilizeZoom is the largest zoom in percent of a `stabilize` effect.
+const MaxStabilizeZoom = 50
+
+// MaxStabilizeFrames is the most frames of smoothing that vidstabtransform accepts.
+const MaxStabilizeFrames = 1000
+
+// MaxStabilizeSmoothing is the longest smoothing, in seconds, of a `stabilize` effect.
+const MaxStabilizeSmoothing = 5
 
 // Band is one filter of an `audio_eq` effect: a `highpass` or `lowpass` at Freq Hz, or a `peak` at Freq Hz that
 // changes the level by Gain dB over a width given by Q.
@@ -263,6 +284,11 @@ func (r *resolver) effects(tl *Timeline, trackKind string, p fieldPath, c Clip, 
 			ok = r.effect(tl, ep, name, body, pc) && ok
 		}
 	}
+	if pc.Stabilize != nil && slices.ContainsFunc(pc.Grades, func(g Grade) bool { return g.Mask != nil }) {
+		// A mask window is placed on the picture as the clip is fitted; stabilizing moves that picture under it.
+		r.d.errorf(CodeEffect, p.child("effects"), "clip %s has stabilize and a masked grade; the window would not move with the picture", pc.Name())
+		ok = false
+	}
 	return ok
 }
 
@@ -352,11 +378,56 @@ func (r *resolver) effect(tl *Timeline, p fieldPath, name string, body any, pc *
 			return false
 		}
 		pc.Denoise = s
+	case "stabilize":
+		return r.stabilize(tl, p, fields, pc)
 	default:
-		r.d.errorf(CodeEffect, p, "unknown effect %q; use transform, opacity, color, curves, lut, fade_in, fade_out, audio_eq or denoise", name)
+		r.d.errorf(CodeEffect, p, "unknown effect %q; use transform, opacity, color, curves, lut, stabilize, fade_in, fade_out, audio_eq or denoise", name)
 		return false
 	}
 	return ok
+}
+
+// stabilize reads the `stabilize` effect: `smoothing` (a time, 0.5s by default) and `zoom` (`auto`, the default, or
+// a percent).
+func (r *resolver) stabilize(tl *Timeline, p fieldPath, fields map[string]any, pc *PlacedClip) bool {
+	if !r.onlyFields(p, fields, "smoothing", "zoom") {
+		return false
+	}
+	if pc.Kind != ClipMedia || pc.Info == nil || pc.Info.Video == nil {
+		r.d.errorf(CodeEffect, p, "stabilize needs a clip of a video file")
+		return false
+	}
+	if pc.Info.Video.HasAlpha() {
+		r.d.errorf(CodeEffect, p, "clip %s plays %s, which has an alpha channel (%s); stabilize works on opaque video only", pc.Name(), pc.Media, pc.Info.Video.PixFmt)
+		return false
+	}
+	if pc.Retime != nil {
+		r.d.errorf(CodeEffect, p, "clip %s has a speed; stabilize does not work on a retimed clip", pc.Name())
+		return false
+	}
+	s := &Stabilize{Smoothing: max(1, tl.FPS/2), AutoZoom: true}
+	if v, set := fields["smoothing"]; set {
+		text, _ := v.(string)
+		n, good := r.frame(tl, p.child("smoothing"), text, true)
+		if !good {
+			return false
+		}
+		if most := min(MaxStabilizeSmoothing*tl.FPS, MaxStabilizeFrames); n < 1 || n > most {
+			r.d.errorf(CodeEffect, p.child("smoothing"), "smoothing lasts from 1 frame to %d frames (at most %ds)", most, MaxStabilizeSmoothing)
+			return false
+		}
+		s.Smoothing = n
+	}
+	if v, set := fields["zoom"]; set && v != "auto" {
+		z, good := number(v)
+		if !good || math.IsNaN(z) || z < 0 || z > MaxStabilizeZoom {
+			r.d.errorf(CodeEffect, p.child("zoom"), "write `auto` or a zoom in percent from 0 to %d", MaxStabilizeZoom)
+			return false
+		}
+		s.Zoom, s.AutoZoom = z, false
+	}
+	pc.Stabilize = s
+	return true
 }
 
 func (r *resolver) color(tl *Timeline, p fieldPath, fields map[string]any, pc *PlacedClip) bool {
