@@ -481,11 +481,12 @@ is how far inside the edge the matte takes to rise from 0 to 1. A hard rectangle
 in the output picture, whatever the size of the clip's own picture, so bars from fitting do not move it.
 
 The matte is made for each frame with `geq` on a copy of the picture, and each masked change is merged with the picture
-as it was by `maskedmerge`. The merge is done on `yuv444p` planes (`yuva444p` with transparency) with the matte copied
-to every plane, so the part the matte leaves out is the unmasked picture. Merging in `gbrp` changes it by a few levels
-on saturated colors. In a 4:2:0 output the chroma is half size, so a pixel beside an edge can show its neighbour's color:
-put an edge on an even pixel to keep it exact. A draft scales the finished picture, so its edges are the full picture's
-edges scaled.
+as it was by `maskedmerge`. The merge is done in 4:2:0, the format the picture is padded and encoded in, and the matte
+is copied to every plane, at half size for chroma. The samples the matte leaves out are not converted, so they come out
+as they went in, whatever their chroma. Merging in `gbrp` or `yuv444p` would resample them. A chroma sample covers
+2×2 pixels, so a pixel beside a hard edge on an odd pixel can show its neighbour's color: put an edge on an even pixel
+to keep it exact. `feather` is a distance in pixels from the edge, found to first order for an ellipse. A draft scales
+the finished picture, so its edges are the full picture's edges scaled.
 
 ### Sound effects
 
@@ -530,7 +531,7 @@ to measure (-70 LUFS).
 |---|---|
 | `maskedmerge` with a gray matte on YUV mixes colour wrongly | Convert both inputs and the matte to `gbrp` first |
 | `blend` modes on YUV give wrong colours | Convert to `gbrp` first |
-| `maskedmerge` on YUV reads a gray matte's chroma planes as they are | Copy the matte to every plane of a `yuv444p` matte with `mergeplanes` ([masks](#masks)) |
+| `maskedmerge` on YUV reads a gray matte's chroma planes as they are | Build the matte in the picture's own format with `mergeplanes`, chroma at half size ([masks](#masks)) |
 | `gblur` animated through `sigma` alone keeps the vertical blur | Animate `sigma` and `sigmaV` together |
 | `pad` after an animated `scale` stops the render | Never `pad` after animated scaling; place the frame with `overlay` |
 | `scale`, `eq`, `volume` evaluate once by default | Always set `eval=frame` when a value is animated |

@@ -9,14 +9,14 @@ import (
 
 // grade applies the clip's color changes to the pad `from` and returns the pad that carries the result. first and
 // frames say which of the clip's frames the pad holds. With keepAlpha the picture's transparency is kept.
-func (g *graph) grade(c *project.PlacedClip, from, label string, first, frames int, keepAlpha bool) string {
+func (g *graph) grade(c *project.PlacedClip, from, label string, first, frames int, keepAlpha bool, align int) string {
 	for i, gr := range c.Grades {
 		name := fmt.Sprintf("%s_g%d", label, i)
 		if gr.Mask == nil {
 			from = g.change(gr, from, name, first, frames, keepAlpha)
 			continue
 		}
-		from = g.masked(gr.Mask, from, name, keepAlpha, func(in string) string {
+		from = g.masked(gr.Mask, from, name, keepAlpha, align, func(in string) string {
 			return g.change(gr, in, name+"_c", first, frames, keepAlpha)
 		})
 	}

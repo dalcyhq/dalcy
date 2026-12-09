@@ -27,7 +27,7 @@ func (g *graph) textPiece(p piece, base bool, label string) {
 		canvas, tl.Width, tl.Height, tl.FPS, p.to-p.from, escape(c.Font), c.Size, letters, escape(c.Text), label)
 	from := label + "_t"
 	if len(c.Grades) > 0 {
-		from = g.grade(c, from, label, p.from-c.Start, p.to-p.from, true)
+		from = g.grade(c, from, label, p.from-c.Start, p.to-p.from, true, 1)
 	}
 	g.chain("[%s]%sformat=%s[%s]", from, flatten, format, label)
 }
