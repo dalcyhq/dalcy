@@ -319,11 +319,18 @@ func programJoin(tl *project.Timeline, n int) (int, bool) {
 	return 0, false
 }
 
+// TruePeakLimit is the true peak in dBTP that a render with output.limiter may not pass.
+const TruePeakLimit = -1.5
+
 // LoudnessTolerance is how far in LU the mix of a render may be from output.loudness.
 const LoudnessTolerance = 1.0
 
 // checkLoudness compares the integrated loudness of the render with output.loudness, when the project sets it.
 func (r *Report) checkLoudness(tl *project.Timeline, m *Measurement) {
+	if tl.Output.Limiter && m.Loudness != nil {
+		r.expect(m.Loudness.TruePeak <= TruePeakLimit, "true_peak", "true peak is %.1f dBTP; output.limiter holds it under %g",
+			m.Loudness.TruePeak, TruePeakLimit)
+	}
 	if tl.Output.Loudness == nil {
 		return
 	}

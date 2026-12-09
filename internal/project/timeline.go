@@ -61,6 +61,8 @@ type ResolvedOutput struct {
 	AudioBitrate string
 	// Loudness is the target loudness in LUFS of the mix, or nil to leave it as mixed.
 	Loudness *float64
+	// Limiter reports whether a limiter holds the mix under LimiterCeiling.
+	Limiter bool
 }
 
 // PlacedTrack is a track whose clips have timeline positions, in timeline order.
@@ -337,6 +339,7 @@ func (r *resolver) resolveOutput(tl *Timeline) {
 		}
 		tl.Output.Loudness = l
 	}
+	tl.Output.Limiter = o.Limiter
 	tl.Output.AudioBitrate = "192k"
 	if o.Audio.Bitrate != "" {
 		if !bitrateRe.MatchString(o.Audio.Bitrate) {

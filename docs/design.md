@@ -491,8 +491,14 @@ track plays out and recovers. The key is named by the track name, which must be 
 mix through `loudnorm` in measuring mode to nowhere, with a graph and log of its own in a directory under `.dalcy/`
 that is removed afterwards. It gives the integrated loudness and the true peak. The render then applies one constant
 gain, `volume=<target - measured>dB`, to the mix: it can raise or lower the level, and it never changes the dynamics.
-There is no limiter, so when the gain would take the true peak over -1.5 dBTP dalcy stops with exit 1 and the
-numbers, and renders nothing. Lower the target or tame the peaks in the edit. The graph holds the gain. `graph` runs
+When the gain would take the true peak over -1.5 dBTP dalcy stops with exit 1 and the numbers, and renders
+nothing: lower the target, tame the peaks in the edit, or set `output.limiter: true`. The limiter (`alimiter`, attack
+5 ms, release 50 ms, run at four times the sample rate so that peaks between samples are limited too, with its
+ceiling 2.5 dB under -1.5 dBTP, for the resampling's ripple and what the AAC encoder adds, which was up to 1.8 dB
+on a full-scale 12 kHz tone) runs last, on
+every render, with or without `loudness`; with it, the gain is not refused and `verify` shows how far the mix
+is from the target after limiting. With `output.limiter`, `verify` also has a `true_peak` check that fails when the
+rendered file passes -1.5 dBTP. The graph holds the gain. `graph` runs
 the first pass too. A draft or a `--range` is not set. A mix with no sound is left as it is. `verify` gets a
 `loudness` check that fails when the file is more than 1 LU from the target, and warns only when the meter has nothing
 to measure (-70 LUFS).
