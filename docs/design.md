@@ -212,6 +212,7 @@ style:
   box: {color: "#000000A0", padding: 16}     # padding in pixels, 0 to 200, 12 if unset
   position: bottom-left                      # top, middle or bottom; then left, center or right
   margin: 48                                 # pixels from the edge, 0 to 1000
+  bar: {color: "#101080C0", height: 150, width: 900, padding: 32}   # a lower third; see below
 ```
 
 Their colors take `#RRGGBB`, `#RRGGBBAA` (alpha last), `white` or `black`. The shadow is a hard copy of the letters
@@ -220,6 +221,15 @@ picture edge and the outermost thing drawn on that edge, so the compiler adds th
 shadow offset towards the edge. `position` also aligns the lines of a multi-line title to the left, center or right.
 A grade colors the outline, shadow and box with the letters. `check` warns when the margin and decoration take more
 than a third of the picture's short side.
+
+`bar` is a rectangle of a set size for a lower third, drawn behind the letters with `drawbox` in the title's own
+filter chain. `height` is required. `width` is the picture width if unset, and then the bar spans the picture and
+`margin` applies only above or below it. `position` and `margin` place the bar, and the letters are centred between
+its top and bottom and aligned to the same horizontal word, `padding` pixels from the bar's edge (a `center` title
+ignores `padding`). The bar does not grow with the text. A title takes a `bar` or a `box`, not both, and a bar needs
+text. `check` warns when the bar does not fit the picture and when it is shorter than the lines of letters.
+The bar is part of the title layer, so `transform`, fades, `opacity` and a grade act on it with the letters.
+`verify` has no check for the bar: it cannot tell the bar from the picture under it on every correct render.
 
 ### Ops
 

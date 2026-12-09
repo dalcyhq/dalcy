@@ -25,6 +25,15 @@ type TextBox struct {
 	Padding *int   `yaml:"padding"`
 }
 
+// TextBar is a rectangle of a set size that `position` and `margin` place, with the letters inside it, as written.
+// A zero Width means the picture's width, and a nil Padding means DefaultBarPadding.
+type TextBar struct {
+	Color   string `yaml:"color"`
+	Height  int    `yaml:"height"`
+	Width   int    `yaml:"width"`
+	Padding *int   `yaml:"padding"`
+}
+
 // Limits of the title styling fields, in output pixels. `dalcy guide` prints them from here.
 const (
 	MaxOutline        = 50
@@ -32,6 +41,8 @@ const (
 	MaxBoxPadding     = 200
 	MaxMargin         = 1000
 	DefaultBoxPadding = 12
+	MaxBarPadding     = 200
+	DefaultBarPadding = 24
 	DefaultDecorColor = "#000000"
 	DefaultPosition   = "middle-center"
 )
@@ -41,6 +52,12 @@ var (
 	PositionVertical   = []string{"top", "middle", "bottom"}
 	PositionHorizontal = []string{"left", "center", "right"}
 )
+
+// TitleBar is a title's bar as resolved. Width 0 is the picture's width. Color is `#RRGGBB` or `#RRGGBBAA`.
+type TitleBar struct {
+	Color                  string
+	Width, Height, Padding int
+}
 
 // TitleLook is how a text clip's outline, shadow, box and placement resolved. The compiler reads it, not the style.
 // Colors are `#RRGGBB` or `#RRGGBBAA`. Vertical is "top", "middle" or "bottom"; Horizontal is "left", "center" or
@@ -55,6 +72,7 @@ type TitleLook struct {
 	BoxPadding           int
 	Vertical, Horizontal string
 	Margin               int
+	Bar                  *TitleBar `json:",omitempty"`
 }
 
 // Styled reports whether any field of the look differs from a plain, centered title.
@@ -120,6 +138,26 @@ func (r *resolver) titleLook(tl *Timeline, sp fieldPath, s TextStyle, pc *Placed
 		}
 		l.BoxColor = color(bp.child("color"), b.Color)
 	}
+	if b := s.Bar; b != nil {
+		bp := sp.child("bar")
+		l.Bar = &TitleBar{Width: b.Width, Height: b.Height, Padding: DefaultBarPadding}
+		if b.Padding != nil {
+			l.Bar.Padding = *b.Padding
+		}
+		switch {
+		case s.Box != nil:
+			bad(bp, "a title takes a `box` or a `bar`, not both")
+		case strings.TrimSpace(pc.Text) == "":
+			bad(bp, "a bar needs text; use a color clip for a bar with nothing written on it")
+		case b.Height < 1 || b.Height > tl.Height:
+			bad(bp.child("height"), "bar height is in pixels, from 1 to the picture height (%d)", tl.Height)
+		case b.Width < 0 || b.Width > tl.Width:
+			bad(bp.child("width"), "bar width is in pixels, from 1 to the picture width (%d); leave it out for the full width", tl.Width)
+		case l.Bar.Padding < 0 || l.Bar.Padding > MaxBarPadding:
+			bad(bp.child("padding"), "bar padding is in pixels, from 0 to %d", MaxBarPadding)
+		}
+		l.Bar.Color = color(bp.child("color"), b.Color)
+	}
 	if s.Position != "" {
 		v, h, found := strings.Cut(s.Position, "-")
 		switch {
@@ -134,7 +172,14 @@ func (r *resolver) titleLook(tl *Timeline, sp fieldPath, s TextStyle, pc *Placed
 		bad(sp.child("margin"), "margin is in pixels, from 0 to %d", MaxMargin)
 	}
 	l = l.visible()
-	if ok && l.Margin+l.reach() > min(tl.Width, tl.Height)/3 {
+	if ok && l.Bar != nil {
+		if x, y, w, h := l.BarRect(tl.Width, tl.Height); x < 0 || y < 0 || x+w > tl.Width || y+h > tl.Height {
+			r.d.warnf(CodeInvalid, sp.child("margin"), "the bar does not fit the picture with this margin")
+		}
+		if lines := strings.Count(pc.Text, "\n") + 1; l.Bar.Height < lines*pc.Size {
+			r.d.warnf(CodeInvalid, sp.child("bar").child("height"), "the bar is shorter than the %d line(s) of %d-pixel letters", lines, pc.Size)
+		}
+	} else if ok && l.Margin+l.reach() > min(tl.Width, tl.Height)/3 {
 		r.d.warnf(CodeInvalid, sp.child("margin"), "margin and decoration take %d pixels from the edge; the title may be pushed off the picture",
 			l.Margin+l.reach())
 	}
@@ -150,6 +195,9 @@ func (l TitleLook) visible() TitleLook {
 	}
 	if invisible(l.ShadowColor) {
 		l.ShadowX, l.ShadowY, l.ShadowColor = 0, 0, ""
+	}
+	if l.Bar != nil && invisible(l.Bar.Color) {
+		l.Bar = nil
 	}
 	if invisible(l.BoxColor) {
 		l.Box, l.BoxColor, l.BoxPadding = false, "", 0
@@ -169,6 +217,31 @@ func (l TitleLook) reach() int {
 		pad = max(pad, l.BoxPadding)
 	}
 	return pad + max(abs(l.ShadowX), abs(l.ShadowY))
+}
+
+// BarRect is the rectangle of the bar on a picture of the given size, which is the only place that decides it.
+// `position` and `margin` place it; a full-width bar starts at 0. Call it only when Bar is set.
+func (l TitleLook) BarRect(width, height int) (x, y, w, h int) {
+	w, h = l.Bar.Width, l.Bar.Height
+	if w == 0 || w > width {
+		w = width
+	}
+	x = (width - w) / 2
+	switch {
+	case w == width:
+	case l.Horizontal == "left":
+		x = l.Margin
+	case l.Horizontal == "right":
+		x = width - w - l.Margin
+	}
+	y = (height - h) / 2
+	switch l.Vertical {
+	case "top":
+		y = l.Margin
+	case "bottom":
+		y = height - h - l.Margin
+	}
+	return x, y, w, h
 }
 
 func abs(n int) int {
