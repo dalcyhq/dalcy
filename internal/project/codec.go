@@ -2,6 +2,7 @@ package project
 
 import (
 	"fmt"
+	"math"
 	"slices"
 	"strconv"
 	"strings"
@@ -60,6 +61,19 @@ type HardwareEncoder struct {
 	Extra []string
 	// MinWidth, MinHeight, MaxWidth and MaxHeight bound the output size.
 	MinWidth, MinHeight, MaxWidth, MaxHeight int
+}
+
+// DraftHeight is the picture height of a draft render, which scales the picture down to it.
+const DraftHeight = 480
+
+// EncodedSize returns the size of the pictures a render encodes: the output size, or for a draft the size
+// `scale=-2:DraftHeight` gives (the width rounded to an even number). Every check of what an encoder will be given
+// reads this one function.
+func EncodedSize(width, height int, draft bool) (int, int) {
+	if !draft || height <= DraftHeight {
+		return width, height
+	}
+	return max(2, int(math.Round(float64(width)*DraftHeight/float64(height)/2))*2), DraftHeight
 }
 
 var nvencPresets = []string{"p7", "p6", "p5", "p4", "p3", "p2", "p1"}

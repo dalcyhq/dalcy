@@ -144,8 +144,11 @@ func (a *app) check(ctx context.Context) int {
 	if tl == nil {
 		return code
 	}
-	if err := compile.HardwareRefusal(ctx, tools, tl); err != nil {
-		return a.fail(exitProject, "hardware", err)
+	// A draft encodes a smaller picture than the full render, so check asks about both.
+	for _, draft := range []bool{false, true} {
+		if err := compile.HardwareRefusal(ctx, tools, tl, draft); err != nil {
+			return a.fail(exitProject, "hardware", err)
+		}
 	}
 	var copied *copyInfo
 	if tl.Output.Copy {
@@ -234,7 +237,7 @@ func (a *app) render(ctx context.Context) int {
 		defer release()
 	}
 
-	if err := compile.HardwareRefusal(ctx, tools, tl); err != nil {
+	if err := compile.HardwareRefusal(ctx, tools, tl, a.draft); err != nil {
 		return a.fail(exitProject, "hardware", err)
 	}
 	if code := a.stabilize(ctx, tools, tl); code != exitOK {

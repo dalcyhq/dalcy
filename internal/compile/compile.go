@@ -35,7 +35,7 @@ type Plan struct {
 const EncoderThreads = 8
 
 // DraftHeight is the picture height of a draft render.
-const DraftHeight = 480
+const DraftHeight = project.DraftHeight
 
 // Options selects what Build renders. The zero value is the whole timeline as the project describes it.
 type Options struct {

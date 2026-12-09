@@ -476,9 +476,16 @@ func (r *resolver) resolveHardware(tl *Timeline, vp fieldPath, vc *VideoCodec, n
 	case vc.NVENC == nil:
 		r.d.errorf(CodeUnsupported, hp, "%s has no NVENC encoder; remove hardware or use %s", vc.Name, nvencCodecs())
 	default:
-		if why := vc.NVENC.Refusal(tl.Width, tl.Height); why != "" {
-			r.d.errorf(CodeInvalid, hp, "%s; remove hardware to encode in software", why)
-			return nil
+		for _, draft := range []bool{false, true} {
+			w, h := EncodedSize(tl.Width, tl.Height, draft)
+			if why := vc.NVENC.Refusal(w, h); why != "" {
+				mode := "the output picture"
+				if draft {
+					mode = fmt.Sprintf("the --draft picture (%dx%d)", w, h)
+				}
+				r.d.errorf(CodeInvalid, hp, "%s for %s; remove hardware to encode in software", why, mode)
+				return nil
+			}
 		}
 		return vc.NVENC
 	}
