@@ -268,6 +268,7 @@ and frames, and the frames of the program.
 | `dalcy deliver --render RECEIPT --out DIR` | Publish the selected full render and its replay bundle together | delivery paths and digests | 7 |
 | `dalcy replay BUNDLE --media-dir DIR --out DIR --json` | Rebuild a delivered cut in a fresh directory and compare it with the recorded result | stage and hash comparisons | 7 |
 | `dalcy init [dir]` | Write a starter `edit.dalcy.yaml` listing the media files found in `dir` | file | 9 |
+| `dalcy export otio` | Write the program as an OpenTimelineIO file | `.otio` JSON | 18 |
 
 The project file is `edit.dalcy.yaml` in the current directory unless `-p <file>` says otherwise. Exit codes:
 0 success, 1 project problems, 2 ffmpeg failed, 3 a verify check failed. When ffmpeg fails, dalcy prints its last
@@ -278,6 +279,37 @@ dalcy writes its working files next to the project in `.dalcy/`: the last full r
 `--draft` go to `.dalcy/preview/`, so a preview never replaces the output file or its graph and command. From task 7, this directory also holds unaccepted
 plans and their previews. Deleting a plan discards its ID. The agent can generate a new plan from the
 operation list and current project.
+
+### Export to OpenTimelineIO
+
+`dalcy export otio [-o FILE] [--force] [--plan ID] [--json]` writes the tracks as an OpenTimelineIO (OTIO) JSON file,
+by default `<project name>.otio` beside the project (`-o` is relative to the project), so an NLE can open the edit.
+It reads the placed timeline, so it needs no render and runs no ffmpeg beyond the media probe. It never replaces a file
+unless `--force` is given. It does not import. Every time is a `RationalTime.1` of whole frames at `output.fps`.
+
+| Dalcy | OTIO |
+|---|---|
+| project | `Timeline.1`, whose `tracks` is a `Stack.1`; `metadata.dalcy` holds the project revision and size |
+| video or audio track | `Track.1` with `kind` `Video` or `Audio`, children in timeline order |
+| media or image clip | `Clip.1` named by the clip id, `source_range` from `in` for the clip's length, `ExternalReference.1` with an absolute `file://` URL |
+| color or text clip | `Clip.1` with a `MissingReference.1`; the text, font, size and color are in `metadata.dalcy` |
+| empty time between clips | `Gap.1` |
+| `dissolve` | `Transition.1` of type `SMPTE_Dissolve` |
+| `wipeleft`, `wiperight`, `wipeup`, `wipedown` | `Transition.1` of type `Custom_Transition`, the kind in `metadata.dalcy.kind` |
+| markers | none; dalcy has none |
+
+dalcy starts the clip after a transition early, so that both play during the overlap of `L` frames, while OTIO items
+keep their own lengths. The export therefore ends the outgoing clip where the incoming clip starts and puts the
+transition between them with `in_offset` 0 and `out_offset` `L`. The outgoing clip's remaining `L` source frames are
+its handle. Every item then sits where dalcy places it, and the track keeps its length.
+
+OTIO has no field for color, curves, lookup tables and masks, `transform`, `opacity`, fades, keyframes, `volume`,
+`audio_eq`, `denoise` and `stabilize`. The export writes them under `metadata.dalcy` on the clip and prints one warning
+for each clip that has some, and for each wipe, to stderr; `--json` lists them as `warnings`. It adds no OTIO effect.
+The linked sound of video clips is not exported yet. Sound clips on audio tracks are.
+
+The export stops with exit 1 and writes nothing for a project with `check` errors, one with `ops`, a clip whose
+`speed` changes its length, or a clip that a transition wholly covers. Speed and ops are follow-up work.
 
 ### Recording and replaying a delivery
 
@@ -786,7 +818,7 @@ Every outside piece hands dalcy a file (JSON keys, a matte video, an audio file)
 - A GUI, a live preview, or playback inside dalcy.
 - 3D, particles, node-based compositing.
 - Rotoscoping by hand.
-- Import from or export to Resolve, Premiere or OpenTimelineIO. A later task may write OTIO, if wanted.
+- Import from or export to Resolve or Premiere, and import from OpenTimelineIO.
 - Smooth optical-flow slow motion beyond `minterpolate`.
 - Color management beyond `zscale`/`colorspace` (no ACES or OpenColorIO).
 - Rendering on more than one machine.
@@ -875,5 +907,5 @@ pass in CI.
 
 After task 10, in order of expected use: qualifiers, speed
 ramps, stabilizing, input seeking for long sources (checked frame by frame against decoding from the start),
-chunked rendering for long timelines, `dalcy ask` (if chosen), OTIO export, external
+chunked rendering for long timelines, `dalcy ask` (if chosen), external
 tracking and mattes.
