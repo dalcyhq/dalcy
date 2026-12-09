@@ -27,6 +27,7 @@ const (
 	CodeMediaFile      = "media_file"
 	CodeNoVideo        = "no_video"
 	CodeUnknownLength  = "unknown_length"
+	CodeNoAudio        = "no_audio"
 	CodeRange          = "range"
 	CodeOverlap        = "overlap"
 	CodeDuplicateID    = "duplicate_id"

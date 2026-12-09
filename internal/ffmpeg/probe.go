@@ -97,7 +97,7 @@ func roundRatio(a, b int64) int {
 }
 
 // cacheVersion changes when Probe describes a file differently, so that older cache entries are not used.
-const cacheVersion = 3
+const cacheVersion = 4
 
 // Prober reads media files with ffprobe and keeps the results in an optional cache directory, keyed by absolute
 // path, size and modification time.
@@ -258,12 +258,15 @@ func writeCache(file string, info *MediaInfo) {
 
 type probeOutput struct {
 	Streams []struct {
-		CodecType     string `json:"codec_type"`
-		CodecName     string `json:"codec_name"`
-		Width         int    `json:"width"`
-		Height        int    `json:"height"`
-		RFrameRate    string `json:"r_frame_rate"`
-		TimeBase      string `json:"time_base"`
+		CodecType   string `json:"codec_type"`
+		CodecName   string `json:"codec_name"`
+		Width       int    `json:"width"`
+		Height      int    `json:"height"`
+		RFrameRate  string `json:"r_frame_rate"`
+		TimeBase    string `json:"time_base"`
+		Disposition struct {
+			AttachedPic int `json:"attached_pic"`
+		} `json:"disposition"`
 		NbFrames      string `json:"nb_frames"`
 		Duration      string `json:"duration"`
 		StartTime     string `json:"start_time"`
@@ -286,7 +289,8 @@ func parseProbe(path string, b []byte) (*MediaInfo, error) {
 	for _, s := range po.Streams {
 		switch s.CodecType {
 		case "video":
-			if info.Video != nil {
+			// Cover art in a sound file is not its picture.
+			if info.Video != nil || s.Disposition.AttachedPic == 1 {
 				continue
 			}
 			num, den := parseRate(s.RFrameRate)

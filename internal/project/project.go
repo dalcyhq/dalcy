@@ -65,6 +65,11 @@ type Clip struct {
 	Out   string `yaml:"out"`
 	At    string `yaml:"at"`
 	Audio *bool  `yaml:"audio"`
+	// Length and Color describe image and color clips.
+	Length string `yaml:"length"`
+	Color  string `yaml:"color"`
+	// Volume is the level of the clip's sound, such as `-12dB`.
+	Volume string `yaml:"volume"`
 }
 
 // source holds a decoded project file with its syntax tree, used to find the line of a path.

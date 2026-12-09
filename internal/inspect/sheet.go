@@ -63,7 +63,7 @@ func TimelineSheet(tl *project.Timeline, files SheetFiles) (*Sheet, error) {
 	}
 	var g strings.Builder
 	g.WriteString(graph)
-	fmt.Fprintf(&g, "[all]select='not(mod(n,%d))',", step)
+	fmt.Fprintf(&g, ";\n[all]select='not(mod(n,%d))',", step)
 	writeGrid(&g, tiles, files, tl.Width, tl.Height)
 	return &Sheet{Plan: pngPlan(args, g.String(), files.Graph, files.Output), Tiles: tiles}, nil
 }
@@ -139,21 +139,17 @@ func writeGrid(g *strings.Builder, tiles []Tile, files SheetFiles, width, height
 	fmt.Fprintf(g, ",tile=%dx%d:padding=4:margin=4[outv]\n", columns, rows)
 }
 
+// clipAt names the clips on screen at a frame, from the bottom track up.
 func clipAt(tl *project.Timeline, frame int) string {
-	for _, c := range tl.Clips() {
-		if frame >= c.Start && frame < c.End() {
-			return clipName(c)
+	var names []string
+	for _, t := range tl.Tracks {
+		for _, c := range t.Clips {
+			if t.Kind == project.KindVideo && frame >= c.Start && frame < c.End() {
+				names = append(names, c.Name())
+			}
 		}
 	}
-	return ""
-}
-
-// clipName names a clip by its id, or else by its place in the project file.
-func clipName(c *project.PlacedClip) string {
-	if c.ID != "" {
-		return c.ID
-	}
-	return c.Path
+	return strings.Join(names, " + ")
 }
 
 func divUp(a, b int) int { return (a + b - 1) / b }
