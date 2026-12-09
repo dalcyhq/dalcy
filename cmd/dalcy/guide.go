@@ -136,10 +136,17 @@ func schemaText() (string, error) {
 	}
 	b.WriteString(" " + strings.Join(limits, "; ") + ".")
 	fmt.Fprintf(&b, "\n\nA keyframe's `ease` is one of %s.\n\n", backticked(project.Easings()))
-	for _, n := range []string{"keyframe", "audio_eq.band", "mask", "mask.qualifier", "mask.window", "balance.zone", "layer.color"} {
+	for _, n := range []string{"keyframe", "audio_eq.band", "mask", "mask.qualifier", "mask.window", "key.garbage", "balance.zone", "layer.color"} {
 		fmt.Fprintf(&b, "- `%s` takes %s\n", n, backticked(project.NestedFields(n)))
 	}
 	fmt.Fprintf(&b, "\nThe `mask.window` fields that take keyframes, in whole pixels, are %s.\n", backticked(project.WindowKeyedFields()))
+	fmt.Fprintf(&b, "\nThe `garbage` field of `chroma_key` and `luma_key` is a garbage matte: a window, placed like a `mask` window, "+
+		"whose outside the key clears. `invert: true` clears the inside instead. Its fields that take keyframes are the "+
+		"window's, %s; `feather` softens the edge inside the window. On a 1920x1080 picture, a rectangle at x 480, y 0, 960 by 1080 gives `%s`, which runs after the key's own "+
+		"filters and sets the alpha. The window must have a size and lie inside the output picture.\n",
+		backticked(project.WindowKeyedFields()), compile.GarbageFilter(&project.Timeline{Width: 1920, Height: 1080, FPS: 25}, &project.ClipKey{Garbage: &project.Mask{
+			Window: &project.Window{X: project.Curve{{Value: 480}}, Y: project.Curve{{Value: 0}}, W: project.Curve{{Value: 960}},
+				H: project.Curve{{Value: 1080}}}}}, 0))
 	fmt.Fprintf(&b, "\n## Title style\n\nA text clip's `style` takes the fields above. Sizes are in output pixels. "+
 		"`outline.width` is 1 to %d. `shadow.x` and `shadow.y` are -%d to %d, not both 0. `box.padding` is 0 to %d "+
 		"(default %d). `margin` is 0 to %d, the gap from the picture edge. The three colors take `#RRGGBB`, "+

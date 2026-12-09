@@ -25,6 +25,9 @@ type ClipKey struct {
 	// Spill is how much of the key color's cast, on the pixels that are kept, is taken out: 0 for none, 1 for all that
 	// despill removes.
 	Spill float64
+	// Garbage is the garbage matte: the window of the picture the key keeps, or with Invert the window it clears. Nil for
+	// none. Its window is placed as the window of a mask is, in output pixels, with keys counted in the clip's frames.
+	Garbage *Mask `json:",omitempty"`
 }
 
 // Defaults and limits of a chroma key.
@@ -54,7 +57,7 @@ func (k *ClipKey) rgb() (r, g, b uint64) {
 }
 
 // chromaKey reads `chroma_key: {color, similarity, softness, spill}` of a clip.
-func (r *resolver) chromaKey(p fieldPath, fields map[string]any, pc *PlacedClip) bool {
+func (r *resolver) chromaKey(tl *Timeline, p fieldPath, fields map[string]any, pc *PlacedClip) bool {
 	if !r.onlyFields(p, fields, fieldSets["chroma_key"]...) {
 		return false
 	}
@@ -82,6 +85,7 @@ func (r *resolver) chromaKey(p fieldPath, fields map[string]any, pc *PlacedClip)
 		r.d.errorf(CodeEffect, p.child("spill"), "spill removes a green or blue cast; the key color %s is neither", k.Color)
 		ok = false
 	}
+	ok = r.garbage(tl, p, fields, k, pc) && ok
 	pc.Key = k
 	return ok
 }
@@ -113,7 +117,7 @@ func (r *resolver) keyCoding(p fieldPath, k *ClipKey, pc *PlacedClip) bool {
 }
 
 // lumaKey reads `luma_key: {luma, tolerance, softness}` of a clip. `luma` is required.
-func (r *resolver) lumaKey(p fieldPath, fields map[string]any, pc *PlacedClip) bool {
+func (r *resolver) lumaKey(tl *Timeline, p fieldPath, fields map[string]any, pc *PlacedClip) bool {
 	if !r.onlyFields(p, fields, fieldSets["luma_key"]...) || !r.keyable(p, "luma_key", pc) {
 		return false
 	}
@@ -133,8 +137,45 @@ func (r *resolver) lumaKey(p fieldPath, fields map[string]any, pc *PlacedClip) b
 	}{{"luma", &k.Level, 0, 1}, {"tolerance", &k.Tolerance, 0, 1}, {"softness", &k.Softness, 0, 1}} {
 		ok = r.keyNumber(p.child(f.name), fields, f.name, f.to, f.lo, f.hi) && ok
 	}
+	ok = r.garbage(tl, p, fields, k, pc) && ok
 	pc.Key = k
 	return ok
+}
+
+// garbage reads `garbage: {shape, x, y, w, h, feather, invert}` of a key into k. The fields are those of a mask window,
+// whose reader checks them, and `invert`: false keeps the window's inside and clears the rest, true clears the inside. A
+// window has a size above 0 and lies inside the output picture, so none is empty.
+func (r *resolver) garbage(tl *Timeline, p fieldPath, fields map[string]any, k *ClipKey, pc *PlacedClip) bool {
+	raw, set := fields["garbage"]
+	if !set {
+		return true
+	}
+	gp := p.child("garbage")
+	body, _ := raw.(map[string]any)
+	if len(body) == 0 {
+		r.d.errorf(CodeEffect, gp, "garbage takes the fields of a window and invert")
+		return false
+	}
+	window := make(map[string]any, len(body))
+	for name, v := range body {
+		if name != "invert" {
+			window[name] = v
+		}
+	}
+	m := &Mask{}
+	if v, set := body["invert"]; set {
+		var good bool
+		if m.Invert, good = v.(bool); !good {
+			r.d.errorf(CodeInvalid, gp.child("invert"), "write true or false")
+			return false
+		}
+	}
+	var ok bool
+	if m.Window, ok = r.window(tl, gp, window, pc.Length()); !ok {
+		return false
+	}
+	k.Garbage = m
+	return true
 }
 
 // keyNumber reads the constant value of a key field into to when the field is present, and says why it is wrong when it

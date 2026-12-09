@@ -475,9 +475,9 @@ func (r *resolver) effect(tl *Timeline, p fieldPath, name string, body any, pc *
 	case "video_denoise":
 		return r.videoDenoise(p, fields, pc)
 	case "chroma_key":
-		return r.chromaKey(p, fields, pc)
+		return r.chromaKey(tl, p, fields, pc)
 	case "luma_key":
-		return r.lumaKey(p, fields, pc)
+		return r.lumaKey(tl, p, fields, pc)
 	default:
 		r.d.errorf(CodeEffect, p, "unknown effect %q; use %s", name, strings.Join(EffectNames, ", "))
 		return false

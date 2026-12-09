@@ -622,8 +622,8 @@ and its test. The first version has these:
 | `fade_in`, `fade_out` | length | alpha as for `opacity`, `afade` |
 | `volume` (clip field) | **dB** | `volume` with `eval=frame` |
 | `audio_eq` | `bands`: up to 8 of `type` (`highpass`, `lowpass`, `peak`), `freq` Hz, and for `peak` `gain` dB and `q` | `equalizer`, `highpass`, `lowpass` |
-| `chroma_key` | `color` (#RRGGBB), `similarity` (0.01 to 0.5, default 0.1), `softness` (0 to 0.5, default 0.05), `spill` (0 to 1, default 0) | `chromakey`, `despill` |
-| `luma_key` | `luma` (0 to 1), `tolerance` (0 to 1, default 0.1), `softness` (0 to 1, default 0.05) | `lumakey` |
+| `chroma_key` | `color` (#RRGGBB), `similarity` (0.01 to 0.5, default 0.1), `softness` (0 to 0.5, default 0.05), `spill` (0 to 1, default 0), `garbage` | `chromakey`, `despill`, `geq` |
+| `luma_key` | `luma` (0 to 1), `tolerance` (0 to 1, default 0.1), `softness` (0 to 1, default 0.05), `garbage` | `lumakey`, `geq` |
 | `stabilize` | `smoothing` (time, default 0.5s, at most 5s and 1000 frames), `zoom` (`auto`, or percent from 0 to 50) | `vidstabdetect`, `vidstabtransform` |
 | `hum` | `freq` (50 or 60), `harmonics` (1 to 8, default 4), `width` Q (5 to 100, default 30) | `bandreject`, one per multiple |
 | `denoise` | `method` (`fft`, default, or `nlm`), `strength` (0.01 to 1), `floor` dB (-80 to -20, default -50; `fft` only) | `afftdn`, `anlmdn` |
@@ -739,6 +739,19 @@ the white of the source whether it is coded in limited range (16 and 235) or ful
 its BT.601 luma whatever matrix the source is coded in. `luma` is required. `tolerance` is how far from `luma` a pixel is still cleared and `softness` the width of
 the ramp past that. `luma: 0` with a tolerance clears the shadows of a shot on black, and `luma: 1` the highlights of one on
 white. A luma key is constant too and has no spill.
+
+Either key takes a `garbage` matte, a window of the picture the key keeps, so that what lies outside it is cleared whatever
+the key found there: `garbage: {shape: rect, x: 400, y: 0, w: 1100, h: 1080, feather: 12}`. Its fields are those of a
+`mask` window (`shape`, `x`, `y`, `w`, `h`, `feather`), placed in output pixels, with `x`, `y`, `w` and `h` taking keyframes
+counted in the clip's frames, so the matte can follow a moving subject. `invert: true` clears the inside of the window
+instead, which drops something that stands within the frame. The window has a size and lies inside the output picture, so no
+window is empty. An unfeathered rectangle over the whole picture changes nothing, and the same rectangle inverted clears all of it; a
+feather fades the picture's own edge too. The matte
+multiplies the key's alpha: one `geq` on the alpha plane, after the key and its despill, copies the other planes as they are
+and gives the pixels inside the window the alpha the key left and the pixels outside it 0, with a linear ramp inside the
+edge as wide as `feather`. The keys are counted from the clip's own frames, as a mask's are, so a cut or a part of a chunked
+render shows the window where the whole render has it. `key_coverage` measures the key without the matte, so a bad key is
+not hidden by a tight window. The matte is a rectangle or an ellipse; a shape drawn by hand is not taken.
 
 The key works on the clip's fitted picture, after the speed and the scale and before the bars and the grades, so the
 grades, `transform`, `opacity` and the fades act on the picture that is left, and the bars and gaps stay transparent. The
