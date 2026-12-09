@@ -173,8 +173,11 @@ tracks:
   pixels on each side (the interpolator's limit). One table, `project.SmoothRules`, holds these rules; the check and
   the render both run it, and the guide lists it. The fitted size is measured by running the render's own scale on
   the file's first frame, so a pixel aspect ratio or a rotation counts as it renders.
-  The check also decodes every frame of the file, which has at most 3600 frames, and refuses a change of picture size or
-  rotation that comes before 2 frames past the clip's end (the size change is measured; the rotation change is a precaution that no run has measured): FFmpeg rebuilds its filters at a change and counts frames
+  The check also decodes every frame of the file, which has at most 3600 frames, and refuses a clip when any member of
+  `ffmpeg.PictureMembers` (size, pixel format, color matrix, color range, chroma location, and as precautions that no
+  run measured: primaries, transfer, pixel aspect ratio, field order, rotation) changes before 2 frames past the clip's
+  end. The list starts from what FFmpeg's input-change check reads (`send_frame` in fftools/ffmpeg_filter.c). FFmpeg
+  rebuilds its filters at a change and counts frames
   again, so the clip would get the wrong frames. Output frame j
   shows the source at j*P/Q (the speed is P/Q), made by `minterpolate` from the two source frames around it. The
   source frames are put on the stretched time line before the scale and interpolated after it, at the output size.

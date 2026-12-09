@@ -6,6 +6,7 @@ import (
 	"math"
 	"path/filepath"
 	"slices"
+	"strings"
 
 	"github.com/dalcyhq/dalcy/internal/ffmpeg"
 )
@@ -108,10 +109,10 @@ var SmoothRules = []SmoothRule{
 		}
 		return ""
 	}},
-	{"constant picture", fmt.Sprintf("one picture size and rotation from the start of the file to %d frames after the clip's end", SmoothChangeMargin),
+	{"constant picture", fmt.Sprintf("the same %s in every frame, from the start of the file to %d frames after the clip's end", pictureMemberNames(), SmoothChangeMargin),
 		func(pc *PlacedClip) string {
 			if pc.PictureChange != "" {
-				return fmt.Sprintf("needs one picture size and rotation from the start of its file to %d frames after the clip's end, because FFmpeg rebuilds its filters at a change and counts frames again; %s: %s", SmoothChangeMargin, pc.Name(), pc.PictureChange)
+				return fmt.Sprintf("needs the same picture in every frame from the start of its file to %d frames after the clip's end, because FFmpeg rebuilds its filters at a change and counts frames again; %s: %s", SmoothChangeMargin, pc.Name(), pc.PictureChange)
 			}
 			return ""
 		}},
@@ -124,6 +125,15 @@ var SmoothRules = []SmoothRule{
 			return fmt.Sprintf("needs a picture of at least %d pixels on each side after it is fitted to the output size; %s fits to %dx%d",
 				MinSmoothSide, pc.Name(), pc.FitW, pc.FitH)
 		}},
+}
+
+// pictureMemberNames lists the members of the tuple the scan compares, for the rule's limit.
+func pictureMemberNames() string {
+	var names []string
+	for _, m := range ffmpeg.PictureMembers {
+		names = append(names, m.Name)
+	}
+	return strings.Join(names, ", ")
 }
 
 // smoothFileFrames is the number of frames the file's video stream holds, as the container counts them, or as its
