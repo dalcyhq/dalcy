@@ -34,8 +34,8 @@ func (e *Error) Error() string {
 }
 
 var (
-	srtTimeRe = regexp.MustCompile(`^(\d{2,}):([0-5]\d):([0-5]\d),(\d{3})$`)
-	vttTimeRe = regexp.MustCompile(`^(?:(\d{2,}):)?([0-5]\d):([0-5]\d)\.(\d{3})$`)
+	srtTimeRe = regexp.MustCompile(`^(\d{2}):([0-5]\d):([0-5]\d),(\d{3})$`)
+	vttTimeRe = regexp.MustCompile(`^(?:(\d{2}):)?([0-5]\d):([0-5]\d)\.(\d{3})$`)
 	tagRe     = regexp.MustCompile(`<[^>]*>|<`)
 	okTags    = map[string]struct{}{"<i>": {}, "</i>": {}, "<b>": {}, "</b>": {}, "<u>": {}, "</u>": {}}
 )
@@ -129,6 +129,10 @@ func parseBlock(block []string, first, n int, vtt bool) (Cue, error) {
 		if _, ok := okTags[tag]; !ok {
 			return fail(first+at+1, "unknown tag %s; only <i>, <b> and <u> are supported", tag)
 		}
+	}
+	// SubRip has no character references, so a WebVTT file's &amp; or &lt; would be drawn as written. They are refused.
+	if vtt && strings.Contains(text, "&") {
+		return fail(first+at+1, "WebVTT character references are not supported, so the text may not contain &")
 	}
 	return Cue{Number: n, Line: first, From: from, To: to, Text: text}, nil
 }
