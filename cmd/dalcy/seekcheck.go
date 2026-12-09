@@ -16,12 +16,12 @@ import (
 )
 
 // seekCheckVersion changes when the check compares something else, so that older cached results are not used.
-const seekCheckVersion = 1
+const seekCheckVersion = 2
 
-// checkSeeks refuses the seek of every clip that does not show the same frames with it. The file's timestamp at the
-// seek point must be where the rate puts it; then the first frames of the clip are decoded from the seek point and
-// from the start, through the same filters, and must hash the same. The second check costs a decode of the file up to
-// the clip, once: the result is kept in the project's probe cache.
+// checkSeeks lets a clip seek only when it shows the same frames with it. The file's timestamp at the seek point must
+// be where the rate puts it; then five frames spread over the clip, made by the clip's own filters, are decoded from the
+// seek point and from the start, and must hash the same. The second check costs a decode of the file up to the clip and
+// through it, once: the result is kept in the project's probe cache.
 func (a *app) checkSeeks(ctx context.Context, tools *ffmpeg.Tools, prober *ffmpeg.Prober, tl *project.Timeline) {
 	for _, t := range tl.Tracks {
 		for _, c := range t.Clips {
@@ -36,13 +36,15 @@ func (a *app) checkSeeks(ctx context.Context, tools *ffmpeg.Tools, prober *ffmpe
 			}
 			if !a.seekCheck(ctx, tools, tl, c, frame) {
 				c.SeekRefusal = "seek check failed"
+				continue
 			}
+			c.SeekOK = true
 		}
 	}
 }
 
-// seekCheck reports whether the first frames of c are the same decoded from its seek point and from the start. A
-// failure to run either decode counts as a difference.
+// seekCheck reports whether five frames of c are the same decoded from its seek point and from the start. A failure to
+// run either decode counts as a difference.
 func (a *app) seekCheck(ctx context.Context, tools *ffmpeg.Tools, tl *project.Timeline, c *project.PlacedClip, frame int) bool {
 	cache := a.seekCheckCache(tl, c, frame)
 	if b, err := os.ReadFile(cache); err == nil {
@@ -78,7 +80,8 @@ func (a *app) seekCheckCache(tl *project.Timeline, c *project.PlacedClip, frame 
 		return ""
 	}
 	abs, _ := filepath.Abs(path)
-	h := sha256.Sum256(fmt.Appendf(nil, "%d\x00%s\x00%d\x00%d\x00%d\x00%d\x00%d\x00%dx%d", seekCheckVersion, abs, st.Size(), st.ModTime().UnixNano(),
-		frame, c.In, tl.FPS, tl.Width, tl.Height))
+	// The revision names the project's bytes, which decide the clip's filters.
+	h := sha256.Sum256(fmt.Appendf(nil, "%d\x00%s\x00%d\x00%d\x00%s\x00%s\x00%d", seekCheckVersion, abs, st.Size(),
+		st.ModTime().UnixNano(), tl.Revision, c.Path, frame))
 	return filepath.Join(a.dir(), a.workDir(), "probe", "seek-"+hex.EncodeToString(h[:16]))
 }

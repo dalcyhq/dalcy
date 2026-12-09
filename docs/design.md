@@ -23,10 +23,12 @@ The driving agent makes creative decisions. Speech-to-text runs in a separate wh
   Pass the graph to FFmpeg 9.1 with `-/filter_complex <file>`.
 - Snap source cuts and timeline times to the output frame grid. At 25 fps a 0.1 s cut falls between frames.
   Rounding 1,000 such cuts to three frames each gives 120 s of picture.
-- Convert to the output rate and trim by frame number, counted from a source frame that starts on the output grid
-  (see [Input seeking](#input-seeking)). Seeking by seconds anywhere else can shift the grid or shorten the output. For a 25 fps source at 24 fps output, `in: 3.125s` starts at output
-  frame 75. A 12-frame cut must select the same source frames as `fps=24,trim=start_frame=75:end_frame=87`.
-- Use one input per clip, plus a second input of the same file for the sound of a clip whose picture seeks, and measure memory against clip count. Sharing a source with `split` can buffer decoded
+- Convert to the output rate and trim by frame number, counted from the first source frame, or from a seek frame that
+  starts on the output grid (see [Input seeking](#input-seeking)). Seeking by seconds anywhere else can shift the grid
+  or shorten the output. For a 25 fps source at 24 fps output, `in: 3.125s` starts at output frame 75. A 12-frame cut
+  must select the same source frames as `fps=24,trim=start_frame=75:end_frame=87`.
+- Use one input per clip, plus a second input of the same file for the sound of a clip whose picture seeks, and
+  measure memory against clip count. Sharing a source with `split` can buffer decoded
   frames until every branch reads them. The distance between source ranges affects the memory requirement.
 - Check the picture as well as the FFmpeg exit code. Test mask and blend colors, both blur axes and
   `showspectrumpic` frequency positions with `start` and `stop`. Tracking and AI masks come from external tools.
@@ -184,7 +186,7 @@ tracks:
 
 | Kind | Fields | ffmpeg source |
 |---|---|---|
-| Media clip | `media`, `in`, `out` | the file, one input per clip |
+| Media clip | `media`, `in`, `out`, `seek` | the file, one input per clip |
 | Image clip | `media` (PNG/JPEG), `length` | the file with `-loop 1` |
 | Text clip | `text`, `length`, `style` | `drawtext` on a `color` source: black on the first track, clear above |
 | Color clip | `color: "#202020"`, `length` | `color` source |
@@ -445,20 +447,25 @@ The container duration is never used: it also covers sound that runs past the pi
 ### Input seeking
 
 Decoding from the start costs time on long sources: a cut 30 minutes into a file would decode those 30 minutes first.
-A clip's picture input is therefore opened with `-ss` when all of these hold, and a seeked render shows the same
-frames and sound as one that decodes from the start:
+A clip with `seek: true` opens its picture input with `-ss` instead, when the checks below pass. Without `seek: true`
+a clip always decodes from the start. Set it only for a source the author knows has one frame format and a constant
+rate from its first frame: no change of frame size, no lead-in that differs from the rest, no gaps in its timestamps.
+
+Checks, in order. A clip that fails one decodes from the start, with the reason in the note below, and is not an error.
 
 - The clip starts at least 12 s into its file, so the seek point is at least 10 s in. The seek point is 2 s before the
   clip's first source frame.
 - The container is MP4 or Matroska, the two whose seeking is tested against decoding from the start.
 - The source has a constant frame rate, its first picture frame has timestamp 0, and its time base holds each frame
   time exactly. 24 fps in Matroska's millisecond time base does not.
-- The frame at the seek point has the timestamp that the rate gives (read with `ffmpeg -copyts` after the seek). A
-  file whose frame times are shifted there keeps its rates and length but would move the output frame grid.
 - The clip is not stabilized (its analysis reads the whole range from the start).
-- The seek check passes: the first three frames of the clip, decoded from the seek point and from the start through the
-  same filters, have the same hashes. The check decodes the file up to the clip once, 4 s for a clip 29 minutes into a
-  640x360 file, and keeps the result in `.dalcy/probe`. A failure is a full decode with the note `seek check failed`.
+- The frame at the seek point has the timestamp that the rate gives (read with `ffmpeg -copyts` after the seek).
+- The seek check passes: five frames of the clip (its first, quarter, middle, three-quarter and last), made by the clip's
+  own filters, are decoded from the seek point and from the start and have the same hashes. The check decodes the file
+  up to the clip and through it once, 4 s for a clip 29 minutes into a 640x360 file, and keeps the result in
+  `.dalcy/probe` for the same file, project and clip. A failure is a full decode with the note `seek check failed`.
+
+Every command that reads the project runs these checks before a clip seeks.
 
 The seek point is the largest output frame `k` not after that margin for which `k` frames last a whole number of source
 frames, so the output frame grid does not move. `-ss` is half a source frame early, so that source frame is the first

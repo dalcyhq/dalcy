@@ -205,7 +205,15 @@ type graph struct {
 	tl     *project.Timeline
 	inputs []input
 	notes  []string
+	// force makes pictureInput seek or not whatever the clip says, for the seek check.
+	force int
 }
+
+const (
+	forceNone = iota
+	forceSeek
+	forceFull
+)
 
 // input is one ffmpeg input: a clip's file, opened at seek when that is not nil.
 type input struct {
@@ -227,8 +235,17 @@ func (g *graph) input(c *project.PlacedClip) int { return g.open(c, nil) }
 // pictureInput returns the index of the input that the clip's picture is read from, with the seek that was chosen
 // for it, or nil when the picture is decoded from the first frame.
 func (g *graph) pictureInput(c *project.PlacedClip) (int, *seek) {
-	s, reason := seekPoint(g.tl, c)
-	if c.Kind == project.ClipMedia && c.Info != nil && c.Info.Video != nil {
+	var s *seek
+	var reason string
+	switch g.force {
+	case forceNone:
+		s, reason = seekPoint(g.tl, c)
+	case forceSeek:
+		if frame, ss, why := SeekStart(g.tl, c); why == "" {
+			s = &seek{frame, ss}
+		}
+	}
+	if g.force == forceNone && c.Kind == project.ClipMedia && c.Info != nil && c.Info.Video != nil {
 		note := seekNote(c, s, reason, g.tl.FPS)
 		if !slices.Contains(g.notes, note) {
 			g.notes = append(g.notes, note)

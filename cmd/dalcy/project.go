@@ -97,7 +97,7 @@ func (a *app) load(ctx context.Context) (*ffmpeg.Tools, *project.Timeline, []pro
 		ds = []project.Diagnostic{}
 	}
 	tl.FullDecode = a.fullDecode
-	if a.seeking && !tl.FullDecode {
+	if !tl.FullDecode {
 		a.checkSeeks(ctx, tools, prober, tl)
 	}
 	return tools, tl, ds, exitOK

@@ -67,8 +67,6 @@ type app struct {
 	draft bool
 	// fullDecode is --full-decode of render, graph, still and sheet.
 	fullDecode bool
-	// seeking is set for the commands that build a plan, which check each clip's seek before using it.
-	seeking bool
 	// at is still's --at.
 	at string
 	// threshold, noise, minSilence and model are the flags of scenes, silence and transcribe.
@@ -147,7 +145,6 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		fs.StringVar(&a.project, "p", project.DefaultFile, "project file")
 	}
 	if slices.Contains([]string{"render", "graph", "still", "sheet"}, command) {
-		a.seeking = true
 		fs.BoolVar(&a.fullDecode, "full-decode", false, "decode every source from its first frame, without seeking")
 	}
 	switch command {

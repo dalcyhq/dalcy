@@ -2,7 +2,7 @@ package compile
 
 import (
 	"fmt"
-	"strconv"
+	"slices"
 	"strings"
 
 	"github.com/dalcyhq/dalcy/internal/ffmpeg"
@@ -47,6 +47,8 @@ func SeekStart(tl *project.Timeline, c *project.PlacedClip) (int, float64, strin
 	switch {
 	case tl.FullDecode:
 		return 0, 0, "--full-decode"
+	case !c.Seek:
+		return 0, 0, "seek is not set on the clip"
 	case c.Kind != project.ClipMedia || v == nil:
 		return 0, 0, "not a video file"
 	case c.Stabilize != nil:
@@ -81,8 +83,11 @@ func SourceFrameTicks(tl *project.Timeline, v *ffmpeg.VideoStream, frame int) in
 // seekPoint returns the seek chosen for c, or nil and the reason the picture decodes from the start.
 func seekPoint(tl *project.Timeline, c *project.PlacedClip) (*seek, string) {
 	frame, ss, reason := SeekStart(tl, c)
-	if reason == "" {
+	if reason == "" && !c.SeekOK {
 		reason = c.SeekRefusal
+		if reason == "" {
+			reason = "the seek was not checked"
+		}
 	}
 	if reason != "" {
 		return nil, reason
@@ -105,24 +110,24 @@ func seekNote(c *project.PlacedClip, s *seek, reason string, fps int) string {
 	return fmt.Sprintf("clip %s: seek to frame %d (%.3f s)", c.Name(), s.frame, float64(s.frame)/float64(fps))
 }
 
-// seekCheckFrames is how many frames SeekCheckArgs compares.
-const seekCheckFrames = 3
-
-// SeekCheckArgs returns the ffmpeg arguments, run in the project directory, that print the hashes of the first
-// seekCheckFrames frames c shows, through the filters that precede the clip's first cut, with the input opened at the
-// seek point or, when seeked is false, from the start. SeekStart must have chosen a seek for c. The two outputs are equal
-// when the seek keeps the clip's frames.
+// SeekCheckArgs returns the ffmpeg arguments, run in the project directory, that print the hashes of five frames of
+// the clip: its first, quarter, middle, three-quarter and last frame, as the clip's own filters make them. The input is
+// opened at the seek point, or from the start when seeked is false. SeekStart must have chosen a seek for c. The two
+// outputs are equal when the seek keeps the clip's frames.
 func SeekCheckArgs(tl *project.Timeline, c *project.PlacedClip, seeked bool) []string {
-	frame, ss, _ := SeekStart(tl, c)
-	args := []string{"-hide_banner", "-nostdin", "-v", "error"}
+	g := &graph{tl: tl, force: forceFull}
 	if seeked {
-		args = append(args, "-ss", strconv.FormatFloat(ss, 'f', 6, 64))
-	} else {
-		frame = 0
+		g.force = forceSeek
 	}
-	in := c.In - frame
-	filters := fmt.Sprintf("setpts=PTS-STARTPTS,fps=%d,trim=start_frame=%d:end_frame=%d,setpts=PTS-STARTPTS,"+
-		"scale=%d:%d:force_original_aspect_ratio=decrease:force_divisible_by=2:reset_sar=1", tl.FPS, in, in+seekCheckFrames, tl.Width, tl.Height)
-	return append(args, "-i", FileArg(c.File), "-map", "0:v:0", "-vf", filters, "-frames:v", strconv.Itoa(seekCheckFrames),
-		"-f", "framemd5", "-")
+	g.videoPiece(piece{clip: c, from: c.Start, to: c.End()}, true, "v")
+	length := c.End() - c.Start
+	var pick []string
+	for _, n := range []int{0, length / 4, length / 2, 3 * length / 4, length - 1} {
+		if e := fmt.Sprintf("eq(n,%d)", n); !slices.Contains(pick, e) {
+			pick = append(pick, e)
+		}
+	}
+	g.chain("[v]select='%s',setpts=N[o]", strings.Join(pick, "+"))
+	args := append([]string{"-v", "error"}, g.inputArgs()...)
+	return append(args, "-filter_complex", g.String(), "-map", "[o]", "-fps_mode", "passthrough", "-f", "framemd5", "-")
 }
