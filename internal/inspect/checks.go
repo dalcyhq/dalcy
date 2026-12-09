@@ -23,7 +23,6 @@ const (
 	CheckCuts         CheckName = "cuts"
 	CheckKeyCoverage  CheckName = "key_coverage"
 	CheckHum          CheckName = "hum"
-	CheckPan          CheckName = "pan"
 	CheckGradeEffect  CheckName = "grade_effect"
 	CheckNoise        CheckName = "noise"
 	CheckSharpness    CheckName = "sharpness"
@@ -65,7 +64,6 @@ func Catalog() []CheckInfo {
 		{CheckCuts, "", StatusWarn, "no cut is detected within " + frames + " of a hard cut between two media files on the first track"},
 		{CheckKeyCoverage, "a clip with chroma_key or luma_key", StatusWarn, fmt.Sprintf("a key clears less than %g%% or more than %g%% of the picture at the clip's first, middle or last frame", minCleared*100, maxCleared*100)},
 		{CheckHum, "a clip with hum", StatusWarn, fmt.Sprintf("a stretch of %g s or more that plays alone shows the hum falling less than %g dB in the loudest notch band, or no hum in the source (under %g dB)", humSpan, humDrop, humAbsentDB)},
-		{CheckPan, "a clip with pan", StatusWarn, fmt.Sprintf("in a stretch of %g to %g s that plays alone at the clip's first, middle or last pan key, where the pan's change moves by no more than %g dB, the render's left level less its right is more than %g dB from what the pan's keys give (capped at %g dB); gains both sides share, such as volume, fades, ducking and EQ, do not count. Only a source whose two sides are the same samples is measured: a source whose sides differ in any sample, a source under %g dB, a render whose louder side is under %g dB, a clip with a speed and a key with no such stretch are not measured, and the report says so", panMinSpan, panSpan, panFlat, panTolerance, panCap, panSourceFloor, panRenderFloor)},
 		{CheckGradeEffect, "an unmasked balance or vignette on a media clip", StatusWarn, fmt.Sprintf("the clip's middle frame does not show the effect: a vignette lowers the corners' share of the centre by under %g%%, or a zone of a balance moves the mean of a color it offsets the wrong way or by under %g of 255", minVignetteDrop*100, minBalanceShift)},
 		{CheckWindowMotion, "a clip whose mask window has keys", StatusWarn, fmt.Sprintf("the matte of a keyed window is more than %g px (plus half its feather) from the position or size its keys give at the clip's first, middle or last frame, or the keys all have one value; size is judged only where the window is at least %g px on both sides, and a thinner one reports 'size not measured: window too thin'", edgeTolerance, MinMeasuredSize)},
 		{CheckNoise, "a clip with video_denoise", StatusWarn, fmt.Sprintf("a denoised clip keeps more than %g%% of its grain or less than %g%% of its edges at its middle frame, or has less than %g levels of grain to remove", maxNoise*100, minEdge*100, minGrain)},

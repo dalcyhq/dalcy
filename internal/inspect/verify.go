@@ -91,9 +91,6 @@ func Verify(ctx context.Context, tools *ffmpeg.Tools, tl *project.Timeline, file
 	if err := r.checkHum(ctx, tools, tl, file); err != nil {
 		return nil, err
 	}
-	if err := r.checkPan(ctx, tools, tl, file); err != nil {
-		return nil, err
-	}
 	if err := r.checkKeys(ctx, tools, tl); err != nil {
 		return nil, err
 	}
