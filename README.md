@@ -6,7 +6,8 @@ timeline, and dalcy renders it with ffmpeg.
 The name comes from Jeanne d'Alcy, actress and wife of Georges Méliès.
 
 `probe`, `check`, `render`, `graph`, `still`, `sheet`, `measure` and `verify` work for cuts, dissolves and wipes on
-video and audio tracks, with gaps, image and color clips and a fixed volume per clip. `AGENTS.md` tells an agent how to edit with them. `docs/design.md`
+video and audio tracks, with gaps, image and color clips, keyframed position, size, rotation, opacity and volume,
+and fades. `AGENTS.md` tells an agent how to edit with them. `docs/design.md`
 describes the project file and the whole editor.
 
 ## Requirements

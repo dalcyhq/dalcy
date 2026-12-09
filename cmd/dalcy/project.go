@@ -17,11 +17,12 @@ import (
 const workDir = ".dalcy"
 
 type checkClip struct {
-	Track  int     `json:"track"`
-	ID     string  `json:"id,omitempty"`
-	Path   string  `json:"path"`
-	Kind   string  `json:"kind"`
-	Media  string  `json:"media,omitempty"`
+	Track int    `json:"track"`
+	ID    string `json:"id,omitempty"`
+	Path  string `json:"path"`
+	Kind  string `json:"kind"`
+	Media string `json:"media,omitempty"`
+	// Volume is set when the clip's level is constant.
 	Volume float64 `json:"volume_db,omitempty"`
 	// Transition and Overlap describe the blend from the previous clip.
 	Transition string `json:"transition,omitempty"`
@@ -92,8 +93,12 @@ func (a *app) check(ctx context.Context) int {
 		res := checkResult{Project: a.project, FPS: tl.FPS, Width: tl.Width, Height: tl.Height, Frames: tl.Frames(), Diagnostics: ds}
 		for i, t := range tl.Tracks {
 			for _, c := range t.Clips {
+				var volume float64
+				if len(c.Volume) == 1 {
+					volume = c.Volume[0].Value
+				}
 				res.Clips = append(res.Clips, checkClip{
-					Track: i, ID: c.ID, Path: c.Path, Kind: string(c.Kind), Media: c.Media, Volume: c.Volume,
+					Track: i, ID: c.ID, Path: c.Path, Kind: string(c.Kind), Media: c.Media, Volume: volume,
 					Transition: c.Transition, Overlap: c.Overlap,
 					In: c.In, Out: c.Out, Start: c.Start, End: c.End(), Audio: c.Audio,
 				})

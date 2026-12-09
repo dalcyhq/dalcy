@@ -74,8 +74,10 @@ type Clip struct {
 	// Length and Color describe image and color clips.
 	Length string `yaml:"length"`
 	Color  string `yaml:"color"`
-	// Volume is the level of the clip's sound, such as `-12dB`.
-	Volume string `yaml:"volume"`
+	// Volume is the level of the clip's sound, such as `-12dB`, or a list of keys.
+	Volume any `yaml:"volume"`
+	// Effects is a list of one-entry maps, each naming an effect.
+	Effects []map[string]any `yaml:"effects"`
 	// Transition blends the clip with the previous clip on its track.
 	Transition *Transition `yaml:"transition"`
 }

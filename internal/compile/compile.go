@@ -282,6 +282,14 @@ func (g *graph) videoRun(r run, base bool, label string) string {
 // videoPiece gives the piece's frames at the output size and rate. Bars and gaps are black on the first track and
 // transparent on later ones.
 func (g *graph) videoPiece(p piece, base bool, label string) {
+	if p.clip != nil && changesPicture(p.clip) {
+		g.effectPiece(p, base, label)
+		return
+	}
+	g.plainPiece(p, base, label)
+}
+
+func (g *graph) plainPiece(p piece, base bool, label string) {
 	tl := g.tl
 	frames := p.to - p.from
 	format, bars := "yuv420p", "black"
@@ -399,9 +407,23 @@ func (g *graph) audioPiece(p piece, label string) {
 	g.chain("[%d:a:0]aresample=%d:async=1:first_pts=%d,aformat=sample_fmts=fltp:channel_layouts=stereo,", g.input(c), tl.AudioRate, firstPTS)
 	// apad comes before atrim: it fills the sound out to the clip's end when the source sound stops early, so the
 	// trim has samples even when the clip starts after the sound has stopped.
-	fmt.Fprintf(g, "apad=whole_len=%d,atrim=start_sample=%d:end_sample=%d,asetpts=PTS-STARTPTS", start+length, start, start+length)
-	if c.Volume != 0 {
-		fmt.Fprintf(g, ",volume=%gdB", c.Volume)
+	fmt.Fprintf(g, "apad=whole_len=%d,", start+length)
+	// Fades are placed on the source's samples, before the trim, so a piece cut from a clip fades as the clip does.
+	if c.FadeIn > 0 {
+		fmt.Fprintf(g, "afade=t=in:ss=%d:ns=%d,", at(c.In), at(c.Start+c.FadeIn)-at(c.Start))
+	}
+	if c.FadeOut > 0 {
+		n := at(c.End()) - at(c.End()-c.FadeOut)
+		fmt.Fprintf(g, "afade=t=out:ss=%d:ns=%d,", at(c.In)+at(c.End())-at(c.Start)-n, n)
+	}
+	fmt.Fprintf(g, "atrim=start_sample=%d:end_sample=%d,asetpts=PTS-STARTPTS", start, start+length)
+	switch {
+	case len(c.Volume) == 1:
+		fmt.Fprintf(g, ",volume=%gdB", c.Volume[0].Value)
+	case len(c.Volume) > 1:
+		// volume computes its level once for each block of samples, so the blocks are kept short.
+		frames := fmt.Sprintf("(t*%d+%d)", tl.FPS, p.from-c.Start)
+		fmt.Fprintf(g, ",asetnsamples=n=256:p=0,volume=eval=frame:volume='pow(10,(%s)/20)'", formula(c.Volume, frames))
 	}
 	fmt.Fprintf(g, "[%s]", label)
 }
