@@ -202,7 +202,8 @@ ops:
 SHA-256 of its bytes, and the ops as `steps`.
 
 `edit plan --base REVISION --ops FILE.json` adds the JSON array of ops to the end of `ops` and checks the result. The
-project is written as it was, except that `ops` is written out again. The plan lives in `.dalcy/plans/<ID>/` and its
+project is written as it was, except that `ops` is written out again; its top level must be a block mapping, and a
+project written as one `{...}` is refused. The plan lives in `.dalcy/plans/<ID>/` and its
 ID follows from the base and candidate bytes. The report gives both revisions and, for each new step, its frames and
 the picture length before and after it. A wrong step fails with its index and leaves no plan. `--plan ID` makes
 `check`, `graph`, `render`, `still`, `sheet` and `scope` read the candidate, with media found beside the project
