@@ -24,9 +24,8 @@ const (
 	panSourceFloor = -60.0
 	// panMinSpan is the shortest stretch the check measures. It halves panSpan until the pan is flat in the stretch.
 	panMinSpan = 0.125
-	// panFlat is how far in dB the change that the pan gives may differ between the two halves of a stretch. The
-	// signal's energy can be uneven over a stretch, so a stretch is measured only where it hardly matters which half
-	// the sound is in.
+	// panFlat is how far in dB the change that the pan gives may move over a stretch (see panRange). The signal's
+	// energy can be uneven over a stretch, so a stretch is measured only where it hardly matters where the sound is.
 	panFlat = 1.0
 	// panSamples is how many points of the pan curve are averaged over one stretch.
 	panSamples = 8
@@ -58,6 +57,28 @@ func panChange(tl *project.Timeline, c *project.PlacedClip, from, length float64
 		left, right = left+l*l, right+r*r
 	}
 	return clampDB(10 * math.Log10(left/right))
+}
+
+// panRange returns the spread in dB of the change that the pan gives over a stretch: how far the change moves while
+// the stretch plays. The change is steady between keys or moves one way, so its ends are at the stretch's ends and at
+// the keys inside it, just before a key too for a hold, which steps. A pan that goes up and comes back has equal
+// halves and still a wide range.
+func panRange(tl *project.Timeline, c *project.PlacedClip, from, length float64) float64 {
+	first := from*float64(tl.FPS) - float64(c.Start)
+	last := first + length*float64(tl.FPS)
+	points := []float64{first, last}
+	for _, k := range c.Pan {
+		if f := float64(k.Frame); f > first && f < last {
+			points = append(points, f, f-1e-6)
+		}
+	}
+	low, high := math.Inf(1), math.Inf(-1)
+	for _, frame := range points {
+		l, r := project.PanGains(c.Pan.At(frame))
+		change := clampDB(20 * math.Log10(l/r))
+		low, high = math.Min(low, change), math.Max(high, change)
+	}
+	return high - low
 }
 
 // clampDB keeps a difference in dB, which is endless when a side is silent, within the cap.
@@ -141,7 +162,7 @@ func (r *Report) panStretch(ctx context.Context, tools *ffmpeg.Tools, tl *projec
 					continue
 				}
 				from := math.Max(iv.From, math.Min(t-span/2, iv.To-span))
-				if math.Abs(panChange(tl, c, from, span/2)-panChange(tl, c, from+span/2, span/2)) > panFlat {
+				if panRange(tl, c, from, span) > panFlat {
 					continue
 				}
 				source := float64(c.In-c.Start)/fps + from + c.SoundOffset
