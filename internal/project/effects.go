@@ -62,7 +62,8 @@ func (c Curve) At(frame float64) float64 {
 	return c[len(c)-1].Value
 }
 
-// Grade is one color change of a clip's source picture. Exactly one of Color, Curves, LUT, Balance and Vignette is set.
+// Grade is one change of a clip's source picture. Exactly one of Color, Curves, LUT, Balance, Vignette, Blur and
+// Sharpen is set.
 type Grade struct {
 	Color  *Color
 	Curves []Channel
@@ -70,6 +71,10 @@ type Grade struct {
 	Balance *Balance
 	// Vignette is the strength of a corner darkening, from MinVignette to 1; 0 for none.
 	Vignette float64
+	// Blur is the Gaussian sigma, in pixels of the output picture, over the clip's life.
+	Blur Curve
+	// Sharpen is an unsharp mask on the luma.
+	Sharpen *Sharpen
 	// LUT is a 3D lookup table file, relative to Timeline.Dir unless absolute.
 	LUT string
 	// Mask limits where the change shows; nil for the whole picture.
@@ -379,7 +384,7 @@ func (r *resolver) effect(tl *Timeline, p fieldPath, name string, body any, pc *
 		}
 	case "opacity":
 		pc.Opacity, ok = r.curve(tl, p, body, opacity, pc.Length())
-	case "color", "curves", "lut", "balance", "vignette":
+	case "color", "curves", "lut", "balance", "vignette", "blur", "sharpen":
 		mask, rest, good := r.splitMask(tl, p, fields, pc.Length())
 		if !good {
 			return false
@@ -398,6 +403,10 @@ func (r *resolver) effect(tl *Timeline, p fieldPath, name string, body any, pc *
 			grade, good = r.balance(p, rest)
 		case "vignette":
 			grade, good = r.vignette(p, rest)
+		case "blur":
+			grade, good = r.blur(tl, p, rest, pc.Length())
+		case "sharpen":
+			grade, good = r.sharpen(p, rest)
 		default:
 			grade, good = r.lut(p, rest)
 		}

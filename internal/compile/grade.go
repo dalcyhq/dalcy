@@ -58,6 +58,12 @@ func (g *graph) change(gr project.Grade, from, name string, first, frames int, k
 		return g.vignette(gr.Vignette, from, name, keepAlpha)
 	case gr.LUT != "":
 		fmt.Fprintf(&chain, "lut3d=file=%s", escape(gr.LUT))
+	case gr.Blur != nil:
+		g.sentAll(&chain, "gblur@"+name, []string{"sigma", "sigmaV"}, frames, func(n int) float64 { return gr.Blur.At(float64(first + n)) })
+		g.chain("[%s]%s[%s]", from, strings.TrimSuffix(chain.String(), ","), name)
+		return name
+	case gr.Sharpen != nil:
+		chain.WriteString(FocusFilter(gr, 0))
 	case gr.Curves != nil:
 		// The curve's own depth would follow the source; check counts on 8 bits.
 		chain.WriteString("format=gbrap,curves=")
@@ -210,4 +216,18 @@ func sourceFormat(c *project.PlacedClip, keepAlpha bool) string {
 	}
 	// 4:4:4, and RGB, whose color is full resolution.
 	return "yuva444p"
+}
+
+// FocusFilter writes the filter of a blur or sharpen grade for one clip frame, with the values held as they are at
+// that frame. It is empty for any other grade.
+func FocusFilter(gr project.Grade, frame int) string {
+	switch {
+	case gr.Blur != nil:
+		v := gr.Blur.At(float64(frame))
+		return fmt.Sprintf("gblur=sigma=%g:sigmaV=%g", v, v)
+	case gr.Sharpen != nil:
+		s := gr.Sharpen
+		return fmt.Sprintf("unsharp=lx=%d:ly=%d:la=%g:cx=3:cy=3:ca=0", s.Size, s.Size, s.Amount)
+	}
+	return ""
 }
