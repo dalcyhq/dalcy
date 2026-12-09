@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -70,7 +71,17 @@ func (a *app) understand(ctx context.Context, command, file string) int {
 	if model == "" {
 		return a.fail(exitProject, "usage", fmt.Errorf("transcribe needs a whisper model: pass --model or set DALCY_WHISPER_MODEL"))
 	}
+	model, err = filepath.Abs(model)
+	if err == nil {
+		_, err = os.Stat(model)
+	}
+	if err != nil {
+		return a.fail(exitProject, "usage", fmt.Errorf("whisper model: %w", err))
+	}
 	t, err := inspect.Transcribe(ctx, tools, abs, model, work, compile.EncoderThreads)
+	if errors.Is(err, inspect.ErrNoWhisper) {
+		return a.fail(exitFFmpeg, "ffmpeg", err)
+	}
 	if err != nil {
 		return a.ffmpegFailed(err)
 	}
