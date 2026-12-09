@@ -23,7 +23,7 @@ tracks:
 
 captions:
   file: captions.srt
-  size: 34
+  size: 44
   margin: 40
 ops:
 - op: range.cut

@@ -173,6 +173,9 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	if (command == "measure" || command == "verify" || a.rawFile(command)) && len(operands) != 1 {
 		return a.fail(exitProject, "usage", fmt.Errorf("%s takes one file", command))
 	}
+	if command == "captions" && a.plan != "" {
+		return a.fail(exitProject, "usage", errors.New("captions writes beside the project, so it takes no --plan"))
+	}
 	if command == "edit" && len(operands) != 1 {
 		return a.fail(exitProject, "usage", errors.New("edit takes plan or apply"))
 	}

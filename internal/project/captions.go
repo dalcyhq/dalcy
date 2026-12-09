@@ -40,19 +40,27 @@ func (r *resolver) resolveCaptions(tl *Timeline) {
 	}
 }
 
-// ProgramTime moves a time in a clip's media file, in seconds, to the time in the program, in seconds. It reports
-// false when the clip does not play that time, or an op cut it away.
-func (tl *Timeline) ProgramTime(c *PlacedClip, file float64) (float64, bool) {
+// ProgramSpan moves a span of a clip's media file, in seconds, to the span of the program that plays it, in seconds. The
+// span is cut to what the clip plays and what the ops leave; it reports false when nothing is left. A span that an op
+// cut in two keeps the program time from its first surviving part to the end of its last. A span with no length is a
+// point, which survives when its frame does. Room is the time up to which the clip keeps playing without a cut after
+// the span.
+func (tl *Timeline) ProgramSpan(c *PlacedClip, from, to float64) (start, end, room float64, ok bool) {
 	fps := float64(tl.FPS)
-	source := (file - c.SoundOffset) * fps
-	if source < float64(c.In) || source >= float64(c.Out) {
-		return 0, false
+	base := func(file float64) float64 { return float64(c.Start) + (file-c.SoundOffset)*fps - float64(c.In) }
+	lo, hi := math.Max(base(from), float64(c.Start)), math.Min(base(to), float64(c.End()))
+	if hi < lo || lo >= float64(c.End()) {
+		return 0, 0, 0, false
 	}
-	base := float64(c.Start) + source - float64(c.In)
+	start, end = math.Inf(1), math.Inf(-1)
 	for _, s := range tl.Segments() {
-		if base >= float64(s.From) && base < float64(s.To) {
-			return math.Max(0, float64(s.At)+base-float64(s.From)) / fps, true
+		a, b := math.Max(lo, float64(s.From)), math.Min(hi, float64(s.To))
+		if b < a || (a == b && (a < float64(s.From) || a >= float64(s.To))) {
+			continue
 		}
+		at := float64(s.At) - float64(s.From)
+		start, end, ok = math.Min(start, at+a), math.Max(end, at+b), true
+		room = at + math.Min(float64(s.To), float64(c.End()))
 	}
-	return 0, false
+	return start / fps, end / fps, room / fps, ok
 }

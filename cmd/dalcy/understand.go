@@ -65,26 +65,13 @@ func (a *app) understand(ctx context.Context, command, file string) int {
 	if info.Audio == nil {
 		return a.fail(exitProject, project.CodeMediaFile, fmt.Errorf("%s has no sound", file))
 	}
-	model := a.model
+	model, code := a.whisperModel(command)
 	if model == "" {
-		model = os.Getenv("DALCY_WHISPER_MODEL")
-	}
-	if model == "" {
-		return a.fail(exitProject, "usage", fmt.Errorf("transcribe needs a whisper model: pass --model or set DALCY_WHISPER_MODEL"))
-	}
-	model, err = filepath.Abs(model)
-	if err == nil {
-		_, err = os.Stat(model)
-	}
-	if err != nil {
-		return a.fail(exitProject, "usage", fmt.Errorf("whisper model: %w", err))
+		return code
 	}
 	t, err := inspect.Transcribe(ctx, tools, abs, model, work, compile.EncoderThreads)
-	if errors.Is(err, inspect.ErrNoWhisper) {
-		return a.fail(exitFFmpeg, "ffmpeg", err)
-	}
 	if err != nil {
-		return a.ffmpegFailed(err)
+		return a.transcribeFailed(err)
 	}
 	t.File = file
 	return a.emit(t)
@@ -96,12 +83,9 @@ func (a *app) captions(ctx context.Context) int {
 	if tl == nil {
 		return code
 	}
-	model := a.model
+	model, code := a.whisperModel("captions")
 	if model == "" {
-		model = os.Getenv("DALCY_WHISPER_MODEL")
-	}
-	if model == "" {
-		return a.fail(exitProject, "usage", fmt.Errorf("captions needs a whisper model: pass --model or set DALCY_WHISPER_MODEL"))
+		return code
 	}
 	work, err := filepath.Abs(filepath.Join(a.dir(), a.workDir()))
 	if err == nil {
@@ -121,12 +105,16 @@ func (a *app) captions(ctx context.Context) int {
 		}
 		t, err := inspect.Transcribe(ctx, tools, abs, model, work, compile.EncoderThreads)
 		if err != nil {
-			return a.ffmpegFailed(err)
+			return a.transcribeFailed(err)
 		}
 		words[c.File] = t.Words
 	}
 	lines := inspect.CaptionLines(tl, words)
+	// The default is the file the project burns in, so that render finds what this wrote.
 	out := a.output
+	if out == "" && tl.Captions != nil {
+		out = tl.Captions.File
+	}
 	if out == "" {
 		out = "captions.srt"
 	}
@@ -138,4 +126,32 @@ func (a *app) captions(ctx context.Context) int {
 		return a.fail(exitProject, "write", err)
 	}
 	return a.emit(map[string]any{"file": out, "lines": len(lines)})
+}
+
+// whisperModel returns the absolute path of the whisper model from --model or DALCY_WHISPER_MODEL. When it cannot,
+// it reports the problem and returns the exit code with an empty path.
+func (a *app) whisperModel(command string) (string, int) {
+	model := a.model
+	if model == "" {
+		model = os.Getenv("DALCY_WHISPER_MODEL")
+	}
+	if model == "" {
+		return "", a.fail(exitProject, "usage", fmt.Errorf("%s needs a whisper model: pass --model or set DALCY_WHISPER_MODEL", command))
+	}
+	model, err := filepath.Abs(model)
+	if err == nil {
+		_, err = os.Stat(model)
+	}
+	if err != nil {
+		return "", a.fail(exitProject, "usage", fmt.Errorf("whisper model: %w", err))
+	}
+	return model, exitOK
+}
+
+// transcribeFailed reports a failed transcription; a missing whisper filter is a missing prerequisite.
+func (a *app) transcribeFailed(err error) int {
+	if errors.Is(err, inspect.ErrNoWhisper) {
+		return a.fail(exitFFmpeg, "ffmpeg", err)
+	}
+	return a.ffmpegFailed(err)
 }
