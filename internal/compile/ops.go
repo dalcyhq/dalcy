@@ -2,7 +2,10 @@ package compile
 
 import (
 	"fmt"
+	"slices"
 	"strings"
+
+	"github.com/dalcyhq/dalcy/internal/project"
 )
 
 // programPicture puts the window's frames of the program on the pad named label: the picture the tracks compose, with
@@ -16,9 +19,14 @@ func (g *graph) programPicture(w Window, label string) {
 	// Ops count frames from the start of the program, so all of it is composed before the window is taken.
 	frames := tl.BaseFrames()
 	g.picture(Window{To: frames}, "base")
-	// Layers work on full-resolution color, so a rectangle may start on any pixel.
-	g.chain("[base]format=yuv444p[e]")
-	at := "e"
+	at := "base"
+	// Layers work on full-resolution color, so a rectangle may start on any pixel. Color is copied up and picked back
+	// down, not filtered, so what no layer touches comes out as it went in. A program of cuts alone is not converted.
+	layers := slices.ContainsFunc(tl.Steps, func(s project.Step) bool { return s.Layer != nil })
+	if layers {
+		g.chain("[base]scale=flags=neighbor,format=yuv444p[e]")
+		at = "e"
+	}
 	for i, s := range tl.Steps {
 		next := fmt.Sprintf("e%d", i)
 		switch {
@@ -53,7 +61,11 @@ func (g *graph) programPicture(w Window, label string) {
 		}
 		at = next
 	}
-	g.chain("[%s]trim=start_frame=%d:end_frame=%d,setpts=PTS-STARTPTS,format=yuv420p[%s]", at, w.From, w.To, label)
+	back := ""
+	if layers {
+		back = ",scale=flags=neighbor,format=yuv420p"
+	}
+	g.chain("[%s]trim=start_frame=%d:end_frame=%d,setpts=PTS-STARTPTS%s[%s]", at, w.From, w.To, back, label)
 }
 
 // programSound puts the window's samples of the program on the pad named label. Layers leave the sound as it is.

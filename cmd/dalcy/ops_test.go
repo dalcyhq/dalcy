@@ -236,3 +236,58 @@ ops: [{op: range.cut, `+tc.cut+`}]
 		})
 	}
 }
+
+// Frames that no op touches decode as they did without the ops, down to their color samples.
+func TestOpsLeaveOtherPixels(t *testing.T) {
+	dir := t.TempDir()
+	// Color that alternates from pixel to pixel pair would be blurred by any filtered conversion.
+	ffmpegRun(t, "-f", "lavfi", "-i", "color=c=gray:s=16x16:r=24:d=1,format=yuv420p,"+
+		"geq=lum=128:cb='if(mod(X+Y,2),60,200)':cr='if(mod(X+Y,2),200,60)'",
+		"-c:v", "libx264", "-crf", "0", "-pix_fmt", "yuv420p", filepath.Join(dir, "checker.mp4"))
+	render := func(name, ops string) []byte {
+		writeProject(t, dir, name+".dalcy.yaml", `dalcy: 1
+output: {file: `+name+`.mp4, size: 16x16, fps: 24, video: {crf: 0, preset: ultrafast}}
+media: {c: checker.mp4}
+tracks:
+  - {name: main, kind: video, clips: [{media: c, in: 0f, out: 24f}]}
+`+ops)
+		var res outputResult
+		runJSON(t, dir, &res, "render", "-p", name+".dalcy.yaml")
+		return ffmpegRun(t, "-i", res.Output, "-map", "0:v:0", "-f", "rawvideo", "-pix_fmt", "yuv420p", "-")
+	}
+	const size = 16 * 16 * 3 / 2
+	plain := render("plain", "")
+	cut := render("cut", "ops: [{op: range.cut, from: 9f, to: 15f}]\n")
+	require.Len(t, cut, 18*size)
+	require.Equal(t, plain[:9*size], cut[:9*size], "before the cut")
+	require.Equal(t, plain[15*size:], cut[9*size:], "after the cut")
+
+	layered := render("layer", "ops: [{op: layer.add, id: g, from: 12f, to: 24f, "+
+		"effects: [{color: {saturation: 0}}], rect: {x: 4, y: 4, w: 8, h: 8}}]\n")
+	require.Equal(t, plain[:12*size], layered[:12*size], "before the layer")
+	require.NotEqual(t, plain[12*size:], layered[12*size:])
+	// The first row of every plane is outside the rectangle.
+	require.Equal(t, plain[12*size:12*size+16], layered[12*size:12*size+16])
+	require.Equal(t, plain[12*size+256:12*size+256+8], layered[12*size+256:12*size+256+8])
+}
+
+// A stretch of black or silence that runs across a cut counts as one.
+func TestVerifyAcrossCut(t *testing.T) {
+	dir := t.TempDir()
+	ffmpegRun(t, "-f", "lavfi", "-i", "color=c=white:s=320x180:r=24:d=1", "-f", "lavfi", "-i",
+		"sine=f=440:r=48000:d=1", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "pcm_s16le",
+		filepath.Join(dir, "white.mov"))
+	ffmpegRun(t, "-f", "lavfi", "-i", "color=c=black:s=320x180:r=24:d=1", "-f", "lavfi", "-i",
+		"anullsrc=r=48000:cl=stereo", "-t", "1", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac",
+		filepath.Join(dir, "dark.mp4"))
+	writeProject(t, dir, "edit.dalcy.yaml", header+`media: {shot: white.mov}
+tracks:
+  - {name: main, kind: video, clips: [{id: a, media: shot, in: 0f, out: 24f}]}
+ops: [{op: range.cut, from: 9f, to: 15f}]
+`)
+	// The timeline expects white and a tone; the file it is compared with has neither.
+	res := runDalcy(t, dir, "verify", "--json", "dark.mp4")
+	// The length checks fail too, because the file is longer than the program; the warnings are what is tested.
+	require.Contains(t, string(res.stderr), "black picture from 0.00s to 0.75s")
+	require.Contains(t, string(res.stderr), "silent from 0.00s to 0.75s")
+}
