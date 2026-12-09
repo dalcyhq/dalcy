@@ -135,8 +135,13 @@ func (a *app) editPlan(ctx context.Context) int {
 	dir, _ := a.planPath(id)
 	// The candidate is checked in a scratch directory and published only when it is sound, so that a failed retry
 	// leaves a plan already made as it was.
-	scratch := dir + ".new"
-	_ = os.RemoveAll(scratch)
+	if err := os.MkdirAll(filepath.Dir(dir), 0o755); err != nil {
+		return a.fail(exitProject, "write", err)
+	}
+	scratch, err := os.MkdirTemp(filepath.Dir(dir), id+".tmp-")
+	if err != nil {
+		return a.fail(exitProject, "write", err)
+	}
 	defer func() { _ = os.RemoveAll(scratch) }()
 	meta, _ := json.Marshal(planFile{ID: id, Base: base, Candidate: rev})
 	if err := writeAll(scratch, map[string][]byte{"edit.dalcy.yaml": candidate, "plan.json": meta}); err != nil {
@@ -147,10 +152,17 @@ func (a *app) editPlan(ctx context.Context) int {
 	if tl == nil {
 		return code
 	}
-	if _, err := os.Stat(dir); err != nil {
-		if err := os.Rename(scratch, dir); err != nil {
+	// A plan already published under this ID stands only if it is whole; a damaged one is replaced. The rename is the
+	// only step that publishes, and it fails while another plan holds the name.
+	for try := 0; ; try++ {
+		if err := os.Rename(scratch, dir); err == nil {
+			break
+		} else if _, _, _, bad := a.readPlan(id); bad == nil {
+			break
+		} else if try == 3 {
 			return a.fail(exitProject, "write", err)
 		}
+		_ = os.RemoveAll(dir)
 	}
 	for i := range ds {
 		ds[i].File = filepath.Join(dir, "edit.dalcy.yaml")
