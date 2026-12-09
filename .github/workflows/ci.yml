@@ -15,9 +15,16 @@ env:
   FFMPEG_SHA256: 1baa4ab43583a6c9882e7c7e61ed3bf16f8f09254c9a4265d616c30fe1fdf173
 
 jobs:
-  test:
+  # The cmd/dalcy tests are slow end-to-end tests, so they run in four parallel shards. .github/ci/shards.sh says
+  # which tests each shard runs. The job named "test" below is the single result to wait for.
+  shard:
+    name: test-${{ matrix.shard }}
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Check out private tests
@@ -37,7 +44,39 @@ jobs:
           echo "$RUNNER_TEMP/ffmpeg/bin" >> "$GITHUB_PATH"
       - run: ffmpeg -hide_banner -version
       - run: go build ./...
-      - run: go test -race ./...
+      - run: .github/ci/shards.sh run ${{ matrix.shard }}
+
+  # Fails when a cmd/dalcy test is in no shard or in two shards.
+  shard-coverage:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Check out private tests
+        uses: ./.github/actions/private-tests
+        with:
+          app-id: ${{ vars.DALCY_TEST_APP_ID }}
+          private-key: ${{ secrets.DALCY_TEST_APP_PRIVATE_KEY }}
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - run: .github/ci/shards.sh check
+
+  # The one check to require: it passes only when every shard and the coverage check passed.
+  test:
+    needs: [shard, shard-coverage]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require every test job
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "results: $RESULTS"
+          for r in $RESULTS; do
+            [ "$r" = success ] || { echo "a test job did not succeed: $r" >&2; exit 1; }
+          done
 
   lint:
     runs-on: ubuntu-latest
