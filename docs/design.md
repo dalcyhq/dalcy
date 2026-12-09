@@ -215,13 +215,14 @@ work on the program after the ops.
 ### Starter project
 
 `dalcy init [dir] [file...]` writes `dir/edit.dalcy.yaml` (default `.`) for the media in `dir`. It probes every
-regular file there that does not start with a dot, end in `.yaml` or have the name of the output file, in name order, and skips what is not media. When
+regular file there that does not start with a dot or end in `.yaml`, in name order, leaving out the output file of the project that
+`--force` replaces, and skips what is not media. When
 files are named, it uses only those, relative to `dir`, in the order given, and a named file that is not media is an
 error. Each media file is listed under `media` with a name made from its file name (other characters become `_`, and
 a repeat gets `_2`, `_3`). Each video file becomes one clip that plays the whole file on the track `main`, and each
 audio-only file one on the track `audio`; images are listed and not placed. `output.size` and `output.fps` come from
-the first video file (`--size WxH` overrides the size), else 1920x1080 at 24. The output file is `out.mp4`, or the
-name after `-o`. Every path is written as a YAML scalar, so names with `#` or `: ` read back unchanged. A folder with no
+the first video file (`--size WxH` overrides the size). The output file is the name after `-o`, else the
+replaced project's, else the first of `out.mp4`, `out-2.mp4` that is not a source. Every path is written as a YAML scalar, so names with `#` or `: ` read back unchanged. A folder with no
 video file is refused with exit 1 and a message saying so, because a project needs a picture.
 
 Clips are named `clip-1`, `clip-2` and so on, in clip order, video first. These are the IDs that `clip.split` and

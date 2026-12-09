@@ -26,11 +26,9 @@ type StarterClip struct {
 // Starter returns a project file for the media in dir, and the clips it places. With files it uses those, relative to
 // dir, in the order given; otherwise it uses the files of dir that probe as media, in name order. Each video file
 // becomes a clip of the whole file on the track `main`, and each audio file one on the track `audio`; images are listed
-// in `media` and not placed. The clips are named clip-1, clip-2 and so on, in that order.
-func Starter(ctx context.Context, prober Prober, dir string, files []string, size, out string) ([]byte, []StarterClip, error) {
-	if out == "" {
-		out = "out.mp4"
-	}
+// in `media` and not placed. Without out, the output file is known (the previous project's) or the first of out.mp4,
+// out-2.mp4, ... that is not a source; a scan leaves known out of the sources. The clips are named clip-1, clip-2 and so on, in that order.
+func Starter(ctx context.Context, prober Prober, dir string, files []string, size, out, known string) ([]byte, []StarterClip, error) {
 	scan := len(files) == 0
 	if scan {
 		entries, err := os.ReadDir(dir)
@@ -39,7 +37,7 @@ func Starter(ctx context.Context, prober Prober, dir string, files []string, siz
 		}
 		for _, e := range entries {
 			if e.Type().IsRegular() && !strings.HasPrefix(e.Name(), ".") && !strings.HasSuffix(e.Name(), ".yaml") &&
-				e.Name() != out {
+				e.Name() != known {
 				files = append(files, e.Name())
 			}
 		}
@@ -66,6 +64,21 @@ func Starter(ctx context.Context, prober Prober, dir string, files []string, siz
 		}
 		used[name] = true
 		found = append(found, media{name, filepath.ToSlash(f), info})
+	}
+	if out == "" {
+		out = known
+	}
+	for n := 1; out == ""; n++ {
+		// An unused name: no source of the project may be the file that a render overwrites.
+		out = "out.mp4"
+		if n > 1 {
+			out = fmt.Sprintf("out-%d.mp4", n)
+		}
+		for _, m := range found {
+			if m.file == out {
+				out = ""
+			}
+		}
 	}
 	fps := 24
 	auto := size == ""

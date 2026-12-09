@@ -6,6 +6,8 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/goccy/go-yaml"
+
 	"github.com/dalcyhq/dalcy/internal/ffmpeg"
 	"github.com/dalcyhq/dalcy/internal/project"
 )
@@ -26,7 +28,7 @@ func (a *app) initProject(ctx context.Context, operands []string) int {
 		return a.fail(exitProject, "exists", fmt.Errorf("%s exists; use --force to replace it and renumber its clips", target))
 	}
 	prober := ffmpeg.NewProber(tools, filepath.Join(dir, workDir, "probe"))
-	data, clips, err := project.Starter(ctx, prober, dir, operands, a.size, a.output)
+	data, clips, err := project.Starter(ctx, prober, dir, operands, a.size, a.output, a.previousOutput(target))
 	if err != nil {
 		return a.fail(exitProject, project.CodeMediaFile, err)
 	}
@@ -68,4 +70,21 @@ func (a *app) initProject(ctx context.Context, operands []string) int {
 		return a.fail(exitProject, "write", err)
 	}
 	return a.emit(map[string]any{"project": target, "clips": clips, "frames": tl.Frames()})
+}
+
+// previousOutput is the output file of the project at path, which --force replaces; it is empty when there is none.
+func (a *app) previousOutput(path string) string {
+	data, err := os.ReadFile(path)
+	if err != nil || !a.force {
+		return ""
+	}
+	var f struct {
+		Output struct {
+			File string `yaml:"file"`
+		} `yaml:"output"`
+	}
+	if yaml.Unmarshal(data, &f) != nil {
+		return ""
+	}
+	return f.Output.File
 }
