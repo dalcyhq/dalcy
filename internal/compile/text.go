@@ -39,7 +39,34 @@ func (g *graph) textPiece(p piece, base bool, label string) {
 	if len(c.Grades) > 0 {
 		from = g.grade(c, from, label, p.from-c.Start, p.to-p.from, true)
 	}
+	if base {
+		flatten += titleChroma(tl)
+	}
 	g.chain("[%s]%sformat=%s[%s]", from, flatten, format, label)
+}
+
+// chromaLocations are the positions ffprobe names that `scale` also writes, under the same names.
+var chromaLocations = map[string]struct{}{"left": {}, "center": {}, "topleft": {}, "top": {}, "bottomleft": {}, "bottom": {}}
+
+// titleChroma returns the `scale` that makes a title on the first track write its chroma samples where the whole
+// render writes them, with its trailing comma. FFmpeg gives a conversion without a position the one the graph
+// agrees on, and in a whole render that is the position of the first media clip of the track, which joins the title at
+// `concat`. A window without that clip must not take another, so the position comes from the whole timeline for
+// every window. It is empty, and the conversion is left to FFmpeg, when no clip of the track states a position.
+func titleChroma(tl *project.Timeline) string {
+	if len(tl.Tracks) == 0 {
+		return ""
+	}
+	for _, c := range tl.Tracks[0].Clips {
+		if c.Kind != project.ClipMedia || c.Info == nil || c.Info.Video == nil {
+			continue
+		}
+		if _, ok := chromaLocations[c.Info.Video.ChromaLocation]; ok {
+			return "scale=out_chroma_loc=" + c.Info.Video.ChromaLocation + ","
+		}
+		return ""
+	}
+	return ""
 }
 
 // drawColor writes a `#RRGGBB` or `#RRGGBBAA` color as drawtext reads it.
