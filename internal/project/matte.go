@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+
+	"github.com/dalcyhq/dalcy/internal/ffmpeg"
 )
 
 // The rules that read a matte file. `dalcy guide` prints them from these constants.
@@ -29,6 +31,8 @@ type Matte struct {
 	File string
 	// Range is the range the file's luma is coded in, "tv" (16 to 235) or "pc" (0 to 255), which the render expands.
 	Range string
+	// Packed is set for a file that is not YUV or gray, such as RGB, whose luma is worked out, not read from a plane.
+	Packed bool `json:",omitempty"`
 }
 
 // matte reads `matte: {file}` of a mask on clip pc: the file is checked against the limits above, its size and length
@@ -92,17 +96,45 @@ func (r *resolver) matte(tl *Timeline, p fieldPath, raw any, pc *PlacedClip) (*M
 			file, v.Width, v.Height, cw, ch)
 		return nil, false
 	}
-	if have := v.FramesAt(tl.FPS); have < pc.Length() {
-		r.d.errorf(CodeRange, p.child("file"), "matte file %s has %d frames at %d fps; the clip needs %d, counted from the clip's first frame",
-			file, have, tl.FPS, pc.Length())
+	rng, packed, frames, why := matteFormat(v, tl.FPS)
+	switch {
+	case why != "":
+		r.d.errorf(CodeMediaFile, p.child("file"), "matte file %s %s", file, why)
 		return nil, false
-	}
-	rng := "tv"
-	if v.ColorRange == "pc" || strings.HasPrefix(v.PixFmt, "yuvj") || strings.HasPrefix(v.PixFmt, "gray") {
-		rng = "pc"
+	case frames < pc.Length():
+		r.d.errorf(CodeRange, p.child("file"), "matte file %s has %d frames at %d fps; the clip needs %d, counted from the clip's first frame",
+			file, frames, tl.FPS, pc.Length())
+		return nil, false
 	}
 	if !slices.Contains(tl.MatteFiles, filepath.Clean(file)) {
 		tl.MatteFiles = append(tl.MatteFiles, filepath.Clean(file))
 	}
-	return &Matte{File: filepath.Clean(file), Range: rng}, true
+	return &Matte{File: filepath.Clean(file), Range: rng, Packed: packed}, true
+}
+
+// matteFormat is the one place that decides how the render reads a matte file's video, from what ffprobe says of it, so
+// that the checks at load and the filter the compiler writes cannot disagree: the range its luma is coded in ("tv" or "pc",
+// as the file says, else by its pixel format), whether its luma is a plane (YUV and gray) or worked out (RGB), and how
+// many frames the render's `fps` filter makes of it at the project's rate. A file whose frame count at that rate cannot be
+// known without decoding it, one of variable frame rate, is refused, and why says so.
+func matteFormat(v *ffmpeg.VideoStream, fps int) (rng string, packed bool, frames int, why string) {
+	family := func(prefixes ...string) bool {
+		return slices.ContainsFunc(prefixes, func(p string) bool { return strings.HasPrefix(v.PixFmt, p) })
+	}
+	packed = !family("yuv", "gray", "ya")
+	switch {
+	case v.ColorRange == "pc" || v.ColorRange == "tv":
+		rng = v.ColorRange
+	case packed || family("yuvj", "gray"):
+		rng = "pc"
+	default:
+		rng = "tv"
+	}
+	if packed {
+		rng = "pc"
+	}
+	if !v.ConstantRate {
+		return rng, packed, 0, "has a variable frame rate, so the number of frames the render makes of it is not known; convert it to a constant frame rate"
+	}
+	return rng, packed, v.FramesAt(fps), ""
 }

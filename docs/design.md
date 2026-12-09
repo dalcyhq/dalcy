@@ -743,17 +743,18 @@ video of the matte, and `matte: {file}` makes it the mask. It stands in for the 
 alone in its mask, and a layer effect's mask, which has no clip, takes none.
 
 The file's luma is the matte: white shows the picture or the change, black does not, in the range the file says it is
-coded in (limited range is expanded to full). An alpha channel is ignored. The matte is in the clip's fitted picture,
+coded in (limited range is expanded to full by a `lut` on the luma plane, which is taken as coded, since no scale filter expands a gray stream). An alpha channel is ignored. The matte is in the clip's fitted picture,
 the picture after it is scaled to the output and before any bars, and `scale2ref` scales the file to the actual size of
 that picture, so the file is not placed, only fitted. Frame 0 of the file is the clip's first frame as it plays, as with
 `follow`, so speed is not mapped and a cut shows the frames a whole render has. `fps` resamples the file to the project
-rate.
+rate, and a file of variable frame rate is refused because the frames `fps` makes of it cannot be counted without decoding it.
 
 One function, `matteSource`, reads the file for every stage. It opens the file from its first frame, once for each use,
 and `trim` takes the clip's frames, so a part of a chunked render is exact. `shape_mask` puts the scaled matte in the
 picture's alpha with `alphamerge`; a grade's mask gives it to `maskedmerge` as the matte, at half size for 4:2:0 chroma, as
 a window's is.
 
+One function, `matteFormat`, decides the range, whether the luma is a plane, and the frame count at the project rate, and the resolver and the filter both read its answer.
 The resolver refuses, naming the file and the field: a file that is missing, empty, over `MaxMatteBytes` (1 GiB), without a
 picture or unreadable to ffprobe; one of more than `MaxMattePixels` (3840x2160) a frame; one whose width over height is
 more than `MatteAspect` (1%) from the clip's own; one with fewer frames at the project rate than the clip; a clip of more

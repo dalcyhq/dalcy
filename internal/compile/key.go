@@ -51,13 +51,20 @@ func GarbageFilter(tl *project.Timeline, m *project.Mask, first int) string {
 // 255, and inverted if m is. The result is on pad name, in gray, at the file's own size; the caller scales it to a picture.
 func (g *graph) matteSource(m *project.Mask, name string, first, frames int) {
 	g.inputs = append(g.inputs, input{matte: m.Matte.File})
-	invert := ""
-	if m.Invert {
-		invert = ",negate"
+	// The luma plane is taken as it is coded, so no converter changes its range; a limited-range file is then expanded
+	// here, 16 to 0 and 235 to 255, which no scale filter does for a gray stream.
+	luma := "extractplanes=y,format=gray"
+	if m.Matte.Packed {
+		luma = "format=gray"
 	}
-	g.chain("[%d:v:0]setpts=PTS-STARTPTS,fps=%d,trim=start_frame=%d:end_frame=%d,setpts=PTS-STARTPTS,setsar=1,"+
-		"scale=in_range=%s:out_range=pc:flags=accurate_rnd,format=gray%s[%s]",
-		len(g.inputs)-1, g.tl.FPS, first, first+frames, m.Matte.Range, invert, name)
+	if m.Matte.Range == "tv" {
+		luma += ",lut=y='clip((val-16)*255/219,0,255)'"
+	}
+	if m.Invert {
+		luma += ",negate"
+	}
+	g.chain("[%d:v:0]setpts=PTS-STARTPTS,fps=%d,trim=start_frame=%d:end_frame=%d,setpts=PTS-STARTPTS,setsar=1,%s[%s]",
+		len(g.inputs)-1, g.tl.FPS, first, first+frames, luma, name)
 }
 
 // matteCut puts the matte of m, a file, in the alpha of the picture on pad from, which is opaque video, and returns the pad

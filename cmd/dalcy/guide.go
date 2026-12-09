@@ -199,7 +199,7 @@ func schemaText() (string, error) {
 		"The matte is in the clip's fitted picture, the picture after the clip is scaled to the output and before any bars: "+
 		"make it from a render of the clip, not from the output with bars, since dalcy scales the file to that picture "+
 		"and does not place it. Frame 0 of the file is the clip's first frame as it plays, so a speed change or a cut "+
-		"does not shift it, and the file is resampled to the project's frame rate. The file must have the clip's shape "+
+		"does not shift it, and the file is resampled to the project's frame rate, so it must have a constant frame rate of its own. The file must have the clip's shape "+
 		"within %g%%, at least as many frames as the clip, at most %d pixels a frame, %d bytes, and a clip of at most %d "+
 		"frames. A layer effect's mask takes no matte, and a matte stands alone in its mask. The chain that reads it is "+
 		"`%s`. `verify` runs the `%s` check.\n",
