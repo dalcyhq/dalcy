@@ -564,12 +564,15 @@ constants.
 
 The key works on the clip's fitted picture, after the speed and the scale and before the bars and the grades, so the
 grades, `transform`, `opacity` and the fades act on the picture that is left, and the bars and gaps stay transparent. The
-picture is converted to 4:4:4 for the key, so that the edge follows pixels and not the 2×2 blocks of 4:2:0 chroma, and then
-back to the 4:2:0 that an upper track is padded and encoded in. A transition on the keyed clip blends its transparency as
-it does any upper-track clip's.
+picture keeps the format and chroma resolution of its source until the key. It is then converted to full-range 4:4:4 in
+BT.601, with the matrix and range the source is coded in named to the converter, so that the key sees the chroma at full
+resolution and the key color means the color it says (the filters read an RGB color as BT.601 full range). The result is
+converted back to the source's matrix and range, in the 4:2:0 that an upper track is padded and encoded in. A transition on
+the keyed clip blends its transparency as it does any upper-track clip's.
 
 `check` refuses a key on a clip on the first video track (nothing is below it to show through); on an image, text or color
-clip, which has no picture from a file; on a file with an alpha channel (by pixel format or the `alpha_mode` tag), whose
+clip, which has no picture from a file; on a source that is not YUV, or whose color matrix is not tagged BT.601, BT.709 or
+BT.2020 or whose range is not tagged limited or full (`probe` shows the tags; tag the file when it is encoded); on a file with an alpha channel (by pixel format or the `alpha_mode` tag), whose
 own transparency the key would mix with its own; together with `stabilize`, which works on the first track only; and
 together with a masked grade, which merges in 4:2:0 and is not defined on transparency. A clip takes one key. `spill` is
 refused when the key color is neither mainly green nor mainly blue, and a list of keyframes for a key value is refused.

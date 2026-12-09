@@ -2,10 +2,14 @@ package project
 
 import (
 	"strconv"
+	"strings"
 )
 
 // ClipKey makes part of a clip's picture transparent. A chroma key clears the pixels near one color.
 type ClipKey struct {
+	// Matrix (`bt601`, `bt709` or `bt2020`) and Range (`tv` or `pc`) are how the source picture is coded. The key works on
+	// the picture converted to BT.601 full range, and its result is converted back.
+	Matrix, Range string
 	// Color is the key color, `#RRGGBB`.
 	Color string
 	// Similarity is how far from Color, as a fraction of the color range, a pixel is cleared. Softness is the width of the
@@ -51,6 +55,9 @@ func (r *resolver) chromaKey(p fieldPath, fields map[string]any, pc *PlacedClip)
 		return false
 	}
 	k := &ClipKey{Similarity: DefaultSimilarity, Softness: DefaultSoftness}
+	if !r.keyCoding(p, k, pc) {
+		return false
+	}
 	k.Color, _ = fields["color"].(string)
 	if !colorRe.MatchString(k.Color) {
 		r.d.errorf(CodeRequired, p.child("color"), "chroma_key takes the color to clear as `color: \"#RRGGBB\"`")
@@ -83,6 +90,40 @@ func (r *resolver) chromaKey(p fieldPath, fields map[string]any, pc *PlacedClip)
 	}
 	pc.Key = k
 	return ok
+}
+
+// keyCoding sets the matrix and range of the key from the source's probed coding, and refuses a source whose coding is not
+// plain YUV in BT.601, BT.709 or BT.2020, limited or full: the key color means the color it names only when the picture
+// is read with the matrix and range it was made with.
+func (r *resolver) keyCoding(p fieldPath, k *ClipKey, pc *PlacedClip) bool {
+	v := pc.Info.Video
+	if !strings.HasPrefix(v.PixFmt, "yuv") {
+		r.d.errorf(CodeEffect, p, "clip %s plays %s, coded as %s; a key works on YUV video", pc.Name(), pc.Media, v.PixFmt)
+		return false
+	}
+	switch v.ColorSpace {
+	case "bt709":
+		k.Matrix = "bt709"
+	case "smpte170m", "bt470bg":
+		k.Matrix = "bt601"
+	case "bt2020nc", "bt2020c":
+		k.Matrix = "bt2020"
+	default:
+		r.d.errorf(CodeEffect, p, "clip %s plays %s, whose color matrix is %q; a key needs BT.601, BT.709 or BT.2020 (tag the file, for example `-colorspace bt709`)",
+			pc.Name(), pc.Media, v.ColorSpace)
+		return false
+	}
+	switch {
+	case v.ColorRange == "pc" || strings.HasPrefix(v.PixFmt, "yuvj"):
+		k.Range = "pc"
+	case v.ColorRange == "tv":
+		k.Range = "tv"
+	default:
+		r.d.errorf(CodeEffect, p, "clip %s plays %s, whose color range is %q; a key needs limited (tv) or full (pc) range (tag the file, for example `-color_range tv`)",
+			pc.Name(), pc.Media, v.ColorRange)
+		return false
+	}
+	return true
 }
 
 // keyable reports whether a clip can take a key, and says why not when it cannot: it needs a video file's picture, with
