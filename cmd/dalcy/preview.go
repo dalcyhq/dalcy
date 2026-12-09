@@ -1,0 +1,211 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+
+	"github.com/dalcyhq/dalcy/internal/compile"
+	"github.com/dalcyhq/dalcy/internal/ffmpeg"
+	"github.com/dalcyhq/dalcy/internal/inspect"
+	"github.com/dalcyhq/dalcy/internal/project"
+)
+
+// previewDir holds stills, sheets and partial or draft renders, relative to the project directory.
+var previewDir = filepath.Join(workDir, "preview")
+
+// frameAt converts a time given on the command line to a timeline frame, with a warning when it falls between
+// frames.
+func frameAt(tl *project.Timeline, t project.Time) (int, []project.Diagnostic) {
+	n, onGrid := t.Frame(tl.FPS)
+	if onGrid {
+		return int(n), nil
+	}
+	return int(n), []project.Diagnostic{{
+		Severity: project.SeverityWarning, Code: project.CodeOffGrid, File: tl.File,
+		Message: fmt.Sprintf("%s falls between frames at %d fps; using frame %d", t, tl.FPS, n),
+	}}
+}
+
+// window resolves --range against the whole timeline.
+func window(tl *project.Timeline, span string) (compile.Window, []project.Diagnostic, error) {
+	from, to, err := project.ParseSpan(span)
+	if err != nil {
+		return compile.Window{}, nil, err
+	}
+	a, warnings := frameAt(tl, from)
+	b, more := frameAt(tl, to)
+	if a >= b || b > tl.Frames() {
+		return compile.Window{}, nil, fmt.Errorf("range %s is frames %d-%d; it must be non-empty and end by frame %d", span, a, b, tl.Frames())
+	}
+	return compile.Window{From: a, To: b}, append(warnings, more...), nil
+}
+
+type graphResult struct {
+	// Command is the ffmpeg program followed by its arguments.
+	Command     []string             `json:"command"`
+	Graph       string               `json:"graph"`
+	Diagnostics []project.Diagnostic `json:"diagnostics"`
+}
+
+// graph prints the command and filter graph of a full render without running or writing anything.
+func (a *app) graph(ctx context.Context) int {
+	tools, tl, ds, code := a.load(ctx)
+	if tl == nil {
+		return code
+	}
+	graphName := filepath.Join(workDir, "graph.txt")
+	plan, err := compile.Build(tl, graphName, compile.Options{})
+	if err != nil {
+		return a.fail(exitProject, "compile", err)
+	}
+	if a.json {
+		return a.emit(graphResult{Command: append([]string{tools.FFmpeg}, plan.Args...), Graph: plan.Graph, Diagnostics: ds})
+	}
+	a.warn(ds)
+	fmt.Fprintf(a.stdout, "%s\n# %s\n%s", plan.Script(tools.FFmpeg), graphName, plan.Graph)
+	return exitOK
+}
+
+type stillResult struct {
+	Output      string               `json:"output"`
+	Frame       int                  `json:"frame"`
+	Diagnostics []project.Diagnostic `json:"diagnostics"`
+}
+
+func (a *app) still(ctx context.Context) int {
+	if a.at == "" {
+		return a.fail(exitProject, "usage", errors.New("still needs --at, such as --at 12.5s"))
+	}
+	at, err := project.ParseTime(a.at)
+	if err != nil {
+		return a.fail(exitProject, project.CodeTime, err)
+	}
+	tools, tl, ds, code := a.load(ctx)
+	if tl == nil {
+		return code
+	}
+	frame, warnings := frameAt(tl, at)
+	ds = append(ds, warnings...)
+	if frame >= tl.Frames() {
+		return a.fail(exitProject, project.CodeRange, fmt.Errorf("%s is frame %d; the timeline ends before frame %d", a.at, frame, tl.Frames()))
+	}
+	name := fmt.Sprintf("still-%d", frame)
+	graphName := filepath.Join(previewDir, name+".graph.txt")
+	plan, err := inspect.Still(tl, frame, graphName, filepath.Join(previewDir, name+".png"))
+	if err != nil {
+		return a.fail(exitProject, "compile", err)
+	}
+	output, code := a.runPreview(ctx, tools, tl.Dir, name, graphName, plan)
+	if code != exitOK {
+		return code
+	}
+	if a.json {
+		return a.emit(stillResult{Output: output, Frame: frame, Diagnostics: ds})
+	}
+	a.warn(ds)
+	fmt.Fprintln(a.stdout, output)
+	return exitOK
+}
+
+// runPreview writes the graph of plan and runs it in dir. It returns the absolute path of the output.
+func (a *app) runPreview(ctx context.Context, tools *ffmpeg.Tools, dir, name, graphName string, plan *compile.Plan) (string, int) {
+	abs, err := filepath.Abs(dir)
+	if err != nil {
+		return "", a.fail(exitProject, "write", err)
+	}
+	output := resolve(abs, plan.Output)
+	if err := writePlan(plan, filepath.Join(abs, graphName), output); err != nil {
+		return "", a.fail(exitProject, "write", err)
+	}
+	if err := tools.Run(ctx, abs, plan.Args, filepath.Join(abs, previewDir, name+".log"), nil); err != nil {
+		return "", a.ffmpegFailed(err)
+	}
+	return output, exitOK
+}
+
+type sheetResult struct {
+	Output      string               `json:"output"`
+	Tiles       []inspect.Tile       `json:"tiles"`
+	Diagnostics []project.Diagnostic `json:"diagnostics"`
+}
+
+// sheet draws a grid of stills of the timeline, or of one media file when a file is named. A sheet of a file needs
+// no project; its working files go beside the place the project would be.
+func (a *app) sheet(ctx context.Context, files []string) int {
+	var (
+		tools *ffmpeg.Tools
+		tl    *project.Timeline
+		ds    = []project.Diagnostic{}
+		dir   string
+		name  = "sheet"
+	)
+	if len(files) == 0 {
+		var code int
+		tools, tl, ds, code = a.load(ctx)
+		if tl == nil {
+			return code
+		}
+		dir = tl.Dir
+	} else {
+		var err error
+		if tools, err = ffmpeg.Find(ctx); err != nil {
+			return a.fail(exitFFmpeg, "ffmpeg", err)
+		}
+		dir = filepath.Dir(a.project)
+		name = "sheet-" + filepath.Base(files[0])
+	}
+
+	// Labels are numbered, not named after their clips, because their paths are written into the filter graph.
+	sf := inspect.SheetFiles{
+		Graph:     filepath.Join(previewDir, "sheet.graph.txt"),
+		Output:    filepath.Join(previewDir, name+".png"),
+		LabelFile: func(i int) string { return filepath.ToSlash(filepath.Join(previewDir, fmt.Sprintf("label-%d.txt", i))) },
+	}
+	var sheet *inspect.Sheet
+	var err error
+	if tl != nil {
+		sheet, err = inspect.TimelineSheet(tl, sf)
+	} else {
+		sheet, err = fileSheet(ctx, tools, files[0], sf)
+	}
+	if errors.Is(err, inspect.ErrUnknownLength) {
+		return a.fail(exitProject, project.CodeUnknownLength, err)
+	}
+	if err != nil {
+		return a.fail(exitProject, "sheet", err)
+	}
+	if err := os.MkdirAll(filepath.Join(dir, previewDir), 0o755); err != nil {
+		return a.fail(exitProject, "write", err)
+	}
+	for i, tile := range sheet.Tiles {
+		if err := os.WriteFile(filepath.Join(dir, sf.LabelFile(i)), []byte(tile.Label()), 0o644); err != nil {
+			return a.fail(exitProject, "write", err)
+		}
+	}
+	output, code := a.runPreview(ctx, tools, dir, "sheet", sf.Graph, sheet.Plan)
+	if code != exitOK {
+		return code
+	}
+	if a.json {
+		return a.emit(sheetResult{Output: output, Tiles: sheet.Tiles, Diagnostics: ds})
+	}
+	a.warn(ds)
+	fmt.Fprintln(a.stdout, output)
+	return exitOK
+}
+
+// fileSheet plans a sheet of a file named relative to the current directory.
+func fileSheet(ctx context.Context, tools *ffmpeg.Tools, file string, sf inspect.SheetFiles) (*inspect.Sheet, error) {
+	abs, err := filepath.Abs(file)
+	if err != nil {
+		return nil, err
+	}
+	info, err := ffmpeg.NewProber(tools, "").Probe(ctx, abs)
+	if err != nil {
+		return nil, err
+	}
+	return inspect.FileSheet(abs, info, sf)
+}

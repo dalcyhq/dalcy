@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"time"
 
 	"github.com/dalcyhq/dalcy/internal/compile"
 	"github.com/dalcyhq/dalcy/internal/ffmpeg"
@@ -36,11 +37,13 @@ type checkResult struct {
 }
 
 type renderResult struct {
-	Output      string               `json:"output"`
-	Graph       string               `json:"graph"`
-	Script      string               `json:"script"`
+	Output string `json:"output"`
+	Graph  string `json:"graph"`
+	// Script is empty for a preview.
+	Script      string               `json:"script,omitempty"`
 	Log         string               `json:"log"`
 	Frames      int                  `json:"frames"`
+	Seconds     float64              `json:"elapsed_s"`
 	Diagnostics []project.Diagnostic `json:"diagnostics"`
 }
 
@@ -94,18 +97,45 @@ func (a *app) warn(ds []project.Diagnostic) {
 	}
 }
 
+// render writes the project's output file, or a preview of it under .dalcy/ when --range or --draft is given. A
+// preview leaves the full render and its graph and script alone.
 func (a *app) render(ctx context.Context) int {
 	tools, tl, ds, code := a.load(ctx)
 	if tl == nil {
 		return code
 	}
+
+	var opts compile.Options
+	// ffmpeg runs in the project directory, so these names are relative to it.
+	graphName := filepath.Join(workDir, "graph.txt")
+	logName := filepath.Join(workDir, "ffmpeg.log")
+	scriptName := filepath.Join(workDir, "render.sh")
+	if a.span != "" || a.draft {
+		name := "draft"
+		if a.span != "" {
+			w, warnings, err := window(tl, a.span)
+			if err != nil {
+				return a.fail(exitProject, project.CodeRange, err)
+			}
+			ds = append(ds, warnings...)
+			opts.Window = w
+			name = fmt.Sprintf("range-%d-%d", w.From, w.To)
+			if a.draft {
+				name = "draft-" + name
+			}
+		}
+		opts.Draft = a.draft
+		ext := filepath.Ext(tl.Output.File)
+		opts.Output = filepath.Join(previewDir, name+ext)
+		graphName = filepath.Join(previewDir, name+".graph.txt")
+		logName = filepath.Join(previewDir, name+".log")
+		scriptName = ""
+	}
 	if !a.json {
 		a.warn(ds)
 	}
 
-	// ffmpeg runs in the project directory, so these names are relative to it.
-	graphName := filepath.Join(workDir, "graph.txt")
-	plan, err := compile.Build(tl, graphName)
+	plan, err := compile.Build(tl, graphName, opts)
 	if err != nil {
 		return a.fail(exitProject, "compile", err)
 	}
@@ -115,44 +145,52 @@ func (a *app) render(ctx context.Context) int {
 		return a.fail(exitProject, "write", err)
 	}
 	res := renderResult{
-		Output:      resolve(dir, tl.Output.File),
+		Output:      resolve(dir, plan.Output),
 		Graph:       filepath.Join(dir, graphName),
-		Script:      filepath.Join(dir, workDir, "render.sh"),
-		Log:         filepath.Join(dir, workDir, "ffmpeg.log"),
+		Log:         filepath.Join(dir, logName),
 		Frames:      plan.Frames,
 		Diagnostics: ds,
 	}
-	if err := writePlan(plan, tools.FFmpeg, res); err != nil {
+	if scriptName != "" {
+		res.Script = filepath.Join(dir, scriptName)
+	}
+	if err := writePlan(plan, res.Graph, res.Output); err != nil {
 		return a.fail(exitProject, "write", err)
 	}
+	if res.Script != "" {
+		if err := os.WriteFile(res.Script, []byte(plan.Script(tools.FFmpeg)), 0o755); err != nil {
+			return a.fail(exitProject, "write", fmt.Errorf("failed to write the render script: %w", err))
+		}
+	}
 
-	var progress *percent
 	var reporter ffmpeg.ProgressReporter
 	if !a.json {
-		progress = &percent{w: a.stderr, total: plan.Frames, last: -1}
-		reporter = progress
+		reporter = &percent{w: a.stderr, total: plan.Frames, last: -1}
 	}
+	start := time.Now()
 	if err := tools.Run(ctx, tl.Dir, plan.Args, res.Log, reporter); err != nil {
 		return a.ffmpegFailed(err)
 	}
+	res.Seconds = time.Since(start).Seconds()
 	if a.json {
 		return a.emit(res)
 	}
-	fmt.Fprintf(a.stdout, "%s: %d frames\n%s\n%s\n", res.Output, res.Frames, res.Graph, res.Script)
+	fmt.Fprintf(a.stdout, "%s: %d frames in %.1fs\n%s\n", res.Output, res.Frames, res.Seconds, res.Graph)
+	if res.Script != "" {
+		fmt.Fprintln(a.stdout, res.Script)
+	}
 	return exitOK
 }
 
-func writePlan(plan *compile.Plan, ffmpegPath string, res renderResult) error {
-	for _, dir := range []string{filepath.Dir(res.Graph), filepath.Dir(res.Output)} {
+// writePlan creates the directories of a run and writes its filter graph.
+func writePlan(plan *compile.Plan, graph, output string) error {
+	for _, dir := range []string{filepath.Dir(graph), filepath.Dir(output)} {
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			return fmt.Errorf("failed to create %s: %w", dir, err)
 		}
 	}
-	if err := os.WriteFile(res.Graph, []byte(plan.Graph), 0o644); err != nil {
+	if err := os.WriteFile(graph, []byte(plan.Graph), 0o644); err != nil {
 		return fmt.Errorf("failed to write the filter graph: %w", err)
-	}
-	if err := os.WriteFile(res.Script, []byte(plan.Script(ffmpegPath)), 0o755); err != nil {
-		return fmt.Errorf("failed to write the render script: %w", err)
 	}
 	return nil
 }

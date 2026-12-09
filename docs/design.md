@@ -1,6 +1,7 @@
 # dalcy design
 
-The `probe`, `check` and `render` commands work for hard cuts on one video track ([task 1](#11-tasks)).
+The `probe`, `check`, `render`, `graph`, `still` and `sheet` commands work for hard cuts on one video track
+([tasks 1 and 2](#11-tasks)).
 See [Project file](#3-project-file) for the timeline format,
 [Recording and replaying a delivery](#recording-and-replaying-a-delivery) for reproducibility, and
 [Tasks](#11-tasks) for implementation milestones.
@@ -200,8 +201,9 @@ The project file is `edit.dalcy.yaml` in the current directory unless `-p <file>
 0 success, 1 project problems, 2 ffmpeg failed, 3 a verify check failed. When ffmpeg fails, dalcy prints its last
 20 lines of stderr and the path of the full log.
 
-dalcy writes its working files next to the project in `.dalcy/`: the last graph and command (`graph.txt`,
-`render.sh`), ffmpeg logs, stills, and later transcripts. From task 7, this directory also holds unaccepted
+dalcy writes its working files next to the project in `.dalcy/`: the last full render's graph and command
+(`graph.txt`, `render.sh`), ffmpeg logs, and later transcripts. Stills, sheets and renders with `--range` or
+`--draft` go to `.dalcy/preview/`, so a preview never replaces the output file or its graph and command. From task 7, this directory also holds unaccepted
 plans and their previews. Deleting a plan discards its ID. The agent can generate a new plan from the
 operation list and current project.
 
@@ -431,6 +433,8 @@ re-encoding the video. That task starts only when a real project reaches the lim
   layer. Stills and ranges resolve layer times against the full project before selecting frames.
 - `dalcy sheet` renders a grid of stills, by default one every second up to 48, each labelled with its timeline
   time and the clip id under it. An agent finds a wrong cut or an empty frame here without watching the video.
+  `dalcy sheet <file>` shows the frame on screen at each time of a raw file, and refuses a file that records no
+  picture length.
 - `dalcy render --range A-B --draft` renders a few seconds at 480p with `-preset ultrafast`, for checking motion
   and sound.
 - `dalcy scope --at T` (task 7) writes waveform and vectorscope images for color work.
