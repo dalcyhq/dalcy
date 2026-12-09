@@ -124,6 +124,8 @@ type Effects struct {
 	EQ []Band
 	// Hum is applied after EQ and before Denoise, or is nil.
 	Hum *Hum
+	// Pan places the clip's sound between the left (-1) and right (1) speaker; empty leaves it as it is.
+	Pan Curve
 	// Denoise is the strength, and DenoiseFloor the noise level in dB that it is set for. DenoiseMethod is
 	// DenoiseFFT ("afftdn", which uses the floor) or DenoiseNLM ("anlmdn", which has none).
 	Denoise, DenoiseFloor float64
@@ -168,6 +170,18 @@ const MaxStabilizeFrames = 1000
 
 // MaxStabilizeSmoothing is the longest smoothing, in seconds, of a `stabilize` effect.
 const MaxStabilizeSmoothing = 5
+
+// PanLeft and PanRight are the ends of a `pan` effect; 0 is the centre and changes nothing.
+const (
+	PanLeft  = -1
+	PanRight = 1
+)
+
+// PanGains returns the left and right gain of a pan position. The louder side keeps its level, so 0 changes nothing
+// and a mono sound, which has the same level on both sides, goes wholly to one side at -1 or 1.
+func PanGains(p float64) (left, right float64) {
+	return min(1, 1-p), min(1, 1+p)
+}
 
 // Band is one filter of an `audio_eq` effect: a `highpass` or `lowpass` at Freq Hz, or a `peak` at Freq Hz that
 // changes the level by Gain dB over a width given by Q.
@@ -256,6 +270,7 @@ var (
 	factor  = valueKind{read: number, min: 0.01, max: 20, want: "a factor from 0.01 to 20"}
 	degrees = valueKind{read: number, min: -36000, max: 36000, want: "a number of degrees"}
 	opacity = valueKind{read: number, min: 0, max: 1, want: "a number from 0 to 1"}
+	panning = valueKind{read: number, min: PanLeft, max: PanRight, want: "a number from -1 (left) to 1 (right)"}
 	level   = valueKind{read: decibels, min: -200, max: 40, want: "decibels up to 40dB, such as -12dB"}
 
 	stops  = valueKind{read: number, min: -3, max: 3, want: "a number of stops from -3 to 3"}
@@ -352,7 +367,7 @@ func (r *resolver) effects(tl *Timeline, trackKind string, p fieldPath, c Clip, 
 				continue
 			}
 			seen[name] = struct{}{}
-			if trackKind == KindAudio && name != "fade_in" && name != "fade_out" && name != "audio_eq" && name != "hum" && name != "denoise" && name != "compress" {
+			if trackKind == KindAudio && name != "fade_in" && name != "fade_out" && name != "audio_eq" && name != "hum" && name != "denoise" && name != "compress" && name != "pan" {
 				r.d.errorf(CodeEffect, ep, "%s changes the picture; an audio track has none", name)
 				ok = false
 				continue
@@ -445,6 +460,12 @@ func (r *resolver) effect(tl *Timeline, p fieldPath, name string, body any, pc *
 		return r.audioEQ(tl, p, fields, pc)
 	case "hum":
 		return r.hum(p, fields, pc)
+	case "pan":
+		if !pc.Audio {
+			r.d.errorf(CodeEffect, p, "the clip plays no sound to pan")
+			return false
+		}
+		pc.Pan, ok = r.curve(tl, p, body, panning, pc.Length())
 	case "denoise":
 		return r.denoise(p, fields, pc)
 	case "compress":

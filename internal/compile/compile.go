@@ -751,6 +751,7 @@ func (g *graph) audioPiece(p piece, label string) {
 	if len(c.Volume) == 1 {
 		fmt.Fprintf(g, ",volume=%gdB", c.Volume[0].Value)
 	}
+	panFilter(g, c, start-base)
 	fmt.Fprintf(g, "[%s]", label)
 }
 

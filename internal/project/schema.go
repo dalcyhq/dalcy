@@ -14,7 +14,7 @@ var OpNames = []string{OpRangeCut, OpLayerAdd}
 // EffectNames lists the supported effects in the order the guide shows them.
 var EffectNames = []string{
 	"transform", "opacity", "color", "curves", "lut", "balance", "vignette", "blur", "sharpen", "chroma_key", "luma_key", "stabilize",
-	"video_denoise", "fade_in", "fade_out", "audio_eq", "hum", "denoise", "compress",
+	"video_denoise", "fade_in", "fade_out", "audio_eq", "hum", "denoise", "compress", "pan",
 }
 
 // fieldSets lists the fields each effect and each nested mapping accepts. The resolver rejects any other field, and
