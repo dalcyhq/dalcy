@@ -222,7 +222,7 @@ error. Each media file is listed under `media` with a name made from its file na
 a repeat gets `_2`, `_3`). Each video file becomes one clip that plays the whole file on the track `main`, and each
 audio-only file one on the track `audio`; images are listed and not placed. `output.size` and `output.fps` come from
 the first video file (`--size WxH` overrides the size). The output file is the name after `-o`, else the
-replaced project's, else the first of `out.mp4`, `out-2.mp4` that is not a source. Every path is written as a YAML scalar, so names with `#` or `: ` read back unchanged. A folder with no
+replaced project's, else the first of `out.mp4`, `out-2.mp4` that does not exist in `dir`. Every path is written as a YAML scalar, so names with `#` or `: ` read back unchanged. A folder with no
 video file is refused with exit 1 and a message saying so, because a project needs a picture.
 
 Clips are named `clip-1`, `clip-2` and so on, in clip order, video first. These are the IDs that `clip.split` and

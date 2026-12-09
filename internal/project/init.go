@@ -27,7 +27,7 @@ type StarterClip struct {
 // dir, in the order given; otherwise it uses the files of dir that probe as media, in name order. Each video file
 // becomes a clip of the whole file on the track `main`, and each audio file one on the track `audio`; images are listed
 // in `media` and not placed. Without out, the output file is known (the previous project's) or the first of out.mp4,
-// out-2.mp4, ... that is not a source; a scan leaves known out of the sources. The clips are named clip-1, clip-2 and so on, in that order.
+// out-2.mp4, ... that does not exist; a scan leaves known out of the sources. The clips are named clip-1, clip-2 and so on, in that order.
 func Starter(ctx context.Context, prober Prober, dir string, files []string, size, out, known string) ([]byte, []StarterClip, error) {
 	scan := len(files) == 0
 	if scan {
@@ -69,15 +69,13 @@ func Starter(ctx context.Context, prober Prober, dir string, files []string, siz
 		out = known
 	}
 	for n := 1; out == ""; n++ {
-		// An unused name: no source of the project may be the file that a render overwrites.
+		// A name that is not a file yet, so that a render never overwrites one that is there, source or not.
 		out = "out.mp4"
 		if n > 1 {
 			out = fmt.Sprintf("out-%d.mp4", n)
 		}
-		for _, m := range found {
-			if m.file == out {
-				out = ""
-			}
+		if _, err := os.Lstat(filepath.Join(dir, out)); err == nil {
+			out = ""
 		}
 	}
 	fps := 24
