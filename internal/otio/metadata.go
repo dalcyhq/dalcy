@@ -90,6 +90,9 @@ func (b *builder) clipMetadata(c *project.PlacedClip, p part) (map[string]any, [
 		if h := c.Hum; h != nil {
 			add("hum", map[string]any{"freq": h.Freq, "harmonics": h.Harmonics, "width": h.Width})
 		}
+		if len(c.Pan) > 0 {
+			add("pan", map[string]any{"value": c.Pan})
+		}
 		if c.Denoise > 0 && c.DenoiseMethod == project.DenoiseNLM {
 			add("denoise", map[string]any{"method": c.DenoiseMethod, "strength": c.Denoise})
 		} else if c.Denoise > 0 {

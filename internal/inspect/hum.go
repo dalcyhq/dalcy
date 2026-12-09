@@ -32,22 +32,31 @@ const (
 
 var rmsRe = regexp.MustCompile(`RMS level dB: (\S+)`)
 
-// bandLevel returns the RMS level, in dB, of one range of a file's sound inside a band of Q q around freq Hz.
-func bandLevel(ctx context.Context, tools *ffmpeg.Tools, dir, file string, from, length, freq, q float64) (float64, error) {
-	cmd := exec.CommandContext(ctx, tools.FFmpeg, "-hide_banner", "-nostdin", "-nostats", "-i", file, "-map", "0:a:0", "-af",
-		fmt.Sprintf("atrim=start=%.6f:duration=%.6f,bandpass=f=%g:t=q:w=%g,astats=measure_overall=RMS_level:measure_perchannel=none",
-			from, length, freq, q), "-f", "null", "-")
+// rmsLevels returns the RMS levels, in dB, that the astats filter at the end of the filters af puts out for a file's
+// first sound stream, in the order astats prints them. A level that is not a number reads -120.
+func rmsLevels(ctx context.Context, tools *ffmpeg.Tools, dir, file, af string) ([]float64, error) {
+	cmd := exec.CommandContext(ctx, tools.FFmpeg, "-hide_banner", "-nostdin", "-nostats", "-i", file, "-map", "0:a:0", "-af", af, "-f", "null", "-")
 	cmd.Dir = dir
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		lines := strings.Split(strings.TrimSpace(string(out)), "\n")
-		return 0, fmt.Errorf("failed to measure the sound of %s: %w: %s", file, err, lines[len(lines)-1])
+		return nil, fmt.Errorf("failed to measure the sound of %s: %w: %s", file, err, lines[len(lines)-1])
 	}
-	found := rmsRe.FindAllSubmatch(out, -1)
-	if found == nil {
-		return math.Inf(-1), nil // no samples in the range
+	var levels []float64
+	for _, m := range rmsRe.FindAllSubmatch(out, -1) {
+		levels = append(levels, number(string(m[1])))
 	}
-	return number(string(found[len(found)-1][1])), nil
+	return levels, nil
+}
+
+// bandLevel returns the RMS level, in dB, of one range of a file's sound inside a band of Q q around freq Hz.
+func bandLevel(ctx context.Context, tools *ffmpeg.Tools, dir, file string, from, length, freq, q float64) (float64, error) {
+	levels, err := rmsLevels(ctx, tools, dir, file, fmt.Sprintf("atrim=start=%.6f:duration=%.6f,bandpass=f=%g:t=q:w=%g,astats=measure_overall=RMS_level:measure_perchannel=none",
+		from, length, freq, q))
+	if err != nil || len(levels) == 0 {
+		return math.Inf(-1), err // no samples in the range
+	}
+	return levels[len(levels)-1], nil
 }
 
 // checkHum warns when a clip's `hum` notches did not lower the hum in the render. It measures each stretch of the
