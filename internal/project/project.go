@@ -63,6 +63,13 @@ type Transition struct {
 	Length string `yaml:"length"`
 }
 
+// TextStyle is how a text clip's letters look, as written.
+type TextStyle struct {
+	Font  string `yaml:"font"`
+	Size  int    `yaml:"size"`
+	Color string `yaml:"color"`
+}
+
 // Clip is one clip as written.
 type Clip struct {
 	ID    string `yaml:"id"`
@@ -74,6 +81,9 @@ type Clip struct {
 	// Length and Color describe image and color clips.
 	Length string `yaml:"length"`
 	Color  string `yaml:"color"`
+	// Text and Style describe a text clip.
+	Text  string     `yaml:"text"`
+	Style *TextStyle `yaml:"style"`
 	// Volume is the level of the clip's sound, such as `-12dB`, or a list of keys.
 	Volume any `yaml:"volume"`
 	// Effects is a list of one-entry maps, each naming an effect.
