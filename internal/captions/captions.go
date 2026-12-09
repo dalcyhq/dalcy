@@ -136,8 +136,8 @@ func parseBlock(block []string, first, n int, vtt bool) (Cue, error) {
 	for _, r := range text {
 		if r == '\n' {
 			line++
-		} else if r != '\t' && !unicode.IsPrint(r) {
-			return fail(line, "the text has the unsupported character U+%04X; only printable characters, tab and newline are allowed", r)
+		} else if r != '\t' && r != '\u00a0' && !unicode.IsPrint(r) {
+			return fail(line, "the text has the unsupported character U+%04X; only printable characters, no-break space, tab and newline are allowed", r)
 		}
 	}
 	// SubRip has no character references, so a WebVTT file's &amp; or &lt; would be drawn as written. They are refused.
