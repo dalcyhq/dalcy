@@ -2,7 +2,7 @@ The project file is YAML. A test runs `dalcy check` on this example, so its synt
 transition kinds and ops follow it, printed from the loader's own tables.
 
 ```yaml
-dalcy: 1
+version: 1
 output:
   file: out.mp4
   size: 320x180

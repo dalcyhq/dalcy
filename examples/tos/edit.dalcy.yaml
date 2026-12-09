@@ -1,7 +1,7 @@
 # Shots from Tears of Steel, (c) Blender Foundation, mango.blender.org, CC BY 3.0, with a logo in the corner
 # and music under them: "Local Forecast - Elevator", Kevin MacLeod (incompetech.com), CC BY 4.0.
 # The media are not committed; fetch.sh writes them into media/.
-dalcy: 1
+version: 1
 
 output:
   file: out.mp4

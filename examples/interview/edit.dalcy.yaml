@@ -2,7 +2,7 @@
 # (https://commons.wikimedia.org/wiki/File:Interview_on_extreme_weather_with_physical_geographer_Hannah_Cloke_%E2%80%93_The_Royal_Society.webm).
 # The pauses are cut by the ops and the captions come from `dalcy captions`. The media are not committed;
 # fetch.sh writes them into media/.
-dalcy: 1
+version: 1
 
 output:
   file: out.mp4

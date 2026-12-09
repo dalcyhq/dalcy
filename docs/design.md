@@ -72,7 +72,7 @@ current picture and sound. See [the two operation orders](layering.md#the-two-or
 ### Sample
 
 ```yaml
-dalcy: 1                       # file format version
+version: 1                     # file format version
 
 output:
   file: out.mp4

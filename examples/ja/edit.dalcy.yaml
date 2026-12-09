@@ -2,7 +2,7 @@
 # (https://commons.wikimedia.org/wiki/File:日本語版ウィキペディア_録音記事「女神湖」2026年1月2日11時52分.ogg).
 # The recording has no picture, so a dark color clip carries the burned-in Japanese captions that
 # `dalcy captions --model ggml-small.bin` writes. The media are not committed; fetch.sh writes them into media/.
-dalcy: 1
+version: 1
 
 output:
   file: out.mp4

@@ -1,6 +1,6 @@
 # A green-screen shot keyed over a shot of the soldier on the balcony. Both shots are from Tears of Steel, (c) Blender Foundation,
 # mango.blender.org, CC BY 3.0. The media are not committed; fetch.sh writes them into media/.
-dalcy: 1
+version: 1
 
 output:
   file: out.mp4

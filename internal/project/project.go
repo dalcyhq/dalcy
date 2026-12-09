@@ -13,7 +13,7 @@ import (
 	"github.com/goccy/go-yaml/parser"
 )
 
-// FormatVersion is the only `dalcy:` file format version this build reads.
+// FormatVersion is the only `version:` file format version this build reads.
 const FormatVersion = 1
 
 // DefaultFile is the project file name used when none is given.
@@ -21,10 +21,10 @@ const DefaultFile = "edit.dalcy.yaml"
 
 // File is the project file as written. Times stay as text here; Resolve turns them into frames.
 type File struct {
-	Dalcy  int               `yaml:"dalcy"`
-	Output Output            `yaml:"output"`
-	Media  map[string]string `yaml:"media"`
-	Tracks []Track           `yaml:"tracks"`
+	Version int               `yaml:"version"`
+	Output  Output            `yaml:"output"`
+	Media   map[string]string `yaml:"media"`
+	Tracks  []Track           `yaml:"tracks"`
 	// Ops are edits applied in order to the program the tracks compose.
 	Ops []Op `yaml:"ops"`
 	// Captions burns the subtitles of an SRT file into the picture.
@@ -179,6 +179,9 @@ func decode(name string, data []byte) (*File, *source, []Diagnostic) {
 		return nil, src, []Diagnostic{yamlDiagnostic(name, err)}
 	}
 	src.ast = tree
+	if d, ok := renamedVersionKey(name, data, tree); ok {
+		return nil, src, []Diagnostic{d}
+	}
 
 	var f File
 	if err := yaml.UnmarshalWithOptions(data, &f, yaml.DisallowUnknownField()); err != nil {

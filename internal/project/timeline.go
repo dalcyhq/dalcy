@@ -281,11 +281,11 @@ func (r *resolver) resolve(path string) *Timeline {
 	root := fieldPath{}
 	tl := &Timeline{File: path, Dir: r.dir}
 
-	if f.Dalcy != FormatVersion {
-		if f.Dalcy == 0 {
-			r.d.errorf(CodeVersion, root.child("dalcy"), "missing file format version; add `dalcy: %d`", FormatVersion)
+	if f.Version != FormatVersion {
+		if f.Version == 0 {
+			r.d.errorf(CodeVersion, root.child("version"), "missing file format version; add `version: %d`", FormatVersion)
 		} else {
-			r.d.errorf(CodeVersion, root.child("dalcy"), "file format version %d is not supported; this dalcy reads version %d", f.Dalcy, FormatVersion)
+			r.d.errorf(CodeVersion, root.child("version"), "file format version %d is not supported; this dalcy reads version %d", f.Version, FormatVersion)
 		}
 	}
 	r.resolveOutput(tl)
