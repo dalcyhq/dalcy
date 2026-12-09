@@ -196,6 +196,9 @@ func (a *app) render(ctx context.Context) int {
 	var windows []compile.Window
 	if a.chunks > 0 {
 		var err error
+		if err := checkChunkCodec(tl); err != nil {
+			return a.fail(exitProject, "chunks", err)
+		}
 		if windows, err = compile.Splits(tl, a.chunks); err != nil {
 			return a.fail(exitProject, "chunks", err)
 		}

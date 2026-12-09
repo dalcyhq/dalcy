@@ -90,9 +90,11 @@ func Build(tl *project.Timeline, graphFile string, o Options) (*Plan, error) {
 		return &Plan{Graph: g.String(), Args: append(g.inputArgs(), "-/filter_complex", graphFile, "-map", "[outa]", "-f", "null", "-")}, nil
 	}
 	picture := "outv"
+	vc, _ := project.LookupVideo(tl.Output.VideoCodec)
+	ac, _ := project.LookupAudio(tl.Output.AudioCodec)
 	preset := tl.Output.Preset
 	if o.Draft {
-		preset = "ultrafast"
+		preset = vc.DraftPreset
 		if tl.Height > DraftHeight {
 			picture = "fullv"
 		}
@@ -133,14 +135,28 @@ func Build(tl *project.Timeline, graphFile string, o Options) (*Plan, error) {
 		args = append(args, "-map", "[outa]")
 	}
 	if o.Part != PartSound {
-		args = append(args, "-c:v", "libx264", "-preset", preset, "-crf", strconv.Itoa(tl.Output.CRF),
-			"-pix_fmt", "yuv420p", "-r", strconv.Itoa(tl.FPS), "-threads:v", strconv.Itoa(EncoderThreads))
+		args = append(args, "-c:v", vc.Encoder, vc.PresetFlag, preset, "-crf", strconv.Itoa(tl.Output.CRF))
+		args = append(args, vc.Extra...)
+		// The tag is for MP4 only; a part is MPEG-TS and the join sets the tag.
+		if vc.MP4Tag != "" && o.Part == PartAll && strings.EqualFold(filepath.Ext(output), ".mp4") {
+			args = append(args, "-tag:v", vc.MP4Tag)
+		}
+		args = append(args, "-pix_fmt", "yuv420p", "-r", strconv.Itoa(tl.FPS))
+		if vc.Threads {
+			args = append(args, "-threads:v", strconv.Itoa(EncoderThreads))
+		}
 	}
 	if o.Part != PartPicture {
-		args = append(args, "-c:a", tl.Output.AudioCodec, "-b:a", tl.Output.AudioBitrate, "-ar", strconv.Itoa(tl.AudioRate))
+		// The loader refused a rate the codec does not take, so this does not fail here.
+		af, err := ac.Output(tl.AudioRate)
+		if err != nil {
+			return nil, err
+		}
+		args = append(args, "-c:a", ac.Encoder, "-b:a", tl.Output.AudioBitrate, "-ar", strconv.Itoa(af.Rate))
 	}
-	// faststart is an MP4 muxer option; a part is written in another container.
-	if o.Part == PartAll {
+	// faststart is an MP4 muxer option; a part is written in another container. The project's other containers
+	// ignore it, but a project that names none of them keeps the option it always had.
+	if c, known := project.LookupContainer(tl.Output.Container); o.Part == PartAll && (!known || c.FastStart) {
 		args = append(args, "-movflags", "+faststart")
 	}
 	args = append(args, "-progress", "pipe:1", "-nostats", out)
@@ -579,7 +595,7 @@ func (g *graph) sound(w Window, label string) {
 	length := at(w.To) - at(w.From)
 	switch tracks {
 	case 0:
-		g.chain("anullsrc=r=%d:cl=stereo,atrim=end_sample=%d,aformat=sample_fmts=fltp[%s]", g.tl.AudioRate, length, label)
+		g.chain("anullsrc=r=%d:cl=%s,atrim=end_sample=%d,aformat=sample_fmts=fltp[%s]", g.tl.AudioRate, project.MixLayout, length, label)
 		return
 	case 1:
 		g.chain("%s", mix.String())
@@ -660,7 +676,7 @@ func (g *graph) audioPiece(p piece, label string) {
 	at := func(frame int) int64 { return SampleAt(frame, tl.FPS, tl.AudioRate) }
 	length := at(p.to) - at(p.from)
 	if !audible(p) {
-		g.chain("anullsrc=r=%d:cl=stereo,atrim=end_sample=%d,aformat=sample_fmts=fltp[%s]", tl.AudioRate, length, label)
+		g.chain("anullsrc=r=%d:cl=%s,atrim=end_sample=%d,aformat=sample_fmts=fltp[%s]", tl.AudioRate, project.MixLayout, length, label)
 		return
 	}
 	c := p.clip
@@ -669,7 +685,7 @@ func (g *graph) audioPiece(p piece, label string) {
 	// A piece that starts inside its clip takes the same samples there as a render of the whole timeline.
 	base := at(c.In)
 	start := base + at(p.from) - at(c.Start)
-	g.chain("[%d:a:0]aresample=%d:async=1:first_pts=%d,aformat=sample_fmts=fltp:channel_layouts=stereo,", g.input(c), tl.AudioRate, firstPTS)
+	g.chain("[%d:a:0]aresample=%d:async=1:first_pts=%d,aformat=sample_fmts=fltp:channel_layouts=%s,", g.input(c), tl.AudioRate, firstPTS, project.MixLayout)
 	if c.Retime != nil {
 		// The clip's whole source range is played at its speed first, and what follows counts samples of the clip.
 		total := at(c.End()) - at(c.Start)

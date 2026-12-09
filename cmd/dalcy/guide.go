@@ -34,7 +34,7 @@ func guideTopics() []topic {
 	}
 	return []topic{
 		{"workflow", "the editing loop: look, check, preview, render, verify", withText(file("workflow"), reportText)},
-		{"project", "the project file: an example, then every field, effect, transition kind and op", withText(file("project"), schemaText)},
+		{"project", "the project file: an example, then every field, effect, transition kind and op", withText(file("project"), withText(schemaText, codecsText))},
 		{"checks", "every check verify runs, then how to compare the sheet with the request", withText(checksText, file("checks"))},
 		{"commands", "every command with its flags", commandsText},
 	}
@@ -137,6 +137,38 @@ func schemaText() (string, error) {
 	fmt.Fprintf(&b, "\n## Transition kinds\n\n%s\n\n## Ops\n\n%s\n\n## Track kinds\n\n%s\n",
 		backticked(project.TransitionKinds()), backticked(project.OpNames),
 		backticked([]string{project.KindVideo, project.KindAudio}))
+	return b.String(), nil
+}
+
+// codecsText lists the output codecs and containers from the codec tables the loader and compiler use.
+func codecsText() (string, error) {
+	var b strings.Builder
+	fmt.Fprintf(&b, "## Output codecs\n\n`output.video.codec` is one of these (default `%s`). A lower `crf` is better "+
+		"quality and a bigger file; the same `crf` gives a different size on each encoder.\n\n", project.DefaultVideoCodec)
+	for _, c := range project.VideoCodecs {
+		join := "no"
+		if c.ChunkJoin {
+			join = "yes"
+		}
+		fmt.Fprintf(&b, "- `%s` (ffmpeg %s): `crf` 0 to %d, default %d. `preset` (%s) is one of %s, default `%s`; "+
+			"`--draft` uses `%s`. `--chunks`: %s.\n", c.Name, c.Encoder, c.CRFMax, c.DefaultCRF, c.PresetScale,
+			backticked(c.Presets), c.DefaultPreset, c.DraftPreset, join)
+	}
+	fmt.Fprintf(&b, "\n`output.audio.codec` is one of these (default `%s`):\n\n", project.DefaultAudioCodec)
+	for _, c := range project.AudioCodecs {
+		rates := make([]string, len(c.Rates))
+		for i, r := range c.Rates {
+			rates[i] = fmt.Sprint(r)
+		}
+		fmt.Fprintf(&b, "- `%s` (ffmpeg %s): `bitrate` default %s; `audio_rate` one of %s.\n", c.Name, c.Encoder,
+			c.DefaultBitrate, backticked(rates))
+	}
+	fmt.Fprintf(&b, "\nThe mix is %s. A rate the codec does not take is refused when the project loads.\n", project.MixLayout)
+	b.WriteString("\nThe extension of `output.file` picks the container:\n\n")
+	for _, c := range project.Containers {
+		fmt.Fprintf(&b, "- `.%s` holds video %s and sound %s.\n", c.Ext, backticked(c.Video), backticked(c.Audio))
+	}
+	fmt.Fprintf(&b, "\nAny other extension takes only `%s` with `%s`.\n", project.DefaultVideoCodec, project.DefaultAudioCodec)
 	return b.String(), nil
 }
 

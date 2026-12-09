@@ -545,6 +545,32 @@ Later time edits consume the processed output. Keep full canvas resolution until
 `output.loudness` is set: dalcy renders the mix once with `loudnorm` in measure mode (audio only, fast), then
 passes the measured values into the final render. Check the result against the loudness tolerance in section 6.
 
+### Output codecs and containers
+
+The tables in `internal/project/codec.go` are the only place that names an encoder, so the compiler, the checks and
+the guide read the same values. The container comes from the extension of `output.file`.
+
+| `output.video.codec` | Encoder | `crf` (default) | `preset` (default) | `--draft` | `--chunks` |
+|---|---|---|---|---|---|
+| `h264` | libx264 | 0-51 (18) | x264 names (`medium`) | `ultrafast` | yes |
+| `h265` | libx265, tag `hvc1` in MP4 | 0-51 (22) | x264 names (`medium`) | `ultrafast` | yes |
+| `av1` | libsvtav1 | 0-63 (30) | `0`-`13` (`8`) | `12` | refused |
+| `vp9` | libvpx-vp9 with `-b:v 0 -row-mt 1` | 0-63 (30) | `0`-`8` as `-cpu-used` (`2`) | `8` | refused |
+
+`output.audio.codec` is `aac` (192k default) or `opus` (libopus, 128k default). Each audio codec's row lists the
+`audio_rate` values and mix layouts it writes as they are, and `AudioCodec.Output` is the one rule the loader, the
+encoder arguments and the format check read. A rate outside the row is refused when the project loads, never
+resampled. FFmpeg's AAC encoder fails at rates outside the MPEG-4 list (30000 and 192000, for example). libopus
+encodes from 8000 to 48000 Hz, but an Opus file always plays and probes at 48000 Hz, so Opus takes only 48000. Every
+mix is stereo. `.mp4` and `.mkv` hold every combination;
+`.webm` holds `av1` or `vp9` with `opus`. A file name that is none of the three keeps working for `h264` with `aac`.
+`-movflags +faststart` is added for `.mp4` only. The picture graph is the same for every codec.
+
+The same crf does not give the same quality or size across encoders. dalcy does not offer bitrate targets or two-pass
+encoding. AV1 and VP9 render several times slower than H.264 at their default presets. With the pinned FFmpeg, two
+renders of a 3 s test project gave the same video and audio packets for all four encoders. MP4 files matched byte for
+byte. `.mkv` and `.webm` files did not, because the Matroska muxer writes random IDs into each file.
+
 ### Keyframes into formulas
 
 dalcy turns a list of keys into one ffmpeg expression. The title in the sample has y keys 0 s → 120 and
@@ -846,8 +872,9 @@ The result has the frame count, duration and sound of a single pass. With a loss
 frame is equal too; at another CRF the encoder makes other choices at each window's start, so the bytes differ and the
 pictures stay close.
 
-`--chunks` refuses a project with ops, because the ops count frames from the start of the program and every window
-would compose all of it. It cannot be used with `--range` or `--draft`, and it refuses a count that gives a
+`--chunks` refuses `av1` and `vp9`, whose frames MPEG-TS cannot carry (ffprobe reads them as unknown data). H.265
+parts join into an MP4 with `-tag:v hvc1`. `--chunks` also refuses a project with ops, because the ops count frames
+from the start of the program and every window would compose all of it. It cannot be used with `--range` or `--draft`, and it refuses a count that gives a
 part of less than 2 seconds of picture, because FFmpeg's concat reader estimates the length of a part from its
 packets and compresses the time of one of a few frames. The join is written beside the output and replaces it only after dalcy checks the picture's packet count
 and duration (to within one frame) against the sum of the parts; when they differ it stops with exit 2, naming the
@@ -951,7 +978,9 @@ and writes JSON:
 |---|---|
 | Length | video differs from its composed picture length by more than 1 frame, or audio differs from its resolved mix length by more than 1 frame plus 21 ms (one AAC frame) |
 | Frame count | decoded video frame count differs from the exclusive end frame of the composed picture |
-| Size, rate, codecs | they differ from `output` |
+| Size, rate, codecs | they differ from `output`; ffprobe names the H.265 codec `hevc`, which the check accepts for `h265` |
+| Container | the file's container is not the one its extension names (`.mp4`, `.mkv`, `.webm`); another extension passes |
+| Codec tag | an H.265 MP4 does not carry the `hvc1` tag that QuickTime and Safari need (warning) |
 | Black | a black range of 0.5 s or more lies where a media clip, or an image on the first track, is visible (warning) |
 | Silence | a silent range of 0.5 s or more lies where the clip's source, at the same time, peaks at -30 dB or louder (warning) |
 | Cuts | no cut is detected within 1 frame of an uncovered hard cut between two different media files on the first track (warning) |
