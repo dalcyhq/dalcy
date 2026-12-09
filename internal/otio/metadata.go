@@ -141,6 +141,10 @@ func gradeName(g project.Grade) string {
 		return "balance"
 	case g.Vignette != 0:
 		return "vignette"
+	case g.Blur != nil:
+		return "blur"
+	case g.Sharpen != nil:
+		return "sharpen"
 	}
 	return "curves"
 }

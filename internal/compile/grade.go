@@ -17,23 +17,7 @@ func (g *graph) grade(c *project.PlacedClip, from, label string, first, frames i
 	// at first, 4:2:0 after a mask, and full resolution after a change that is not masked.
 	native := sourceFormat(c, keepAlpha)
 	for i, gr := range c.Grades {
-		name := fmt.Sprintf("%s_g%d", label, i)
-		if gr.Mask == nil {
-			from = g.change(gr, from, name, first, frames, keepAlpha)
-			native = "yuv444p"
-			if keepAlpha {
-				native = "yuva444p"
-			}
-			continue
-		}
-		format := "yuv420p"
-		if keepAlpha {
-			format = "yuva420p"
-		}
-		from = g.masked(gr.Mask, from, name, native, format, "", first, func(in string) string {
-			return g.change(gr, in, name+"_c", first, frames, keepAlpha)
-		})
-		native = format
+		from, native = g.oneGrade(gr, from, fmt.Sprintf("%s_g%d", label, i), native, first, frames, keepAlpha)
 	}
 	if masked {
 		// A grade after a mask may leave full-resolution color, which the pad would place on any pixel; 4:2:0, which
@@ -48,6 +32,35 @@ func (g *graph) grade(c *project.PlacedClip, from, label string, first, frames i
 	return from
 }
 
+// oneGrade applies grade gr, inside its mask if it has one, to the pad `from`, which is in format native. It returns the
+// pad that carries the result and that pad's format.
+func (g *graph) oneGrade(gr project.Grade, from, name, native string, first, frames int, keepAlpha bool) (string, string) {
+	if gr.Mask == nil {
+		if keepAlpha {
+			return g.change(gr, from, name, first, frames, keepAlpha), "yuva444p"
+		}
+		return g.change(gr, from, name, first, frames, keepAlpha), "yuv444p"
+	}
+	format := "yuv420p"
+	if keepAlpha {
+		format = "yuva420p"
+	}
+	return g.masked(gr.Mask, from, name, native, format, "", first, func(in string) string {
+		return g.change(gr, in, name+"_c", first, frames, keepAlpha)
+	}), format
+}
+
+// GradeFrame returns the filter graph that applies grade gr, with its mask, to one frame of clip c, as the render does:
+// the frame comes in on pad [src] fitted to the output size and leaves on pad [graded]. frame is the clip frame it is.
+// It also returns the pixel format of [graded], so the frame without the grade can be compared in the same format.
+// verify measures an effect through it, so the check and the render share one graph.
+func GradeFrame(tl *project.Timeline, c *project.PlacedClip, gr project.Grade, frame int) (string, string) {
+	g := &graph{tl: tl}
+	out, format := g.oneGrade(gr, "src", "focus", sourceFormat(c, false), frame, 1, false)
+	g.chain("[%s]format=%s[graded]", out, format)
+	return g.String(), format
+}
+
 // change applies one color change to the pad `from` and returns the pad that carries the result.
 func (g *graph) change(gr project.Grade, from, name string, first, frames int, keepAlpha bool) string {
 	var chain strings.Builder
@@ -58,6 +71,12 @@ func (g *graph) change(gr project.Grade, from, name string, first, frames int, k
 		return g.vignette(gr.Vignette, from, name, keepAlpha)
 	case gr.LUT != "":
 		fmt.Fprintf(&chain, "lut3d=file=%s", escape(gr.LUT))
+	case gr.Blur != nil:
+		g.sentAll(&chain, "gblur@"+name, []string{"sigma", "sigmaV"}, frames, func(n int) float64 { return gr.Blur.At(float64(first + n)) })
+		g.chain("[%s]%s[%s]", from, strings.TrimSuffix(chain.String(), ","), name)
+		return name
+	case gr.Sharpen != nil:
+		chain.WriteString(FocusFilter(gr, 0))
 	case gr.Curves != nil:
 		// The curve's own depth would follow the source; check counts on 8 bits.
 		chain.WriteString("format=gbrap,curves=")
@@ -210,4 +229,18 @@ func sourceFormat(c *project.PlacedClip, keepAlpha bool) string {
 	}
 	// 4:4:4, and RGB, whose color is full resolution.
 	return "yuva444p"
+}
+
+// FocusFilter writes the filter of a blur or sharpen grade for one clip frame, with the values held as they are at
+// that frame. It is empty for any other grade.
+func FocusFilter(gr project.Grade, frame int) string {
+	switch {
+	case gr.Blur != nil:
+		v := gr.Blur.At(float64(frame))
+		return fmt.Sprintf("gblur=sigma=%g:sigmaV=%g", v, v)
+	case gr.Sharpen != nil:
+		s := gr.Sharpen
+		return fmt.Sprintf("unsharp=lx=%d:ly=%d:la=%g:cx=3:cy=3:ca=0", s.Size, s.Size, s.Amount)
+	}
+	return ""
 }

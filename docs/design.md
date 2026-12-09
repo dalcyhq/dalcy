@@ -584,6 +584,8 @@ and its test. The first version has these:
 | `lut` | `file`, `mask` | `lut3d` |
 | `balance` | `shadows`, `mids`, `highlights`: `red`, `green`, `blue` offsets from -1 to 1; `keep_lightness`; `mask` | `colorbalance` |
 | `vignette` | `strength` (0.05 to 1); `mask` | `vignette` with `dither=0` |
+| `blur` | **radius** (Gaussian sigma in output pixels, 0 to 200, at least one key above 0), `mask` | `gblur` with `sigma` and `sigmaV` sent together by `sendcmd` |
+| `sharpen` | `amount` (0.1 to 5), `size` (odd, 3 to 23, default 5), `mask` | `unsharp`, luma only; constant, because `unsharp` takes no commands |
 | `fade_in`, `fade_out` | length | alpha as for `opacity`, `afade` |
 | `volume` (clip field) | **dB** | `volume` with `eval=frame` |
 | `audio_eq` | `bands`: up to 8 of `type` (`highpass`, `lowpass`, `peak`), `freq` Hz, and for `peak` `gain` dB and `q` | `equalizer`, `highpass`, `lowpass` |
@@ -596,8 +598,8 @@ and its test. The first version has these:
 | `duck` (track) | `key` track name, `amount` dB (1 to 40), `attack` ms (default 20), `release` ms (default 400) | `compand`, `sidechaincompress` |
 | `filter` | raw ffmpeg filter text | inserted as written with a validation warning |
 
-`color`, `curves`, `lut`, `balance` and `vignette` change the clip's source picture, in the order the clip lists them,
-before bars are added around it and before `transform`, `opacity` and fades.
+`color`, `curves`, `lut`, `balance`, `vignette`, `blur` and `sharpen` change the clip's source picture, in the order the
+clip lists them, before bars are added around it and before `transform`, `opacity` and fades.
 
 `balance` and `vignette` are constants. `colorbalance` weighs an offset by the lightness of the whole pixel, not by the
 color's own level, and its zones overlap: shadows fade out at a quarter of the range, highlights are full from about
@@ -606,7 +608,7 @@ dither is off because its random numbers carry on from frame to frame, which wou
 
 ### Masks
 
-`color`, `curves`, `lut`, `balance` and `vignette` take a `mask` field that limits where the change shows. A mask has a `qualifier`, a
+`color`, `curves`, `lut`, `balance`, `vignette`, `blur` and `sharpen` take a `mask` field that limits where the change shows. A mask has a `qualifier`, a
 `window` or both, and `invert`:
 
 ```yaml
@@ -957,6 +959,7 @@ and writes JSON:
 | Hum | a clip with `hum` has a stretch of 1 s or more, outside its fades, not retimed, with no other clip's sound (stretches are what is left of the clip after every overlap) and starting after the notch has settled (twice `width`/(pi * `freq`) seconds into the source file), where the source's loudest notch band (Q 10) falls less than 10 dB in the render, or where the source has no hum (under -70 dB in every notch band), which means `freq` is wrong (warning). The clip's own `volume` is taken out of the fall. Without such a stretch the check passes and says so. Only projects with `hum` have this check. |
 | Grade effect | a `balance` or `vignette` on a media clip does not move the clip's middle frame: the corners do not fall by at least 2% of their share of the centre, or a colour of the zone moves the wrong way or by under 0.5 of 255 (warning). The effect is compared with the same frame without it, in the pixels of the zone. |
 | Window motion | a clip's keyed mask window has a compiled matte whose position (the middle of its box) or size, at the first, middle or last shown frame of the clip, is off the window its keys give by more than the raster step, or its keys all have one value (warning). Size is judged only where the window is at least 8 px on both sides; a thinner one reports "size not measured: window too thin" and only its position is judged. The matte is drawn from the expression the render uses, not read from the footage. |
+| Sharpness | a `blur` does not lower, or a `sharpen` does not raise, the sharpness of the shown clip frame where the effect is strongest, or that frame has no detail (warning). Sharpness is the mean difference between neighbouring pixels of the frame fitted to the output size at its own aspect ratio, without padding. The effect goes through `compile.GradeFrame`, the graph the render uses, mask included. An unmasked effect must move it by 2% or more; a masked one only in the right direction. An effect with no shown frame, or a picture under 16x16 px, is reported as not measured (warning). Only clips of a video file are measured, and only the effect itself, not the render. |
 | Loudness | `output.loudness` is set and the result is more than 1 LU away, or true peak is above -1 dB |
 
 A full `render` always runs the checks and exits 3 when one fails. With `--report` it also writes `out.verify.json`

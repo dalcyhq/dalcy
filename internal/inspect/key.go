@@ -65,15 +65,10 @@ func (r *Report) checkKeys(ctx context.Context, tools *ffmpeg.Tools, tl *project
 // shown returns the first, middle and last frame of clip c that the program still shows, as frames of the clip. A
 // range cut can remove any part of the clip, and the frames it removes do not count.
 func shown(tl *project.Timeline, c *project.PlacedClip) []int {
-	type part struct{ from, n int }
-	var parts []part
+	parts := shownParts(tl, c)
 	total := 0
-	for _, g := range tl.Segments() {
-		from, to := max(g.From, c.Start), min(g.To, c.End())
-		if to > from {
-			parts = append(parts, part{from - c.Start, to - from})
-			total += to - from
-		}
+	for _, p := range parts {
+		total += p.n
 	}
 	if total == 0 {
 		return nil
@@ -89,6 +84,21 @@ func shown(tl *project.Timeline, c *project.PlacedClip) []int {
 		return 0
 	}
 	return []int{nth(0), nth(total / 2), nth(total - 1)}
+}
+
+// shownPart is a run of n clip frames, from clip frame from, that the program shows.
+type shownPart struct{ from, n int }
+
+// shownParts returns the runs of clip c's frames that the program still shows, in order.
+func shownParts(tl *project.Timeline, c *project.PlacedClip) []shownPart {
+	var parts []shownPart
+	for _, g := range tl.Segments() {
+		from, to := max(g.From, c.Start), min(g.To, c.End())
+		if to > from {
+			parts = append(parts, shownPart{from - c.Start, to - from})
+		}
+	}
+	return parts
 }
 
 // clearedShare returns how much of the picture the key of clip c clears at its frame j, from 0 to 1: the mean of the

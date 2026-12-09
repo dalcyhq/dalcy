@@ -120,18 +120,31 @@ func (g *graph) alpha(chain *strings.Builder, c *project.PlacedClip, label strin
 // sent appends a filter, named so that commands reach only it, whose option takes a number and not an expression: a
 // changing value is sent to it frame by frame.
 func (g *graph) sent(chain *strings.Builder, filter, option string, frames int, value func(int) float64) {
+	g.sentAll(chain, filter, []string{option}, frames, value)
+}
+
+// sentAll is sent for several options that always hold the same value, such as the two sigmas of gblur.
+func (g *graph) sentAll(chain *strings.Builder, filter string, options []string, frames int, value func(int) float64) {
 	start := value(0)
 	var commands []string
 	previous := start
 	for n := 1; n < frames; n++ {
 		if v := value(n); v != previous {
 			// The command is due before its frame arrives.
-			commands = append(commands, fmt.Sprintf("%.6f %s %s %.4f", (float64(n)-0.5)/float64(g.tl.FPS), filter, option, v))
+			set := make([]string, len(options))
+			for i, o := range options {
+				set[i] = fmt.Sprintf("%s %s %.4f", filter, o, v)
+			}
+			commands = append(commands, fmt.Sprintf("%.6f %s", (float64(n)-0.5)/float64(g.tl.FPS), strings.Join(set, ",")))
 			previous = v
 		}
 	}
 	if len(commands) > 0 {
 		fmt.Fprintf(chain, "sendcmd=c='%s',", strings.Join(commands, ";"))
 	}
-	fmt.Fprintf(chain, "%s=%s=%.4f,", filter, option, start)
+	start1 := make([]string, len(options))
+	for i, o := range options {
+		start1[i] = fmt.Sprintf("%s=%.4f", o, start)
+	}
+	fmt.Fprintf(chain, "%s=%s,", filter, strings.Join(start1, ":"))
 }

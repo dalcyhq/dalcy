@@ -98,6 +98,9 @@ func Verify(ctx context.Context, tools *ffmpeg.Tools, tl *project.Timeline, file
 	if err := r.checkNoise(ctx, tools, tl); err != nil {
 		return nil, err
 	}
+	if err := r.checkSharpness(ctx, tools, tl); err != nil {
+		return nil, err
+	}
 	r.checkLoudness(tl, m)
 	return r, nil
 }

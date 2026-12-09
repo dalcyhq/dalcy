@@ -13,8 +13,8 @@ var OpNames = []string{OpRangeCut, OpLayerAdd}
 
 // EffectNames lists the supported effects in the order the guide shows them.
 var EffectNames = []string{
-	"transform", "opacity", "color", "curves", "lut", "balance", "vignette", "chroma_key", "luma_key", "stabilize", "video_denoise", "fade_in",
-	"fade_out", "audio_eq", "hum", "denoise",
+	"transform", "opacity", "color", "curves", "lut", "balance", "vignette", "blur", "sharpen", "chroma_key", "luma_key", "stabilize",
+	"video_denoise", "fade_in", "fade_out", "audio_eq", "hum", "denoise",
 }
 
 // fieldSets lists the fields each effect and each nested mapping accepts. The resolver rejects any other field, and
@@ -28,6 +28,8 @@ var fieldSets = map[string][]string{
 	"balance":        append(slices.Clone(BalanceZones), "keep_lightness", "mask"),
 	"balance.zone":   BalanceColors,
 	"vignette":       {"strength", "mask"},
+	"blur":           {"radius", "mask"},
+	"sharpen":        {"amount", "size", "mask"},
 	"chroma_key":     {"color", "similarity", "softness", "spill"},
 	"luma_key":       {"luma", "tolerance", "softness"},
 	"stabilize":      {"smoothing", "zoom"},

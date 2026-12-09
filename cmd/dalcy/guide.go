@@ -113,6 +113,13 @@ func schemaText() (string, error) {
 		gives = append(gives, fmt.Sprintf("`%s` gives `%s`", m, compile.DenoiseChain(m, 0.5)))
 	}
 	fmt.Fprintf(&b, "\nThe `method` of `video_denoise` sets the filter. At `strength` 0.5, %s.\n", strings.Join(gives, " and "))
+	fmt.Fprintf(&b, "\n`blur` `radius` is the Gaussian sigma in output pixels, 0 to %d, a value or keyframes, with at least one "+
+		"value above 0; it gives `%s`. `sharpen` is constant: `amount` %g to %g, odd `size` %d to %d (default %d); it "+
+		"gives `%s`. Both take `mask`, so `invert: true` on a window blurs or sharpens around it.\n",
+		project.MaxBlur, compile.FocusFilter(project.Grade{Blur: project.Curve{{Value: 8}}}, 0),
+		project.MinSharpenAmount, float64(project.MaxSharpenAmount), project.MinSharpenSize, project.MaxSharpenSize,
+		project.DefaultSharpSize,
+		compile.FocusFilter(project.Grade{Sharpen: &project.Sharpen{Amount: 1, Size: project.DefaultSharpSize}}, 0))
 	fmt.Fprintf(&b, "\nA keyframe's `ease` is one of %s.\n\n", backticked(project.Easings()))
 	for _, n := range []string{"keyframe", "audio_eq.band", "mask", "mask.qualifier", "mask.window", "balance.zone", "layer.color"} {
 		fmt.Fprintf(&b, "- `%s` takes %s\n", n, backticked(project.NestedFields(n)))
