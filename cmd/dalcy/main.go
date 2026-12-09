@@ -79,6 +79,12 @@ An agent that edits video with dalcy runs "dalcy guide" for its instructions.
 	return b.String()
 }
 
+// refusedPlan lists the commands that read the --plan flag only to refuse it, with the reason. The guide leaves the
+// flag out of their entries.
+var refusedPlan = map[string]string{
+	"captions": "captions writes beside the project, so it takes no --plan",
+}
+
 // commandNames returns the names in the commands table.
 func commandNames() []string {
 	names := make([]string, len(commands))
@@ -205,12 +211,12 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	if (command == "measure" || command == "verify" || a.rawFile(command)) && len(operands) != 1 {
 		return a.fail(exitProject, "usage", fmt.Errorf("%s takes one file", command))
 	}
-	if command == "captions" && a.plan != "" {
-		return a.fail(exitProject, "usage", errors.New("captions writes beside the project, so it takes no --plan"))
-	}
 	importing := command == "captions" && len(operands) > 0 && operands[0] == "import"
 	if importing && len(operands) != 2 {
 		return a.fail(exitProject, "usage", errors.New("captions import takes one .srt or .vtt file"))
+	}
+	if reason, refused := refusedPlan[command]; refused && a.plan != "" {
+		return a.fail(exitProject, "usage", errors.New(reason))
 	}
 	if command == "edit" && len(operands) != 1 {
 		return a.fail(exitProject, "usage", errors.New("edit takes plan or apply"))

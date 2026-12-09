@@ -1,6 +1,9 @@
 package project
 
-import "image"
+import (
+	"image"
+	"strings"
+)
 
 // Step is one op, with its range in frames of the program as the ops before it left it.
 type Step struct {
@@ -111,12 +114,12 @@ func (r *resolver) resolveOps(tl *Timeline) {
 		var step Step
 		var ok bool
 		switch o.Op {
-		case "range.cut":
+		case OpRangeCut:
 			step, ok = r.cut(tl, p, o)
-		case "layer.add":
+		case OpLayerAdd:
 			step, ok = r.layer(tl, p, o, ids)
 		default:
-			r.d.errorf(CodeUnsupported, p.child("op"), "op %q is not supported; use range.cut or layer.add", o.Op)
+			r.d.errorf(CodeUnsupported, p.child("op"), "op %q is not supported; use %s", o.Op, strings.Join(OpNames, " or "))
 		}
 		if !ok {
 			return
@@ -237,7 +240,7 @@ func (r *resolver) layerEffects(tl *Timeline, p fieldPath, effects []map[string]
 }
 
 func (r *resolver) layerColor(p fieldPath, fields map[string]any) (*LayerColor, bool) {
-	if len(fields) == 0 || !r.onlyFields(p, fields, "contrast", "gamma", "saturation") {
+	if len(fields) == 0 || !r.onlyFields(p, fields, fieldSets["layer.color"]...) {
 		return nil, false
 	}
 	c := LayerColor{Contrast: 1, Gamma: 1, Saturation: 1}

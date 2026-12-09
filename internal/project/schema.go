@@ -1,0 +1,54 @@
+package project
+
+import "slices"
+
+// Op names. The resolver switches on them and `dalcy guide` lists them.
+const (
+	OpRangeCut = "range.cut"
+	OpLayerAdd = "layer.add"
+)
+
+// OpNames lists the supported ops.
+var OpNames = []string{OpRangeCut, OpLayerAdd}
+
+// EffectNames lists the supported effects in the order the guide shows them.
+var EffectNames = []string{
+	"transform", "opacity", "color", "curves", "lut", "chroma_key", "luma_key", "stabilize", "fade_in", "fade_out",
+	"audio_eq", "denoise",
+}
+
+// fieldSets lists the fields each effect and each nested mapping accepts. The resolver rejects any other field, and
+// `dalcy guide` prints these lists, so the guide and the check read one table. An effect that takes a bare value or a
+// keyframe list has no entry.
+var fieldSets = map[string][]string{
+	"transform":      {"x", "y", "scale", "rotate"},
+	"color":          {"exposure", "contrast", "saturation", "gamma", "temperature"},
+	"curves":         channels,
+	"lut":            {"file"},
+	"chroma_key":     {"color", "similarity", "softness", "spill"},
+	"luma_key":       {"luma", "tolerance", "softness"},
+	"stabilize":      {"smoothing", "zoom"},
+	"fade_in":        {"length"},
+	"fade_out":       {"length"},
+	"audio_eq":       {"bands"},
+	"audio_eq.band":  {"type", "freq", "gain", "q"},
+	"denoise":        {"strength", "floor"},
+	"keyframe":       {"at", "value", "ease"},
+	"mask":           {"qualifier", "window", "invert"},
+	"mask.qualifier": {"hue", "sat", "luma", "soft"},
+	"mask.window":    {"shape", "x", "y", "w", "h", "feather"},
+	"layer.color":    {"contrast", "gamma", "saturation"},
+}
+
+// EffectFields returns the fields effect name accepts, or nil when it takes a bare value or keyframe list.
+func EffectFields(name string) []string { return slices.Clone(fieldSets[name]) }
+
+// NestedFields returns the fields of a nested mapping: "keyframe", "mask", "mask.qualifier", "mask.window",
+// "audio_eq.band" or "layer.color".
+func NestedFields(name string) []string { return slices.Clone(fieldSets[name]) }
+
+// TransitionKinds lists the kinds a transition may have.
+func TransitionKinds() []string { return slices.Clone(transitionKinds) }
+
+// Easings lists the ease names of a keyframe.
+func Easings() []string { return slices.Clone(easings) }

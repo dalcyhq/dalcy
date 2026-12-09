@@ -214,7 +214,7 @@ func (r *resolver) curve(tl *Timeline, p fieldPath, v any, kind valueKind, lengt
 	for i, item := range list {
 		kp := p.index(i)
 		m, isMap := item.(map[string]any)
-		if !isMap || !r.onlyFields(kp, m, "at", "value", "ease") {
+		if !isMap || !r.onlyFields(kp, m, fieldSets["keyframe"]...) {
 			if !isMap {
 				r.d.errorf(CodeKeyframe, kp, "a key is written {at: 1s, value: ..., ease: ...}")
 			}
@@ -299,7 +299,7 @@ func (r *resolver) effect(tl *Timeline, p fieldPath, name string, body any, pc *
 	ok := true
 	switch name {
 	case "transform":
-		if len(fields) == 0 || !r.onlyFields(p, fields, "x", "y", "scale", "rotate") {
+		if len(fields) == 0 || !r.onlyFields(p, fields, fieldSets["transform"]...) {
 			if len(fields) == 0 {
 				r.d.errorf(CodeEffect, p, "transform takes x, y, scale or rotate")
 			}
@@ -342,7 +342,7 @@ func (r *resolver) effect(tl *Timeline, p fieldPath, name string, body any, pc *
 		}
 		return good
 	case "fade_in", "fade_out":
-		if !r.onlyFields(p, fields, "length") {
+		if !r.onlyFields(p, fields, fieldSets[name]...) {
 			return false
 		}
 		text, _ := fields["length"].(string)
@@ -362,7 +362,7 @@ func (r *resolver) effect(tl *Timeline, p fieldPath, name string, body any, pc *
 	case "audio_eq":
 		return r.audioEQ(tl, p, fields, pc)
 	case "denoise":
-		if !r.onlyFields(p, fields, "strength", "floor") {
+		if !r.onlyFields(p, fields, fieldSets["denoise"]...) {
 			return false
 		}
 		s, good := number(fields["strength"])
@@ -389,7 +389,7 @@ func (r *resolver) effect(tl *Timeline, p fieldPath, name string, body any, pc *
 	case "luma_key":
 		return r.lumaKey(p, fields, pc)
 	default:
-		r.d.errorf(CodeEffect, p, "unknown effect %q; use transform, opacity, color, curves, lut, chroma_key, luma_key, stabilize, fade_in, fade_out, audio_eq or denoise", name)
+		r.d.errorf(CodeEffect, p, "unknown effect %q; use %s", name, strings.Join(EffectNames, ", "))
 		return false
 	}
 	return ok
@@ -398,7 +398,7 @@ func (r *resolver) effect(tl *Timeline, p fieldPath, name string, body any, pc *
 // stabilize reads the `stabilize` effect: `smoothing` (a time, 0.5s by default) and `zoom` (`auto`, the default, or
 // a percent).
 func (r *resolver) stabilize(tl *Timeline, p fieldPath, fields map[string]any, pc *PlacedClip) bool {
-	if !r.onlyFields(p, fields, "smoothing", "zoom") {
+	if !r.onlyFields(p, fields, fieldSets["stabilize"]...) {
 		return false
 	}
 	if pc.Kind != ClipMedia || pc.Info == nil || pc.Info.Video == nil {
@@ -439,7 +439,7 @@ func (r *resolver) stabilize(tl *Timeline, p fieldPath, fields map[string]any, p
 }
 
 func (r *resolver) color(tl *Timeline, p fieldPath, fields map[string]any, length int) (Grade, bool) {
-	if len(fields) == 0 || !r.onlyFields(p, fields, "exposure", "contrast", "saturation", "gamma", "temperature") {
+	if len(fields) == 0 || !r.onlyFields(p, fields, fieldSets["color"]...) {
 		if len(fields) == 0 {
 			r.d.errorf(CodeEffect, p, "color takes exposure, contrast, saturation, gamma or temperature")
 		}
@@ -506,7 +506,7 @@ func (r *resolver) toneCurves(p fieldPath, fields map[string]any) (Grade, bool) 
 }
 
 func (r *resolver) lut(p fieldPath, fields map[string]any) (Grade, bool) {
-	if !r.onlyFields(p, fields, "file") {
+	if !r.onlyFields(p, fields, fieldSets["lut"]...) {
 		return Grade{}, false
 	}
 	file, _ := fields["file"].(string)
@@ -533,7 +533,7 @@ func (r *resolver) readable(file string) bool {
 // audioEQ reads `audio_eq: {bands: [{type, freq, gain, q}]}`.
 func (r *resolver) audioEQ(tl *Timeline, p fieldPath, fields map[string]any, pc *PlacedClip) bool {
 	bands, _ := fields["bands"].([]any)
-	if !r.onlyFields(p, fields, "bands") || len(bands) == 0 || len(bands) > maxBands {
+	if !r.onlyFields(p, fields, fieldSets["audio_eq"]...) || len(bands) == 0 || len(bands) > maxBands {
 		r.d.errorf(CodeEffect, p, "audio_eq takes bands: a list of 1 to %d", maxBands)
 		return false
 	}
@@ -547,9 +547,9 @@ func (r *resolver) audioEQ(tl *Timeline, p fieldPath, fields map[string]any, pc 
 		m, _ := item.(map[string]any)
 		b := Band{Q: 1}
 		b.Type, _ = m["type"].(string)
-		names := []string{"type", "freq"}
+		names := fieldSets["audio_eq.band"][:2]
 		if b.Type == "peak" {
-			names = append(names, "gain", "q")
+			names = fieldSets["audio_eq.band"]
 		}
 		if (b.Type != "peak" && b.Type != "highpass" && b.Type != "lowpass") || !r.onlyFields(bp, m, names...) {
 			r.d.errorf(CodeEffect, bp, "a band has type peak, highpass or lowpass, and freq (peak also gain and q)")

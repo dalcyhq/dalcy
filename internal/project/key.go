@@ -55,7 +55,7 @@ func (k *ClipKey) rgb() (r, g, b uint64) {
 
 // chromaKey reads `chroma_key: {color, similarity, softness, spill}` of a clip.
 func (r *resolver) chromaKey(p fieldPath, fields map[string]any, pc *PlacedClip) bool {
-	if !r.onlyFields(p, fields, "color", "similarity", "softness", "spill") {
+	if !r.onlyFields(p, fields, fieldSets["chroma_key"]...) {
 		return false
 	}
 	if !r.keyable(p, "chroma_key", pc) {
@@ -114,7 +114,7 @@ func (r *resolver) keyCoding(p fieldPath, k *ClipKey, pc *PlacedClip) bool {
 
 // lumaKey reads `luma_key: {luma, tolerance, softness}` of a clip. `luma` is required.
 func (r *resolver) lumaKey(p fieldPath, fields map[string]any, pc *PlacedClip) bool {
-	if !r.onlyFields(p, fields, "luma", "tolerance", "softness") || !r.keyable(p, "luma_key", pc) {
+	if !r.onlyFields(p, fields, fieldSets["luma_key"]...) || !r.keyable(p, "luma_key", pc) {
 		return false
 	}
 	k := &ClipKey{Luma: true, Tolerance: DefaultSimilarity, Softness: DefaultSoftness}
