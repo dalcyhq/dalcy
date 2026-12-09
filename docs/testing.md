@@ -37,6 +37,11 @@ go test -race -short ./...      # fake only
 go test -tags ffmpeg ./...      # everything, with ffmpeg 9.1 or newer on PATH or in DALCY_FFMPEG
 ```
 
+The fake cannot show what a real file or container does: seeking, a frame size that changes, chunks joined into one
+file, stream start times, or what ffprobe reports. The tests that check those stay on real ffmpeg. They are listed in
+`realContainerGuards` in `cmd/dalcy/real_ffmpeg_test.go`, and a test fails if one of them is missing or uses the
+fake. To move one to the fake, first name the real test that takes its place in that list.
+
 ## CI
 
 The `test` job runs `go test -race -short ./...`. The `test-ffmpeg` job installs the pinned FFmpeg and runs
