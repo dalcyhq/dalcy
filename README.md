@@ -13,6 +13,9 @@ and volume, fades, color, tone curve and lookup table changes, and ordered range
 ## Requirements
 
 Go 1.26 and FFmpeg 9.1 or newer. dalcy finds `ffmpeg` on `PATH` or through `DALCY_FFMPEG`.
+`transcribe` and `captions` also need an ffmpeg built with `--enable-whisper` and a whisper.cpp English model
+(`--model` or `DALCY_WHISPER_MODEL`).
+
 
 ## Try it
 

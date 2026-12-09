@@ -79,6 +79,8 @@ func (g *graph) color(c *project.Color, from, name string, first, frames int, ke
 
 // escape writes a file name or a text as a filter option value. It is escaped twice: once for the option list and
 // once for the filter graph around it. Spaces are escaped too, or those at either end would be dropped.
+func Escape(value string) string { return escape(value) }
+
 func escape(value string) string {
 	quote := func(s, special string) string {
 		var out strings.Builder

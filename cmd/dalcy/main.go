@@ -35,6 +35,9 @@ const usage = `usage:
   dalcy scope --at T [-p project] [--plan ID] [--json]
   dalcy measure [-p project] [--json] <file>
   dalcy verify [-p project] [--json] <file>
+  dalcy scenes [--threshold N] [-p project] [--json] <file>
+  dalcy silence [--noise DB] [--min SECONDS] [-p project] [--json] <file>
+  dalcy transcribe [--model FILE] [-p project] [--json] <file>
   dalcy edit plan --base REVISION --ops FILE [-p project] [--json]
   dalcy edit apply --plan ID [-p project] [--json]
 
@@ -60,6 +63,9 @@ type app struct {
 	draft bool
 	// at is still's --at.
 	at string
+	// threshold, noise, minSilence and model are the flags of scenes, silence and transcribe.
+	threshold, noise, minSilence float64
+	model                        string
 	// base, ops and plan are edit's --base, --ops and --plan; plan also selects the candidate that check, graph,
 	// render, still, sheet and scope read.
 	base, ops, plan string
@@ -113,13 +119,13 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	}
 	command := args[0]
 	switch command {
-	case "probe", "check", "render", "graph", "still", "sheet", "scope", "measure", "verify", "edit":
+	case "probe", "check", "render", "graph", "still", "sheet", "scope", "measure", "verify", "edit", "scenes", "silence", "transcribe":
 	case "help", "-h", "-help", "--help":
 		fmt.Fprint(stdout, usage)
 		return exitOK
 	default:
 		a.json = wantsJSON(args)
-		return a.fail(exitProject, "usage", fmt.Errorf("unknown command %q; use probe, check, render, graph, still, sheet, scope, measure, verify or edit", command))
+		return a.fail(exitProject, "usage", fmt.Errorf("unknown command %q; use probe, check, render, graph, still, sheet, scope, measure, verify, edit, scenes, silence or transcribe", command))
 	}
 
 	fs := flag.NewFlagSet(command, flag.ContinueOnError)
@@ -135,10 +141,17 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	case "render":
 		fs.StringVar(&a.span, "range", "", "part of the timeline, as START-END")
 		fs.BoolVar(&a.draft, "draft", false, "480p with a fast preset")
+	case "scenes":
+		fs.Float64Var(&a.threshold, "threshold", defaultSceneThreshold, "scdet score of a cut")
+	case "silence":
+		fs.Float64Var(&a.noise, "noise", defaultSilenceNoise, "level in dB below which sound is silent")
+		fs.Float64Var(&a.minSilence, "min", defaultSilenceMin, "shortest silence in seconds")
+	case "transcribe":
+		fs.StringVar(&a.model, "model", "", "whisper model file")
 	case "still", "scope":
 		fs.StringVar(&a.at, "at", "", "timeline time")
 	}
-	if command != "probe" && command != "measure" && command != "verify" {
+	if command != "probe" && command != "measure" && command != "verify" && !a.rawFile(command) {
 		fs.StringVar(&a.plan, "plan", "", "read the candidate of a plan")
 	}
 	operands, err := parseArgs(fs, args[1:])
@@ -153,7 +166,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	if command == "sheet" && len(operands) > 1 {
 		return a.fail(exitProject, "usage", errors.New("sheet takes at most one file"))
 	}
-	if (command == "measure" || command == "verify") && len(operands) != 1 {
+	if (command == "measure" || command == "verify" || a.rawFile(command)) && len(operands) != 1 {
 		return a.fail(exitProject, "usage", fmt.Errorf("%s takes one file", command))
 	}
 	if command == "edit" && len(operands) != 1 {
@@ -164,7 +177,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 			return a.fail(exitProject, "plan", err)
 		}
 	}
-	takesFiles := command == "probe" || command == "sheet" || command == "measure" || command == "verify"
+	takesFiles := command == "probe" || command == "sheet" || command == "measure" || command == "verify" || a.rawFile(command)
 	if !takesFiles && command != "edit" && len(operands) > 0 {
 		return a.fail(exitProject, "usage", fmt.Errorf("%s takes no arguments; name the project with -p", command))
 	}
@@ -184,6 +197,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return a.sheet(ctx, operands)
 	case "scope":
 		return a.scope(ctx)
+	case "scenes", "silence", "transcribe":
+		return a.understand(ctx, command, operands[0])
 	case "measure":
 		return a.measure(ctx, operands[0])
 	case "verify":
@@ -298,4 +313,9 @@ func describe(info *ffmpeg.MediaInfo) string {
 		parts = append(parts, fmt.Sprintf("audio %s %d Hz %d ch", s.Codec, s.SampleRate, s.Channels))
 	}
 	return info.Path + ": " + strings.Join(parts, ", ")
+}
+
+// rawFile reports whether command reads one raw media file and no project.
+func (a *app) rawFile(command string) bool {
+	return command == "scenes" || command == "silence" || command == "transcribe"
 }

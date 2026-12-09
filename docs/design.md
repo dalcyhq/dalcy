@@ -485,6 +485,21 @@ re-encoding the video. That task starts only when a real project reaches the lim
 - `dalcy scope --at T` writes two images of one frame for color work: a waveform (brightness from left to right) and
   a vectorscope (which colors, and how strong).
 
+### Raw footage
+
+Three commands read one raw file and print JSON, before any project exists:
+
+- `dalcy scenes <file> [--threshold N]` lists the cuts `scdet` finds, each with its time and score (default 10).
+- `dalcy silence <file> [--noise DB] [--min SECONDS]` lists the silent ranges `silencedetect` finds (defaults -40 dB
+  and 0.5 s). A silence that lasts to the end of the file ends at the file's sound length.
+- `dalcy transcribe <file> [--model FILE]` lists the words with start and end times in seconds. It runs ffmpeg's
+  `whisper` filter on the CPU with `max_len=1` and the English model named by `--model` or `DALCY_WHISPER_MODEL`.
+  Transcription needs an ffmpeg built with `--enable-whisper`, which the pinned CI archive lacks and some local builds lack; without the filter
+  `transcribe` fails and names the missing build. The filter gives some words the same start and end; they are kept as given. The words are kept in
+  `.dalcy/transcripts/`, keyed by the file and the model, so a second run costs nothing.
+
+An agent finds the pauses of an interview with `silence`, or from the gaps between words, then cuts them with `edit plan`.
+
 ### Numbers
 
 `dalcy measure` runs one ffmpeg pass with `ebur128`, `silencedetect`, `blackdetect`, `scdet` and `signalstats`
