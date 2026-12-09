@@ -397,6 +397,8 @@ func (r *resolver) resolveTracks(tl *Timeline) {
 			tl.Tracks = append(tl.Tracks, placed[i])
 			if i > 0 {
 				r.noUpperStabilize(p, t, placed[i])
+			} else {
+				r.noBaseKey(p, t, placed[i])
 			}
 		}
 	}

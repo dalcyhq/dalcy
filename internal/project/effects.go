@@ -102,6 +102,8 @@ type Effects struct {
 	Denoise, DenoiseFloor float64
 	// Stabilize removes camera shake from the clip's source picture, or is nil.
 	Stabilize *Stabilize
+	// Key clears part of the clip's source picture before the grades, or is nil.
+	Key *ClipKey
 }
 
 // Stabilize holds the values of a `stabilize` effect. Smoothing is the number of frames on each side of a frame
@@ -289,7 +291,7 @@ func (r *resolver) effects(tl *Timeline, trackKind string, p fieldPath, c Clip, 
 		r.d.errorf(CodeEffect, p.child("effects"), "clip %s has stabilize and a masked grade; the window would not move with the picture", pc.Name())
 		ok = false
 	}
-	return ok
+	return r.noKeyClash(p.child("effects"), pc) && ok
 }
 
 func (r *resolver) effect(tl *Timeline, p fieldPath, name string, body any, pc *PlacedClip) bool {
@@ -382,8 +384,10 @@ func (r *resolver) effect(tl *Timeline, p fieldPath, name string, body any, pc *
 		pc.Denoise = s
 	case "stabilize":
 		return r.stabilize(tl, p, fields, pc)
+	case "chroma_key":
+		return r.chromaKey(p, fields, pc)
 	default:
-		r.d.errorf(CodeEffect, p, "unknown effect %q; use transform, opacity, color, curves, lut, stabilize, fade_in, fade_out, audio_eq or denoise", name)
+		r.d.errorf(CodeEffect, p, "unknown effect %q; use transform, opacity, color, curves, lut, chroma_key, stabilize, fade_in, fade_out, audio_eq or denoise", name)
 		return false
 	}
 	return ok
