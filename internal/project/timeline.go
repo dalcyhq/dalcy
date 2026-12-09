@@ -363,8 +363,12 @@ func (r *resolver) resolveOutput(tl *Timeline) {
 		ac, _ = LookupAudio(DefaultAudioCodec)
 	}
 	tl.Output.AudioCodec = ac.Name
-	if ac.Rates != nil && !slices.Contains(ac.Rates, tl.AudioRate) {
-		r.d.errorf(CodeInvalid, op.child("audio_rate"), "%s takes only the sample rates %v, not %d; change audio_rate or use %s", ac.Name, ac.Rates, tl.AudioRate, DefaultAudioCodec)
+	if _, err := ac.Output(tl.AudioRate); err != nil {
+		fix := "change audio_rate"
+		if others := AudioCodecsAt(tl.AudioRate); len(others) > 0 {
+			fix += " or use " + strings.Join(others, " or ")
+		}
+		r.d.errorf(CodeInvalid, op.child("audio_rate"), "%v; %s", err, fix)
 	}
 	r.checkContainer(tl, op, vc, ac)
 	if l := o.Loudness; l != nil {

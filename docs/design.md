@@ -557,8 +557,12 @@ the guide read the same values. The container comes from the extension of `outpu
 | `av1` | libsvtav1 | 0-63 (30) | `0`-`13` (`8`) | `12` | refused |
 | `vp9` | libvpx-vp9 with `-b:v 0 -row-mt 1` | 0-63 (30) | `0`-`8` as `-cpu-used` (`2`) | `8` | refused |
 
-`output.audio.codec` is `aac` (192k default) or `opus` (libopus, 128k default). Opus takes only 8000, 12000, 16000,
-24000 and 48000 Hz, and dalcy refuses other `audio_rate` values with it. `.mp4` and `.mkv` hold every combination;
+`output.audio.codec` is `aac` (192k default) or `opus` (libopus, 128k default). Each audio codec's row lists the
+`audio_rate` values and mix layouts it writes as they are, and `AudioCodec.Output` is the one rule the loader, the
+encoder arguments and the format check read. A rate outside the row is refused when the project loads, never
+resampled. FFmpeg's AAC encoder fails at rates outside the MPEG-4 list (30000 and 192000, for example). libopus
+encodes from 8000 to 48000 Hz, but an Opus file always plays and probes at 48000 Hz, so Opus takes only 48000. Every
+mix is stereo. `.mp4` and `.mkv` hold every combination;
 `.webm` holds `av1` or `vp9` with `opus`. A file name that is none of the three keeps working for `h264` with `aac`.
 `-movflags +faststart` is added for `.mp4` only. The picture graph is the same for every codec.
 

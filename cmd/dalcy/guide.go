@@ -156,16 +156,14 @@ func codecsText() (string, error) {
 	}
 	fmt.Fprintf(&b, "\n`output.audio.codec` is one of these (default `%s`):\n\n", project.DefaultAudioCodec)
 	for _, c := range project.AudioCodecs {
-		rates := "any `audio_rate`"
-		if c.Rates != nil {
-			names := make([]string, len(c.Rates))
-			for i, r := range c.Rates {
-				names[i] = fmt.Sprint(r)
-			}
-			rates = "`audio_rate` " + backticked(names) + " only"
+		rates := make([]string, len(c.Rates))
+		for i, r := range c.Rates {
+			rates[i] = fmt.Sprint(r)
 		}
-		fmt.Fprintf(&b, "- `%s` (ffmpeg %s): `bitrate` default %s, %s.\n", c.Name, c.Encoder, c.DefaultBitrate, rates)
+		fmt.Fprintf(&b, "- `%s` (ffmpeg %s): `bitrate` default %s; `audio_rate` one of %s.\n", c.Name, c.Encoder,
+			c.DefaultBitrate, backticked(rates))
 	}
+	fmt.Fprintf(&b, "\nThe mix is %s. A rate the codec does not take is refused when the project loads.\n", project.MixLayout)
 	b.WriteString("\nThe extension of `output.file` picks the container:\n\n")
 	for _, c := range project.Containers {
 		fmt.Fprintf(&b, "- `.%s` holds video %s and sound %s.\n", c.Ext, backticked(c.Video), backticked(c.Audio))

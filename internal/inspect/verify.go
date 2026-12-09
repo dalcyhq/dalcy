@@ -73,11 +73,13 @@ func Verify(ctx context.Context, tools *ffmpeg.Tools, tl *project.Timeline, file
 		"sound is %.3fs; the timeline's mix is %.3fs", m.AudioDuration, mix)
 	r.expect(m.Frames == tl.Frames(), CheckFrameCount, "%d frames; the timeline has %d", m.Frames, tl.Frames())
 
-	got := fmt.Sprintf("%s %g fps %s, %s %d Hz", m.Size, m.FPS, m.VideoCodec, m.AudioCodec, m.SampleRate)
+	got := fmt.Sprintf("%s %g fps %s, %s %d Hz %d ch", m.Size, m.FPS, m.VideoCodec, m.AudioCodec, m.SampleRate, m.Channels)
 	vc, _ := project.LookupVideo(tl.Output.VideoCodec)
 	ac, _ := project.LookupAudio(tl.Output.AudioCodec)
-	expected := fmt.Sprintf("%dx%d %d fps %s, %s %d Hz", tl.Width, tl.Height, tl.FPS, vc.ProbeName,
-		ac.ProbeName, tl.AudioRate)
+	// The loader refused a format the table does not allow, so a zero format here only makes the check fail.
+	af, _ := ac.Output(tl.AudioRate)
+	expected := fmt.Sprintf("%dx%d %d fps %s, %s %d Hz %d ch", tl.Width, tl.Height, tl.FPS, vc.ProbeName,
+		ac.ProbeName, af.Rate, af.Channels)
 	r.expect(got == expected, CheckFormat, "file is %s; output says %s", got, expected)
 	r.checkContainer(tl, m)
 

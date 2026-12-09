@@ -1,8 +1,10 @@
 package project
 
 import (
+	"fmt"
 	"slices"
 	"strconv"
+	"strings"
 )
 
 // VideoCodec describes one video encoder the output can use. The tables below are the only place that names an
@@ -59,19 +61,72 @@ var VideoCodecs = []VideoCodec{
 		PresetScale: "libvpx cpu-used, lower is slower", Extra: []string{"-b:v", "0", "-row-mt", "1"}, Threads: true},
 }
 
+// MixLayout is the channel layout of every mix dalcy renders, and MixChannels its channel count.
+const (
+	MixLayout   = "stereo"
+	MixChannels = 2
+)
+
 // AudioCodec describes one audio encoder.
 type AudioCodec struct {
 	Name, Encoder, ProbeName string
 	// DefaultBitrate is the bitrate used when the project names none.
 	DefaultBitrate string
-	// Rates lists the sample rates the encoder accepts; nil means any.
+	// Rates lists the project `audio_rate` values the encoder writes as they are, checked with the pinned FFmpeg. The
+	// encoder fails at another rate, or writes a file of another rate, so the loader refuses it.
 	Rates []int
+	// Layouts lists the mix channel layouts the encoder writes as they are.
+	Layouts []string
 }
 
-// AudioCodecs lists the audio codecs by project name.
+// AudioFormat is the sample rate and channel layout an encoder writes.
+type AudioFormat struct {
+	Rate     int
+	Layout   string
+	Channels int
+}
+
+// Output returns what the codec writes for a mix at rate, or an error when the table does not allow the rate or the
+// mix layout. The loader, the encoder arguments and the format check all call it, so a project that loads renders a
+// file whose format the check accepts.
+func (c *AudioCodec) Output(rate int) (AudioFormat, error) {
+	if !slices.Contains(c.Rates, rate) {
+		return AudioFormat{}, fmt.Errorf("%s takes only the sample rates %s, not %d", c.Name, joinInts(c.Rates), rate)
+	}
+	if !slices.Contains(c.Layouts, MixLayout) {
+		return AudioFormat{}, fmt.Errorf("%s does not take a %s mix", c.Name, MixLayout)
+	}
+	return AudioFormat{Rate: rate, Layout: MixLayout, Channels: MixChannels}, nil
+}
+
+// AudioCodecsAt names the audio codecs that take a mix at rate.
+func AudioCodecsAt(rate int) []string {
+	var names []string
+	for _, c := range AudioCodecs {
+		if _, err := c.Output(rate); err == nil {
+			names = append(names, c.Name)
+		}
+	}
+	return names
+}
+
+// AudioCodecs lists the audio codecs by project name. FFmpeg's AAC encoder takes the MPEG-4 rates; 7350 is below the
+// lowest `audio_rate`. An Opus file always plays at 48000 Hz whatever rate it was encoded from, so Opus takes only
+// 48000.
 var AudioCodecs = []AudioCodec{
-	{Name: "aac", Encoder: "aac", ProbeName: "aac", DefaultBitrate: "192k"},
-	{Name: "opus", Encoder: "libopus", ProbeName: "opus", DefaultBitrate: "128k", Rates: []int{8000, 12000, 16000, 24000, 48000}},
+	{Name: "aac", Encoder: "aac", ProbeName: "aac", DefaultBitrate: "192k",
+		Rates:   []int{8000, 11025, 12000, 16000, 22050, 24000, 32000, 44100, 48000, 64000, 88200, 96000},
+		Layouts: []string{MixLayout}},
+	{Name: "opus", Encoder: "libopus", ProbeName: "opus", DefaultBitrate: "128k", Rates: []int{48000},
+		Layouts: []string{MixLayout}},
+}
+
+func joinInts(v []int) string {
+	s := make([]string, len(v))
+	for i, n := range v {
+		s[i] = strconv.Itoa(n)
+	}
+	return strings.Join(s, ", ")
 }
 
 // Container describes an output file type, chosen by the file's extension.

@@ -53,7 +53,7 @@ func Catalog() []CheckInfo {
 		{CheckAudioLength, "", StatusFail, fmt.Sprintf("the sound's length differs from the timeline's mix by more than %s plus %g ms (one AAC frame)",
 			frames, aacFrame*1000)},
 		{CheckFrameCount, "", StatusFail, "the decoded frame count differs from the timeline's"},
-		{CheckFormat, "", StatusFail, "the size, frame rate, codecs or sample rate differ from `output`"},
+		{CheckFormat, "", StatusFail, "the size, frame rate, codecs, sample rate or channel count differ from `output`"},
 		{CheckContainer, "", StatusFail, "ffprobe's format name differs from the one the output file's extension names (" +
 			strings.Join(project.ContainerExts(), ", ") + "); another extension is not compared"},
 		{CheckCodecTag, tagNeeds(), StatusWarn, "the video's MP4 tag is not the one QuickTime and Safari need"},

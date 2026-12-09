@@ -147,7 +147,12 @@ func Build(tl *project.Timeline, graphFile string, o Options) (*Plan, error) {
 		}
 	}
 	if o.Part != PartPicture {
-		args = append(args, "-c:a", ac.Encoder, "-b:a", tl.Output.AudioBitrate, "-ar", strconv.Itoa(tl.AudioRate))
+		// The loader refused a rate the codec does not take, so this does not fail here.
+		af, err := ac.Output(tl.AudioRate)
+		if err != nil {
+			return nil, err
+		}
+		args = append(args, "-c:a", ac.Encoder, "-b:a", tl.Output.AudioBitrate, "-ar", strconv.Itoa(af.Rate))
 	}
 	// faststart is an MP4 muxer option; a part is written in another container. The project's other containers
 	// ignore it, but a project that names none of them keeps the option it always had.
@@ -590,7 +595,7 @@ func (g *graph) sound(w Window, label string) {
 	length := at(w.To) - at(w.From)
 	switch tracks {
 	case 0:
-		g.chain("anullsrc=r=%d:cl=stereo,atrim=end_sample=%d,aformat=sample_fmts=fltp[%s]", g.tl.AudioRate, length, label)
+		g.chain("anullsrc=r=%d:cl=%s,atrim=end_sample=%d,aformat=sample_fmts=fltp[%s]", g.tl.AudioRate, project.MixLayout, length, label)
 		return
 	case 1:
 		g.chain("%s", mix.String())
@@ -671,7 +676,7 @@ func (g *graph) audioPiece(p piece, label string) {
 	at := func(frame int) int64 { return SampleAt(frame, tl.FPS, tl.AudioRate) }
 	length := at(p.to) - at(p.from)
 	if !audible(p) {
-		g.chain("anullsrc=r=%d:cl=stereo,atrim=end_sample=%d,aformat=sample_fmts=fltp[%s]", tl.AudioRate, length, label)
+		g.chain("anullsrc=r=%d:cl=%s,atrim=end_sample=%d,aformat=sample_fmts=fltp[%s]", tl.AudioRate, project.MixLayout, length, label)
 		return
 	}
 	c := p.clip
@@ -680,7 +685,7 @@ func (g *graph) audioPiece(p piece, label string) {
 	// A piece that starts inside its clip takes the same samples there as a render of the whole timeline.
 	base := at(c.In)
 	start := base + at(p.from) - at(c.Start)
-	g.chain("[%d:a:0]aresample=%d:async=1:first_pts=%d,aformat=sample_fmts=fltp:channel_layouts=stereo,", g.input(c), tl.AudioRate, firstPTS)
+	g.chain("[%d:a:0]aresample=%d:async=1:first_pts=%d,aformat=sample_fmts=fltp:channel_layouts=%s,", g.input(c), tl.AudioRate, firstPTS, project.MixLayout)
 	if c.Retime != nil {
 		// The clip's whole source range is played at its speed first, and what follows counts samples of the clip.
 		total := at(c.End()) - at(c.Start)
