@@ -67,7 +67,7 @@ func (r *Report) checkWindows(ctx context.Context, tools *ffmpeg.Tools, tl *proj
 	case len(odd) > 0:
 		r.add(CheckWindowMotion, StatusWarn, "%s", strings.Join(odd, "; "))
 	default:
-		msg := "every keyed window's matte has the position and size its keys give"
+		msg := "every keyed window's matte has the position its keys give, and the size where a size was measured"
 		if len(notes) > 0 {
 			msg += "; " + strings.Join(notes, "; ")
 		}
