@@ -128,6 +128,9 @@ func (b *builder) track(t *project.PlacedTrack, kind, name string, clips []*proj
 		if c.Overlap > 0 {
 			spans = append(spans, span{start: c.Start, item: b.transition(c, t.Kind == project.KindVideo && p == sound)})
 		}
+		if c.Pitch != nil {
+			return nil, fmt.Errorf("clip %s has a pitch effect; the export does not carry pitch yet", c.Name())
+		}
 		if c.Retime != nil && c.Retime.Frames != c.Out-c.In {
 			return nil, fmt.Errorf("clip %s has a speed that changes its length; the export does not carry speed yet", c.Name())
 		}

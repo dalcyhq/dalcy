@@ -776,8 +776,8 @@ the last frame to the end of the piece. A piece cut from a clip therefore shows 
 The sound of exactly the clip's source range is read as if its sample rate were the output rate times the speed
 (`asetrate`) and resampled to the output rate (`aresample`), with silence after the range so that the resampler gives out its last stretch, cut to the range's length and then padded or cut to the clip's exact sample count. Sound
 plays like tape: its pitch follows the speed, and its length is the range's divided by the speed, whatever the length of
-the range. No sound from outside the range is read. Pitch-preserving time stretch (`atempo` loses the end of short
-inputs and fails some renders on the pinned FFmpeg) is a later task. The sound effects, fades and volume that follow
+the range. No sound from outside the range is read. Pitch-preserving time stretch is the `pitch` effect with `keep` (see
+Pitch), because `atempo` loses the end of short inputs and fails some renders on the pinned FFmpeg. The sound effects, fades and volume that follow
 count samples of the retimed clip. `verify` does not compare a retimed clip's sound with the source at equal times, so
 it gives no silence warning for it. A word that a caption takes from the clip's media is kept only where it starts
 before the source out point, even when the rounded-up last frame of the clip lasts past it.
@@ -793,6 +793,23 @@ least 2 frames apart; `check` refuses a shorter one, because the first frames of
 of each source frame.
 A speed key may be at most 50,000 output frames from the clip's start, so that the whole numbers that the graph compares
 stay below 2^53, which a double holds exactly.
+
+### Pitch
+
+`pitch: {semitones, keep}` changes the pitch of a clip's sound. `semitones` runs from -24 to 24 in hundredths; the
+pitch factor is 2^(semitones/12). Without `keep`, the sound plays as `speed` says, like tape, and the factor is applied on
+top with `rubberband=pitch` over the clip's samples (a speed ramp works too). With `keep: true` on a clip with a
+constant speed, the source range is read, followed by silence, and `rubberband=tempo=P/Q:pitch=f` plays it at the
+speed with the source's pitch. `keep` on a clip with no speed or a ramp is refused.
+
+Both forms read the clip's whole source range and cut to the clip's exact sample count, as `retimeSound` does, so a
+piece cut from the clip and a chunk of a render get the samples of the whole render. Rubberband holds the sound back
+by a few milliseconds, never more than `PitchDelayMS`. A clip with `pitch` is not compared with its source at equal
+times (`SoundChanged` is true for it, as for a retimed clip), so the hum, denoise, compress and silence checks skip
+it. There is no pitch check: a check would have to track the pitch of the source and of the render, which is not
+exact on noise, chords or silence. `pitch` works on at most `MaxPitchSeconds` of the clip's length and of its source
+range. The OTIO export refuses a clip with `pitch`. The effect needs an FFmpeg built with `rubberband`; the pinned
+build has it.
 
 ### Keying
 

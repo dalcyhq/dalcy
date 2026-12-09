@@ -138,6 +138,14 @@ func schemaText() (string, error) {
 	fmt.Fprintf(&b, "\n`pan` runs from %d (left) to %d (right); 0 changes nothing. The side the sound is panned toward keeps its "+
 		"level and the other side is lowered, so a pan of %d gives the left side gain %g and the right side gain %g.\n", project.PanLeft, project.PanRight,
 		project.PanLeft, left, right)
+	lo, hi := project.PitchSemitonesRange()
+	fmt.Fprintf(&b, "\n`pitch` `semitones` runs from %d to %d with up to 2 decimals; above 0 raises the voice. `keep: true` needs a "+
+		"constant `speed` on the clip and plays it at that speed with the source's pitch; without it the pitch follows the speed like "+
+		"tape, and `semitones` is added to that. A speed ramp keeps tape pitch. `pitch` works on at most %d seconds of sound and its "+
+		"sound may be early or late by up to %d ms against the picture. It gives `%s` for a shift of 5 semitones and `%s` for `keep` at "+
+		"speed 1.5. It needs an FFmpeg built with the `rubberband` filter (`ffmpeg -filters` lists it), and verify does not check "+
+		"the pitch of a clip with it.\n", lo, hi, project.MaxPitchSeconds, project.PitchDelayMS,
+		compile.PitchFilter(1, (&project.Pitch{Semitones: 5}).Factor()), compile.PitchFilter(1.5, 1))
 	var gives []string
 	for _, m := range project.VideoDenoiseMethods {
 		gives = append(gives, fmt.Sprintf("`%s` gives `%s`", m, compile.DenoiseChain(m, 0.5)))
