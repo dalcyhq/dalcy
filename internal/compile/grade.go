@@ -141,10 +141,11 @@ func sourceFormat(c *project.PlacedClip, keepAlpha bool) string {
 		return pix
 	}
 	switch {
-	case strings.Contains(pix, "444"):
-		return "yuva444p"
+	case strings.Contains(pix, "420"):
+		return "yuva420p"
 	case strings.Contains(pix, "422"):
 		return "yuva422p"
 	}
-	return "yuva420p"
+	// 4:4:4, and RGB, whose color is full resolution.
+	return "yuva444p"
 }
