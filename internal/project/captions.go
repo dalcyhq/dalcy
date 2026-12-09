@@ -52,7 +52,9 @@ func (tl *Timeline) ProgramSpan(c *PlacedClip, from, to float64) (start, end, ro
 		scale = float64(c.Retime.Q) / float64(c.Retime.P)
 	}
 	base := func(file float64) float64 { return float64(c.Start) + ((file-c.SoundOffset)*fps-float64(c.In))*scale }
-	lo, hi := math.Max(base(from), float64(c.Start)), math.Min(base(to), float64(c.End()))
+	// The clip's last frame may last past the source's out point, which a retimed clip rounds up to; nothing after it plays.
+	played := math.Min(float64(c.End()), float64(c.Start)+float64(c.Out-c.In)*scale)
+	lo, hi := math.Max(base(from), float64(c.Start)), math.Min(base(to), played)
 	// Spans with a length meet the kept parts in half-open intervals, so one that only touches a part's end is out.
 	point := to <= from
 	if hi < lo || lo >= float64(c.End()) || (!point && hi == lo) {
