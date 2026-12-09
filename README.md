@@ -45,6 +45,19 @@ go run ./cmd/dalcy render -p examples/tos/edit.dalcy.yaml --range 2s-5s --draft
 
 These write into `examples/tos/.dalcy/preview/`. Sheet labels need a font that FFmpeg can find through fontconfig.
 
+### Interview with pauses cut and captions
+
+`examples/interview/` shows a minute of an interview with the physical geographer Hannah Cloke, from
+["Interview on extreme weather with physical geographer Hannah Cloke"](https://commons.wikimedia.org/wiki/File:Interview_on_extreme_weather_with_physical_geographer_Hannah_Cloke_%E2%80%93_The_Royal_Society.webm),
+© The Royal Society, [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/), shortened and re-encoded.
+The pauses are `range.cut` ops found with `dalcy silence`, and `captions.srt` came from `dalcy captions`
+(needs the whisper-enabled ffmpeg and model named above). Rendering needs neither.
+
+```sh
+examples/interview/fetch.sh
+go run ./cmd/dalcy render -p examples/interview/edit.dalcy.yaml
+```
+
 ## License
 
 This project is **source-available**, and is licensed under the
@@ -56,3 +69,5 @@ This project is **source-available**, and is licensed under the
   at [@lestrrat.bsky.social](https://bsky.app/profile/lestrrat.bsky.social).
 * **The example clips keep their own license.** The *Tears of Steel* shots that `examples/tos/fetch.sh` downloads are
   © Blender Foundation and stay under [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/).
+* **The interview clip keeps its own license.** The excerpt that `examples/interview/fetch.sh` downloads is © The Royal
+  Society and stays under [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/).

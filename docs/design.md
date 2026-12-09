@@ -498,6 +498,18 @@ Three commands read one raw file and print JSON, before any project exists:
   `transcribe` fails and names the missing build. The filter gives some words the same start and end; they are kept as given. The words are kept in
   `.dalcy/transcripts/`, keyed by the file and the model, so a second run costs nothing.
 
+`dalcy captions [--model FILE] [-o FILE]` writes an SRT (default `captions.srt` beside the project) from the
+transcripts of the media the timeline plays. Each word moves to program time through the clip's in point and its
+position, and through the project's `range.cut` ops, so a word in a cut is dropped; sound notes such as `[MUSIC]` are
+dropped too. A word is moved by both its start and its end, so a word that a cut splits keeps only its surviving part, and a
+caption never runs past its clip, the next cut or the picture. A line breaks at a pause of 0.6 s, at 42 characters, or
+at 5 s. Run it again after the edit changes. The default output is the project's `captions.file`, else `captions.srt`;
+`captions` takes no `--plan`.
+
+The project field `captions: {file, size, color, margin}` burns that file into the picture with the `subtitles`
+filter at render, still and sheet time. `size` and `margin` are pixels of the output picture, `color` is `#RRGGBB`,
+`white` or `black`. A missing file is a warning on `check`, so that `captions` can make it.
+
 An agent finds the pauses of an interview with `silence`, or from the gaps between words, then cuts them with `edit plan`.
 
 ### Numbers
