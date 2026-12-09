@@ -52,12 +52,14 @@ type VideoStream struct {
 	StartTime float64 `json:"start_s,omitempty"`
 	// PixFmt is the pixel format, such as yuv420p.
 	PixFmt string `json:"pix_fmt,omitempty"`
+	// AlphaMode reports the stream tag that WebM sets when the picture has alpha stored beside a yuv420p stream.
+	AlphaMode bool `json:"alpha_mode,omitempty"`
 }
 
-// HasAlpha reports whether the pixel format carries an alpha channel.
+// HasAlpha reports whether the picture has an alpha channel: in its pixel format, or by the stream's alpha_mode tag.
 func (v *VideoStream) HasAlpha() bool {
 	f := v.PixFmt
-	return strings.HasPrefix(f, "yuva") || strings.HasPrefix(f, "gbrap") || strings.HasPrefix(f, "ya") ||
+	return v.AlphaMode || strings.HasPrefix(f, "yuva") || strings.HasPrefix(f, "gbrap") || strings.HasPrefix(f, "ya") ||
 		strings.HasPrefix(f, "argb") || strings.HasPrefix(f, "abgr") || strings.HasPrefix(f, "rgba") ||
 		strings.HasPrefix(f, "bgra") || strings.HasPrefix(f, "pal8")
 }
@@ -109,7 +111,7 @@ func roundRatio(a, b int64) int {
 }
 
 // cacheVersion changes when Probe describes a file differently, so that older cache entries are not used.
-const cacheVersion = 6
+const cacheVersion = 7
 
 // Prober reads media files with ffprobe and keeps the results in an optional cache directory, keyed by absolute
 // path, size and modification time.
@@ -274,12 +276,15 @@ func writeCache(file string, info *MediaInfo) {
 
 type probeOutput struct {
 	Streams []struct {
-		CodecType   string `json:"codec_type"`
-		CodecName   string `json:"codec_name"`
-		Width       int    `json:"width"`
-		Height      int    `json:"height"`
-		RFrameRate  string `json:"r_frame_rate"`
-		PixFmt      string `json:"pix_fmt"`
+		CodecType  string `json:"codec_type"`
+		CodecName  string `json:"codec_name"`
+		Width      int    `json:"width"`
+		Height     int    `json:"height"`
+		RFrameRate string `json:"r_frame_rate"`
+		PixFmt     string `json:"pix_fmt"`
+		Tags       struct {
+			AlphaMode string `json:"alpha_mode"`
+		} `json:"tags"`
 		TimeBase    string `json:"time_base"`
 		Disposition struct {
 			AttachedPic int `json:"attached_pic"`
@@ -315,7 +320,7 @@ func parseProbe(path string, b []byte) (*MediaInfo, error) {
 			info.Video = &VideoStream{
 				Codec: s.CodecName, Width: s.Width, Height: s.Height,
 				RateNum: num, RateDen: den, Frames: frames, Duration: parseFloat(s.Duration),
-				StartTime: parseFloat(s.StartTime), PixFmt: s.PixFmt,
+				StartTime: parseFloat(s.StartTime), PixFmt: s.PixFmt, AlphaMode: s.Tags.AlphaMode == "1",
 			}
 			tickNum, tickDen := parseRate(s.TimeBase)
 			info.Video.TickNum, info.Video.TickDen = int64(tickNum), int64(tickDen)
