@@ -65,11 +65,15 @@ func (a *app) understand(ctx context.Context, command, file string) int {
 	if info.Audio == nil {
 		return a.fail(exitProject, project.CodeMediaFile, fmt.Errorf("%s has no sound", file))
 	}
-	model, code := a.whisperModel(command)
+	lang := a.language
+	if lang == "" {
+		lang = "en"
+	}
+	model, code := a.whisperModel(command, lang)
 	if model == "" {
 		return code
 	}
-	t, err := inspect.Transcribe(ctx, tools, abs, model, work, compile.EncoderThreads)
+	t, err := inspect.Transcribe(ctx, tools, abs, model, lang, work, compile.EncoderThreads)
 	if err != nil {
 		return a.transcribeFailed(err)
 	}
@@ -83,7 +87,14 @@ func (a *app) captions(ctx context.Context) int {
 	if tl == nil {
 		return code
 	}
-	model, code := a.whisperModel("captions")
+	lang := a.language
+	if lang == "" && tl.Captions != nil {
+		lang = tl.Captions.Language
+	}
+	if lang == "" {
+		lang = "en"
+	}
+	model, code := a.whisperModel("captions", lang)
 	if model == "" {
 		return code
 	}
@@ -103,13 +114,13 @@ func (a *app) captions(ctx context.Context) int {
 		if err != nil {
 			return a.fail(exitProject, project.CodeMediaFile, err)
 		}
-		t, err := inspect.Transcribe(ctx, tools, abs, model, work, compile.EncoderThreads)
+		t, err := inspect.Transcribe(ctx, tools, abs, model, lang, work, compile.EncoderThreads)
 		if err != nil {
 			return a.transcribeFailed(err)
 		}
 		words[c.File] = t.Words
 	}
-	lines := inspect.CaptionLines(tl, words)
+	lines := inspect.CaptionLines(tl, words, lang)
 	// The default is the file the project burns in, so that render finds what this wrote.
 	out := a.output
 	if out == "" && tl.Captions != nil {
@@ -128,9 +139,13 @@ func (a *app) captions(ctx context.Context) int {
 	return a.emit(map[string]any{"file": out, "lines": len(lines)})
 }
 
-// whisperModel returns the absolute path of the whisper model from --model or DALCY_WHISPER_MODEL. When it cannot,
+// whisperModel returns the absolute path of the whisper model from --model or DALCY_WHISPER_MODEL, after checking
+// the language and that the model can read it. When it cannot,
 // it reports the problem and returns the exit code with an empty path.
-func (a *app) whisperModel(command string) (string, int) {
+func (a *app) whisperModel(command, lang string) (string, int) {
+	if err := project.CheckLanguage(lang); err != nil {
+		return "", a.fail(exitProject, "usage", err)
+	}
 	model := a.model
 	if model == "" {
 		model = os.Getenv("DALCY_WHISPER_MODEL")
@@ -144,6 +159,9 @@ func (a *app) whisperModel(command string) (string, int) {
 	}
 	if err != nil {
 		return "", a.fail(exitProject, "usage", fmt.Errorf("whisper model: %w", err))
+	}
+	if err := inspect.CheckModel(model, lang); err != nil {
+		return "", a.fail(exitProject, "usage", err)
 	}
 	return model, exitOK
 }

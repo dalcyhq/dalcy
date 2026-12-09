@@ -1,6 +1,61 @@
 package project
 
-import "math"
+import (
+	"fmt"
+	"math"
+	"os/exec"
+	"regexp"
+	"strings"
+)
+
+var languageRe = regexp.MustCompile(`^[a-z]{2,3}$`)
+
+// CheckLanguage reports whether lang is a language code for whisper: two or three lowercase letters. `auto` is not
+// one, because whisper then guesses per chunk and can answer in the wrong language.
+func CheckLanguage(lang string) error {
+	if languageRe.MatchString(lang) && lang != "auto" {
+		return nil
+	}
+	return fmt.Errorf("invalid language %q; write a code such as en or ja (auto is not allowed)", lang)
+}
+
+// SpacelessLanguage reports whether the language is written without spaces between words.
+func SpacelessLanguage(lang string) bool { return lang == "ja" || lang == "zh" || lang == "yue" }
+
+// cjkFont returns a font family that has the glyphs of lang, "" for a language the default font covers, or an error
+// when the language needs a font and fontconfig knows none.
+func cjkFont(lang string) (string, error) {
+	tag := map[string]string{"ja": "ja", "zh": "zh-cn", "yue": "zh-hk", "ko": "ko"}[lang]
+	if tag == "" {
+		return "", nil
+	}
+	out, _ := exec.Command("fc-list", ":lang="+tag, "-f", "%{family[0]}\n").Output()
+	// Prefer a proportional sans face made for this language: "Noto Sans CJK JP" over "Noto Sans Mono CJK KR".
+	suffix := map[string]string{"ja": "JP", "zh": "SC", "yue": "HK", "ko": "KR"}[lang]
+	best, bestScore := "", -9
+	for _, f := range strings.Split(string(out), "\n") {
+		if f == "" || strings.ContainsAny(f, `,':\`) {
+			continue
+		}
+		score := 0
+		if strings.Contains(f, "Sans") {
+			score++
+		}
+		if strings.Contains(f, "Mono") {
+			score -= 2
+		}
+		if strings.HasSuffix(f, suffix) {
+			score += 2
+		}
+		if score > bestScore {
+			best, bestScore = f, score
+		}
+	}
+	if best == "" {
+		return "", fmt.Errorf("no installed font has %s glyphs; install one, such as the fonts-noto-cjk package", lang)
+	}
+	return best, nil
+}
 
 // resolveCaptions checks the `captions` field and fills in its defaults.
 func (r *resolver) resolveCaptions(tl *Timeline) {
@@ -22,7 +77,17 @@ func (r *resolver) resolveCaptions(tl *Timeline) {
 	case "black":
 		out.Color = "#000000"
 	}
+	if out.Language == "" {
+		out.Language = "en"
+	}
+	font, ferr := cjkFont(out.Language)
+	out.Font = font
+	lerr := CheckLanguage(out.Language)
 	switch {
+	case lerr != nil:
+		r.d.errorf(CodeInvalid, p.child("language"), "%v", lerr)
+	case ferr != nil:
+		r.d.errorf(CodeInvalid, p.child("language"), "%v", ferr)
 	case out.File == "":
 		r.d.errorf(CodeRequired, p.child("file"), "write the SRT file to burn in; `dalcy captions` makes one")
 	case out.Size < 1 || out.Size > 2000:

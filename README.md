@@ -13,8 +13,9 @@ and volume, fades, color, tone curve and lookup table changes, and ordered range
 ## Requirements
 
 Go 1.26 and FFmpeg 9.1 or newer. dalcy finds `ffmpeg` on `PATH` or through `DALCY_FFMPEG`.
-`transcribe` and `captions` also need an ffmpeg built with `--enable-whisper` and a whisper.cpp English model
-(`--model` or `DALCY_WHISPER_MODEL`).
+`transcribe` and `captions` also need an ffmpeg built with `--enable-whisper` and a whisper.cpp model
+(`--model` or `DALCY_WHISPER_MODEL`): `ggml-base.en.bin` for English, a multilingual one such as `ggml-small.bin`
+with `--language ja` for Japanese. Burned-in Japanese captions need a font with Japanese glyphs (`fonts-noto-cjk`).
 
 
 ## Try it
@@ -73,6 +74,18 @@ examples/interview/fetch.sh
 go run ./cmd/dalcy render -p examples/interview/edit.dalcy.yaml
 ```
 
+### Japanese captions
+
+`examples/ja/` shows a minute of a spoken Japanese Wikipedia article with burned-in Japanese captions. It is from
+[「女神湖」](https://commons.wikimedia.org/wiki/File:%E6%97%A5%E6%9C%AC%E8%AA%9E%E7%89%88%E3%82%A6%E3%82%A3%E3%82%AD%E3%83%9A%E3%83%87%E3%82%A3%E3%82%A2_%E9%8C%B2%E9%9F%B3%E8%A8%98%E4%BA%8B%E3%80%8C%E5%A5%B3%E7%A5%9E%E6%B9%96%E3%80%8D2026%E5%B9%B41%E6%9C%882%E6%97%A511%E6%99%8252%E5%88%86.ogg)
+by 麦茶亭しげちー, [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/), cut to one minute. `captions.srt`
+came from `dalcy captions --model ggml-small.bin` and keeps whisper's misreadings.
+
+```sh
+examples/ja/fetch.sh
+go run ./cmd/dalcy render -p examples/ja/edit.dalcy.yaml
+```
+
 ## License
 
 This project is **source-available**, and is licensed under the
@@ -86,3 +99,6 @@ This project is **source-available**, and is licensed under the
   © Blender Foundation and stay under [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/).
 * **The interview clip keeps its own license.** The excerpt that `examples/interview/fetch.sh` downloads is © The Royal
   Society and stays under [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/).
+* **The Japanese recording keeps its own license.** The excerpt that `examples/ja/fetch.sh` downloads, and the
+  `examples/ja/captions.srt` made from it, are by 麦茶亭しげちー under
+  [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).

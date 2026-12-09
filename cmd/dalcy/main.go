@@ -37,9 +37,9 @@ const usage = `usage:
   dalcy verify [-p project] [--json] <file>
   dalcy scenes [--threshold N] [-p project] [--json] <file>
   dalcy silence [--noise DB] [--min SECONDS] [-p project] [--json] <file>
-  dalcy transcribe [--model FILE] [-p project] [--json] <file>
+  dalcy transcribe [--model FILE] [--language CODE] [-p project] [--json] <file>
   dalcy init [--force] [--size WxH] [-o FILE] [dir [file...]] [--json]
-  dalcy captions [--model FILE] [-o FILE] [-p project] [--json]
+  dalcy captions [--model FILE] [--language CODE] [-o FILE] [-p project] [--json]
   dalcy edit plan --base REVISION --ops FILE [-p project] [--json]
   dalcy edit apply --plan ID [-p project] [--json]
 
@@ -67,7 +67,7 @@ type app struct {
 	at string
 	// threshold, noise, minSilence and model are the flags of scenes, silence and transcribe.
 	threshold, noise, minSilence float64
-	model, output                string
+	model, output, language      string
 	force                        bool
 	size                         string
 	// base, ops and plan are edit's --base, --ops and --plan; plan also selects the candidate that check, graph,
@@ -156,6 +156,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		fs.Float64Var(&a.minSilence, "min", defaultSilenceMin, "shortest silence in seconds")
 	case "transcribe", "captions":
 		fs.StringVar(&a.model, "model", "", "whisper model file")
+		fs.StringVar(&a.language, "language", "", "spoken language, such as en or ja; default en, or the project's captions.language")
 		if command == "captions" {
 			fs.StringVar(&a.output, "o", "", "SRT file to write, relative to the project; default captions.srt")
 		}

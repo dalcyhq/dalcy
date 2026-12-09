@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strconv"
+	"strings"
 
 	"github.com/dalcyhq/dalcy/internal/compile"
 	"github.com/dalcyhq/dalcy/internal/ffmpeg"
@@ -37,7 +38,10 @@ type Word struct {
 type Transcript struct {
 	File  string `json:"file"`
 	Model string `json:"model"`
-	Words []Word `json:"words"`
+	// Language is the spoken language that whisper was told. In Japanese the "words" are whole sentences, because
+	// the filter does not split text that has no spaces.
+	Language string `json:"language"`
+	Words    []Word `json:"words"`
 }
 
 var sceneRe = regexp.MustCompile(`lavfi\.scd\.score: (\S+), lavfi\.scd\.time: (\S+)`)
@@ -106,10 +110,19 @@ func HasWhisper(ctx context.Context, tools *ffmpeg.Tools) bool {
 	return err == nil && regexp.MustCompile(`(?m)^\s*\S+\s+whisper\s`).Match(out)
 }
 
+// CheckModel reports an English-only model (a file name with ".en.") used for another language.
+func CheckModel(model, lang string) error {
+	if lang != "en" && strings.Contains(filepath.Base(model), ".en.") {
+		return fmt.Errorf("model %s is English-only and cannot read language %q; use a multilingual model such as ggml-small.bin",
+			filepath.Base(model), lang)
+	}
+	return nil
+}
+
 // Transcribe returns the words of the first sound stream, with their times, using ffmpeg's whisper filter on the
 // CPU. file and model must be absolute. The result is kept in workDir/transcripts, keyed by the content of the file
-// and of the model, and read from there next time.
-func Transcribe(ctx context.Context, tools *ffmpeg.Tools, file, model, workDir string, threads int) (*Transcript, error) {
+// and of the model and by the language, and read from there next time.
+func Transcribe(ctx context.Context, tools *ffmpeg.Tools, file, model, lang, workDir string, threads int) (*Transcript, error) {
 	input, err := fileDigest(file)
 	if err != nil {
 		return nil, err
@@ -118,7 +131,7 @@ func Transcribe(ctx context.Context, tools *ffmpeg.Tools, file, model, workDir s
 	if err != nil {
 		return nil, err
 	}
-	key := sha256.Sum256([]byte(input + "\x00" + weights))
+	key := sha256.Sum256([]byte(input + "\x00" + weights + "\x00" + lang))
 	cache := filepath.Join(workDir, "transcripts", hex.EncodeToString(key[:16])+".json")
 	if b, err := os.ReadFile(cache); err == nil {
 		var t Transcript
@@ -136,12 +149,12 @@ func Transcribe(ctx context.Context, tools *ffmpeg.Tools, file, model, workDir s
 	raw := filepath.Join(scratch, "words.jsonl")
 	// max_len=1 makes the filter write one word per entry, with times in milliseconds.
 	args := []string{"-hide_banner", "-nostdin", "-nostats", "-y", "-filter_threads", strconv.Itoa(threads), "-i", file,
-		"-map", "0:a:0", "-vn", "-af", fmt.Sprintf("whisper=model=%s:language=en:use_gpu=false:queue=10:max_len=1:"+
-			"format=json:destination=%s", compile.Escape(model), compile.Escape(raw)), "-f", "null", "-"}
+		"-map", "0:a:0", "-vn", "-af", fmt.Sprintf("whisper=model=%s:language=%s:use_gpu=false:queue=10:max_len=1:"+
+			"format=json:destination=%s", compile.Escape(model), lang, compile.Escape(raw)), "-f", "null", "-"}
 	if err := tools.Run(ctx, scratch, args, filepath.Join(scratch, "ffmpeg.log"), nil); err != nil {
 		return nil, err
 	}
-	t := &Transcript{File: file, Model: filepath.Base(model), Words: []Word{}}
+	t := &Transcript{File: file, Model: filepath.Base(model), Language: lang, Words: []Word{}}
 	f, err := os.Open(raw)
 	if err != nil {
 		return nil, err

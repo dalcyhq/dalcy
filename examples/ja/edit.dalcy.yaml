@@ -1,0 +1,34 @@
+# One minute of the Japanese Wikipedia article recording for 女神湖 (Megami Lake), by 麦茶亭しげちー, CC BY-SA 4.0
+# (https://commons.wikimedia.org/wiki/File:日本語版ウィキペディア_録音記事「女神湖」2026年1月2日11時52分.ogg).
+# The recording has no picture, so a dark color clip carries the burned-in Japanese captions that
+# `dalcy captions --model ggml-small.bin` writes. The media are not committed; fetch.sh writes them into media/.
+dalcy: 1
+
+output:
+  file: out.mp4
+  size: 1280x720
+  fps: 24
+
+media:
+  voice: media/ja.wav
+
+tracks:
+  - name: main
+    kind: video
+    clips:
+      - id: background
+        color: "#202020"
+        length: 60s
+  - name: voice
+    kind: audio
+    clips:
+      - id: voice
+        media: voice
+        in: 0s
+        out: 60s
+
+captions:
+  file: captions.srt
+  language: ja
+  size: 44
+  margin: 80
