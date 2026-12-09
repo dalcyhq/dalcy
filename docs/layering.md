@@ -43,7 +43,7 @@ the effect-first project’s editing data. The existing output encoding settings
 omitted. The cut-first project contains the same two entries in the opposite order.
 
 ```yaml
-dalcy: 1
+version: 1
 output: {fps: 24, size: 64x48, file: out.mp4}
 media: {shot: shot.mp4}
 tracks:

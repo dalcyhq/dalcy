@@ -93,7 +93,7 @@ func Starter(ctx context.Context, prober Prober, dir string, files []string, siz
 		}
 	}
 	var sb strings.Builder
-	fmt.Fprintf(&sb, "# Starter project made by `dalcy init`: each clip plays a whole file. Edit it with ops.\ndalcy: %d\n\n", FormatVersion)
+	fmt.Fprintf(&sb, "# Starter project made by `dalcy init`: each clip plays a whole file. Edit it with ops.\nversion: %d\n\n", FormatVersion)
 	fmt.Fprintf(&sb, "output:\n  file: %s\n  size: %s\n  fps: %d\n\nmedia:\n", scalar(out), scalar(size), fps)
 	for _, m := range found {
 		fmt.Fprintf(&sb, "  %s: %s\n", m.name, scalar(m.file))
