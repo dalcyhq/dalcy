@@ -14,14 +14,20 @@ import (
 const (
 	// panSpan is the length in seconds of the stretch that the pan check measures.
 	panSpan = 0.5
-	// panTolerance is how far in dB the change of the two sides' level difference may be from the pan's.
+	// panTolerance is how far in dB the render's left to right level difference may be from the pan's.
 	panTolerance = 2.0
 	// panCap is the largest difference in dB between the sides that the check compares. A hard pan has an endless
-	// one (a silent side), so both the pan's and the measured change stop here.
+	// one (a silent side), so both the pan's and the measured difference stop here.
 	panCap = 30.0
-	// panSourceFloor is the level in dB that each side of the source must reach. A source side under it, or silent, has
-	// no level to compare, so the stretch is not measured.
+	// panSourceFloor is the level in dB that the source's mid sound, the mean of its two sides, must reach. A source under
+	// it has no level to compare, so the stretch is not measured.
 	panSourceFloor = -60.0
+	// panMonoGap is how many dB the source's side sound, the half difference of its two sides, must be under its mid
+	// sound for the source to count as the same sound on both sides. Only then is the render's left to right ratio the
+	// pan's alone, and every gain that is common to both sides (volume, fades, ducking, EQ) cancels in it.
+	panMonoGap = 40.0
+	// panRenderFloor is the level in dB that the louder side of the render must reach, or the stretch is not measured.
+	panRenderFloor = -90.0
 	// panMinSpan is the shortest stretch the check measures. It halves panSpan until the pan is flat in the stretch.
 	panMinSpan = 0.125
 	// panFlat is how far in dB the change that the pan gives may move over a stretch (see panRange). The signal's
@@ -89,25 +95,32 @@ func clampDB(db float64) float64 {
 	return math.Max(-panCap, math.Min(panCap, db))
 }
 
-// sides returns the RMS level of the left and right side of a file's sound over one range. Sound of one channel counts
-// as both sides. ok is false when the range has no samples to measure.
-func sides(ctx context.Context, tools *ffmpeg.Tools, dir, file string, from, length float64) (left, right float64, ok bool, err error) {
-	levels, err := rmsLevels(ctx, tools, dir, file, fmt.Sprintf(
-		"atrim=start=%.6f:duration=%.6f,aformat=channel_layouts=stereo,astats=measure_overall=none:measure_perchannel=RMS_level",
-		from, length))
-	if err != nil || len(levels) != 2 {
+// levels returns the RMS level of the two channels of a file's sound over one range, after the filter mix (a pan filter
+// that makes the two channels, or empty to keep the file's sides). Sound of one channel counts as both sides. ok is false
+// when the range has no samples to measure.
+func levels(ctx context.Context, tools *ffmpeg.Tools, dir, file string, from, length float64, mix string) (first, second float64, ok bool, err error) {
+	af := fmt.Sprintf("atrim=start=%.6f:duration=%.6f,aformat=channel_layouts=stereo,", from, length)
+	if mix != "" {
+		af += mix + ","
+	}
+	l, err := rmsLevels(ctx, tools, dir, file, af+"astats=measure_overall=none:measure_perchannel=RMS_level")
+	if err != nil || len(l) != 2 {
 		return 0, 0, false, err
 	}
-	return levels[0], levels[1], true, nil
+	return l[0], l[1], true, nil
 }
 
+// midSide is the mix that turns a stereo sound into its mid (half the sum) and its side (half the difference).
+const midSide = "pan=stereo|c0=0.5*c0+0.5*c1|c1=0.5*c0-0.5*c1"
+
 // checkPan warns when a clip's `pan` did not move the sound as its keys say. At its first, middle and last key it
-// measures a stretch of panSpan seconds where no other clip has sound, outside the clip's fades. The left level less the
-// right level in the render, less the same in the source, is the change the pan made; it must be within panTolerance dB
-// of what the curve gives. A fade, the volume, a duck or the limiter lowers both sides alike and drops out of the
-// difference. The stretch is shortened until the pan is flat in it, so uneven sound in the stretch cannot skew the
-// expected change. A clip with a speed, EQ, hum or denoise, a source side under panSourceFloor and a key with no stretch
-// of its own are not measured, and the report says so. It adds nothing when no clip moves its sound.
+// measures a stretch where no other clip has sound, outside the clip's fades, and where the pan's change is flat. The
+// judge is the balance of the render: its left level less its right level, in dB, against what the pan's keys give
+// (project.PanGains). A gain that both sides share, such as the volume, a fade, a duck, EQ or the limiter, does not move
+// the balance, so none of them can cause a warning. That holds only when the source plays the same sound on both sides
+// (see panMonoGap); a source whose sides differ, a source under panSourceFloor, a render under panRenderFloor, a clip
+// with a speed and a key with no such stretch are not measured, and the report says so. It adds nothing when no clip
+// moves its sound.
 func (r *Report) checkPan(ctx context.Context, tools *ffmpeg.Tools, tl *project.Timeline, file string) error {
 	out, err := filepath.Abs(file)
 	if err != nil {
@@ -121,9 +134,7 @@ func (r *Report) checkPan(ctx context.Context, tools *ffmpeg.Tools, tl *project.
 			continue
 		}
 		panned = true
-		// EQ, hum and denoise change the sides' levels before the pan when the source's sides differ, and the check
-		// cannot see the sound between them and the pan.
-		if c.Retime != nil || len(c.EQ) > 0 || c.Hum != nil || c.Denoise > 0 {
+		if c.Retime != nil {
 			skipped++
 			continue
 		}
@@ -143,15 +154,15 @@ func (r *Report) checkPan(ctx context.Context, tools *ffmpeg.Tools, tl *project.
 		r.add(CheckPan, StatusPass, "not measured: no stretch of %g to %gs that plays alone, has a flat pan and sound on both sides of the source",
 			panMinSpan, panSpan)
 	default:
-		r.add(CheckPan, StatusPass, "the pan moved the sides as its keys say in %d stretches (%d keys not measured)", measured, skipped)
+		r.add(CheckPan, StatusPass, "the render's balance is what the pan's keys say in %d stretches (%d keys not measured)", measured, skipped)
 	}
 	return nil
 }
 
 // panStretch measures one stretch of clip c that holds time t (seconds on the timeline) and plays alone, and reports
 // whether it found one, and the error of a measurement that failed. The stretch is the longest of panSpan,
-// panSpan/2, ... down to panMinSpan in which the pan's change is flat (see panFlat). A stretch with a source side under
-// panSourceFloor is not measured.
+// panSpan/2, ... down to panMinSpan in which the pan's change is flat (see panFlat). A stretch whose source is not the
+// same sound on both sides, or is under panSourceFloor, is not measured.
 func (r *Report) panStretch(ctx context.Context, tools *ffmpeg.Tools, tl *project.Timeline, c *project.PlacedClip,
 	t float64, parts []baseSpan, out string, measured *int, warned *bool) (bool, error) {
 	fps := float64(tl.FPS)
@@ -166,18 +177,18 @@ func (r *Report) panStretch(ctx context.Context, tools *ffmpeg.Tools, tl *projec
 					continue
 				}
 				source := float64(c.In-c.Start)/fps + from + c.SoundOffset
-				sl, sr, ok, err := sides(ctx, tools, tl.Dir, c.File, source, span)
-				if err != nil || !ok || min(sl, sr) < panSourceFloor {
+				mid, side, ok, err := levels(ctx, tools, tl.Dir, c.File, source, span, midSide)
+				if err != nil || !ok || mid < panSourceFloor || side > mid-panMonoGap {
 					return false, err
 				}
-				rl, rr, ok, err := sides(ctx, tools, "", out, from+part.shift, span)
-				if err != nil || !ok {
+				rl, rr, ok, err := levels(ctx, tools, "", out, from+part.shift, span, "")
+				if err != nil || !ok || math.Max(rl, rr) < panRenderFloor {
 					return false, err
 				}
 				*measured++
-				got, want := clampDB((rl-rr)-(sl-sr)), panChange(tl, c, from, span)
+				got, want := clampDB(rl-rr), panChange(tl, c, from, span)
 				if math.Abs(got-want) > panTolerance {
-					r.add(CheckPan, StatusWarn, "clip %s at %.2fs: the pan moved the sides by %+.1f dB; its keys give %+.1f dB",
+					r.add(CheckPan, StatusWarn, "clip %s at %.2fs: the render's left level is %+.1f dB over its right; the pan's keys give %+.1f dB",
 						c.Name(), from+span/2, got, want)
 					*warned = true
 				}
