@@ -14,7 +14,7 @@ var OpNames = []string{OpRangeCut, OpLayerAdd}
 // EffectNames lists the supported effects in the order the guide shows them.
 var EffectNames = []string{
 	"transform", "opacity", "color", "curves", "lut", "chroma_key", "luma_key", "stabilize", "fade_in", "fade_out",
-	"audio_eq", "denoise",
+	"audio_eq", "hum", "denoise",
 }
 
 // fieldSets lists the fields each effect and each nested mapping accepts. The resolver rejects any other field, and
@@ -32,7 +32,8 @@ var fieldSets = map[string][]string{
 	"fade_out":       {"length"},
 	"audio_eq":       {"bands"},
 	"audio_eq.band":  {"type", "freq", "gain", "q"},
-	"denoise":        {"strength", "floor"},
+	"hum":            {"freq", "harmonics", "width"},
+	"denoise":        {"method", "strength", "floor"},
 	"keyframe":       {"at", "value", "ease"},
 	"mask":           {"qualifier", "window", "invert"},
 	"mask.qualifier": {"hue", "sat", "luma", "soft"},

@@ -84,7 +84,12 @@ func (b *builder) clipMetadata(c *project.PlacedClip, p part) (map[string]any, [
 		for _, e := range c.EQ {
 			add("audio_eq", map[string]any{"band": e})
 		}
-		if c.Denoise > 0 {
+		if h := c.Hum; h != nil {
+			add("hum", map[string]any{"freq": h.Freq, "harmonics": h.Harmonics, "width": h.Width})
+		}
+		if c.Denoise > 0 && c.DenoiseMethod == project.DenoiseNLM {
+			add("denoise", map[string]any{"method": c.DenoiseMethod, "strength": c.Denoise})
+		} else if c.Denoise > 0 {
 			add("denoise", map[string]any{"strength": c.Denoise, "floor_db": c.DenoiseFloor})
 		}
 	}

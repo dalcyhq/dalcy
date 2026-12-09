@@ -92,6 +92,8 @@ func schemaText() (string, error) {
 		}
 		fmt.Fprintf(&b, "- `%s`: %s\n", name, backticked(fields))
 	}
+	fmt.Fprintf(&b, "\n`hum` `freq` is one of %s. `denoise` `method` is one of %s; the first is the default.\n",
+		backticked(floatNames(project.HumFreqs)), backticked(project.DenoiseMethods))
 	fmt.Fprintf(&b, "\nA keyframe's `ease` is one of %s.\n\n", backticked(project.Easings()))
 	for _, n := range []string{"keyframe", "audio_eq.band", "mask", "mask.qualifier", "mask.window", "layer.color"} {
 		fmt.Fprintf(&b, "- `%s` takes %s\n", n, backticked(project.NestedFields(n)))
@@ -109,6 +111,14 @@ func schemaText() (string, error) {
 		backticked(project.TransitionKinds()), backticked(project.OpNames),
 		backticked([]string{project.KindVideo, project.KindAudio}))
 	return b.String(), nil
+}
+
+func floatNames(v []float64) []string {
+	out := make([]string, len(v))
+	for i, f := range v {
+		out[i] = fmt.Sprint(f)
+	}
+	return out
 }
 
 func backticked(names []string) string {

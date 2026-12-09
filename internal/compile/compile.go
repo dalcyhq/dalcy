@@ -644,14 +644,6 @@ func (g *graph) audioRun(r run, label string) string {
 	return label
 }
 
-// denoiseMax is the noise reduction in dB of a denoise strength of 1, and afftdnDelayDiv gives afftdn's delay in
-// samples as twice the sample rate divided by it (25 ms; measured with an impulse at 11.025 to 96 kHz, where
-// 2*(rate/80) is exact and rate/40 is a sample too many at some rates).
-const (
-	denoiseMax     = 40
-	afftdnDelayDiv = 80
-)
-
 // volumeBlock is the most samples that share one level of a keyed volume.
 const volumeBlock = 64
 
@@ -695,13 +687,8 @@ func (g *graph) audioPiece(p piece, label string) {
 			fmt.Fprintf(g, "%s=f=%g,", b.Type, b.Freq)
 		}
 	}
-	if c.Denoise > 0 {
-		// afftdn delays the sound by delay samples. The sound is padded by as many so that the filter has put out every
-		// sample, and the delay is cut off again, before anything counts samples from the start.
-		delay := 2 * (tl.AudioRate / afftdnDelayDiv)
-		fmt.Fprintf(g, "apad=whole_len=%d,afftdn=nr=%g:nf=%g,atrim=start_sample=%d,asetpts=PTS-STARTPTS,",
-			start+length+int64(delay), c.Denoise*denoiseMax, c.DenoiseFloor, delay)
-	}
+	humFilter(g, c.Hum)
+	denoiseFilter(g, c, tl.AudioRate, start+length)
 	// Fades are placed on the source's samples, before the trim, so a piece cut from a clip fades as the clip does.
 	if c.FadeIn > 0 {
 		fmt.Fprintf(g, "afade=t=in:ss=%d:ns=%d,", base, at(c.Start+c.FadeIn)-at(c.Start))
