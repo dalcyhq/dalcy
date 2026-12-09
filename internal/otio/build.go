@@ -94,6 +94,12 @@ func (b *builder) track(t *project.PlacedTrack) (*Track, error) {
 		b.sum.Clips++
 		cursor = end
 	}
+	if d := t.Duck; d != nil {
+		out.Metadata[MetadataKey] = map[string]any{"duck": map[string]any{
+			"key": b.tl.Tracks[d.Key].Name, "amount_db": d.Amount, "attack_ms": d.Attack, "release_ms": d.Release,
+		}}
+		b.warn("track %s: duck kept in metadata.dalcy, not as an OTIO effect", t.Name)
+	}
 	return out, nil
 }
 

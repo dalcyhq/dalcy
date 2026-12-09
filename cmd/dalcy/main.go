@@ -27,12 +27,12 @@ const (
 
 const usage = `usage:
   dalcy probe [--json] <file>...
-  dalcy check [-p project] [--plan ID] [--json]
+  dalcy check [-p project] [--json]
   dalcy render [-p project] [--plan ID] [--range A-B] [--draft] [--json]
-  dalcy graph [-p project] [--plan ID] [--json]
-  dalcy still --at T [-p project] [--plan ID] [--json]
+  dalcy graph [-p project] [--json]
+  dalcy still --at T [-p project] [--json]
   dalcy sheet [-p project] [--plan ID] [--json] [<file>]
-  dalcy scope --at T [-p project] [--plan ID] [--json]
+  dalcy scope --at T [-p project] [--json]
   dalcy measure [-p project] [--json] <file>
   dalcy verify [-p project] [--json] <file>
   dalcy scenes [--threshold N] [-p project] [--json] <file>
@@ -42,7 +42,7 @@ const usage = `usage:
   dalcy captions [--model FILE] [--language CODE] [-o FILE] [-p project] [--json]
   dalcy edit plan --base REVISION --ops FILE [-p project] [--json]
   dalcy edit apply --plan ID [-p project] [--json]
-  dalcy export otio [-o FILE] [--force] [-p project] [--plan ID] [--json]
+  dalcy export otio [-o FILE] [--force] [-p project] [--json]
 
 The project file is ` + project.DefaultFile + ` in the current directory unless -p names another.
 `
@@ -169,7 +169,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	case "still", "scope":
 		fs.StringVar(&a.at, "at", "", "timeline time")
 	}
-	if command != "probe" && command != "measure" && command != "verify" && !a.rawFile(command) && command != "init" {
+	if command != "probe" && command != "measure" && command != "verify" && !a.rawFile(command) && command != "init" && command != "export" {
 		fs.StringVar(&a.plan, "plan", "", "read the candidate of a plan")
 	}
 	operands, err := parseArgs(fs, args[1:])

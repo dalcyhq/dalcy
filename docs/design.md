@@ -282,10 +282,12 @@ operation list and current project.
 
 ### Export to OpenTimelineIO
 
-`dalcy export otio [-o FILE] [--force] [--plan ID] [--json]` writes the tracks as an OpenTimelineIO (OTIO) JSON file,
+`dalcy export otio [-o FILE] [--force] [--json]` writes the tracks as an OpenTimelineIO (OTIO) JSON file,
 by default `<project name>.otio` beside the project (`-o` is relative to the project), so an NLE can open the edit.
 It reads the placed timeline, so it needs no render and runs no ffmpeg beyond the media probe. It never replaces a file
-unless `--force` is given. It does not import. Every time is a `RationalTime.1` of whole frames at `output.fps`.
+unless `--force` is given, and never one of the project's own files (the project, a media file, a lookup table,
+a font, the captions or the render output). The file is written whole or not at all. It does not import. Every time is
+a `RationalTime.1` of whole frames at `output.fps`.
 
 | Dalcy | OTIO |
 |---|---|
@@ -305,7 +307,9 @@ its handle. Every item then sits where dalcy places it, and the track keeps its 
 
 OTIO has no field for color, curves, lookup tables and masks, `transform`, `opacity`, fades, keyframes, `volume`,
 `audio_eq`, `denoise` and `stabilize`. The export writes them under `metadata.dalcy` on the clip and prints one warning
-for each clip that has some, and for each wipe, to stderr; `--json` lists them as `warnings`. It adds no OTIO effect.
+for each clip that has some, and for each wipe, to stderr; `--json` lists them as `warnings`. It adds no OTIO effect. The settings are written as parsed,
+with every field, so two different masks never give the same metadata. A track's `duck` is kept in the track's
+metadata and warned about the same way.
 The linked sound of video clips is not exported yet. Sound clips on audio tracks are.
 
 The export stops with exit 1 and writes nothing for a project with `check` errors, one with `ops`, a clip whose

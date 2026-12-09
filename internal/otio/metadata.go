@@ -25,26 +25,22 @@ func (b *builder) clipMetadata(c *project.PlacedClip) (map[string]any, []string)
 		set("speed", fmt.Sprintf("%d/%d", c.Retime.P, c.Retime.Q))
 	}
 	if len(c.Volume) > 0 {
-		set("volume_db", curveValue(c.Volume))
+		set("volume_db", c.Volume)
 	}
 	var effects []map[string]any
 	add := func(name string, params map[string]any) {
 		params["effect"] = name
 		effects = append(effects, params)
 	}
+	// The parsed settings are written as they are, so that no field can be left out.
 	for _, g := range c.Grades {
-		add(gradeName(g), gradeValues(g))
+		add(gradeName(g), map[string]any{"grade": g})
 	}
 	if c.Transformed() {
-		t := map[string]any{}
-		putCurve(t, "x", c.X)
-		putCurve(t, "y", c.Y)
-		putCurve(t, "scale", c.Scale)
-		putCurve(t, "rotate", c.Rotate)
-		add("transform", t)
+		add("transform", map[string]any{"x": c.X, "y": c.Y, "scale": c.Scale, "rotate": c.Rotate})
 	}
 	if len(c.Opacity) > 0 {
-		add("opacity", map[string]any{"value": curveValue(c.Opacity)})
+		add("opacity", map[string]any{"value": c.Opacity})
 	}
 	if c.FadeIn > 0 {
 		add("fade_in", map[string]any{"frames": c.FadeIn})
@@ -53,13 +49,13 @@ func (b *builder) clipMetadata(c *project.PlacedClip) (map[string]any, []string)
 		add("fade_out", map[string]any{"frames": c.FadeOut})
 	}
 	for _, e := range c.EQ {
-		add("audio_eq", map[string]any{"type": e.Type, "freq": e.Freq, "gain": e.Gain, "q": e.Q})
+		add("audio_eq", map[string]any{"band": e})
 	}
 	if c.Denoise > 0 {
 		add("denoise", map[string]any{"strength": c.Denoise, "floor_db": c.DenoiseFloor})
 	}
 	if s := c.Stabilize; s != nil {
-		add("stabilize", map[string]any{"smoothing_frames": s.Smoothing, "zoom": s.Zoom, "auto_zoom": s.AutoZoom})
+		add("stabilize", map[string]any{"settings": s})
 	}
 	if len(effects) > 0 {
 		m["effects"] = effects
@@ -83,43 +79,4 @@ func gradeName(g project.Grade) string {
 		return "lut"
 	}
 	return "curves"
-}
-
-func gradeValues(g project.Grade) map[string]any {
-	m := map[string]any{"masked": g.Mask != nil}
-	switch {
-	case g.Color != nil:
-		c := g.Color
-		putCurve(m, "exposure", c.Exposure)
-		putCurve(m, "contrast", c.Contrast)
-		putCurve(m, "saturation", c.Saturation)
-		putCurve(m, "gamma", c.Gamma)
-		putCurve(m, "temperature", c.Temperature)
-	case g.LUT != "":
-		m["file"] = g.LUT
-	default:
-		for _, ch := range g.Curves {
-			m[ch.Name] = ch.Points
-		}
-	}
-	return m
-}
-
-// putCurve sets m[name] to the curve unless the curve is empty.
-func putCurve(m map[string]any, name string, c project.Curve) {
-	if len(c) > 0 {
-		m[name] = curveValue(c)
-	}
-}
-
-// curveValue writes a constant as its number and keyframes as a list. c must not be empty.
-func curveValue(c project.Curve) any {
-	if len(c) == 1 {
-		return c[0].Value
-	}
-	keys := make([]map[string]any, len(c))
-	for i, k := range c {
-		keys[i] = map[string]any{"frame": k.Frame, "value": k.Value, "ease": k.Ease}
-	}
-	return keys
 }
