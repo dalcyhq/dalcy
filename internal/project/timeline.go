@@ -277,6 +277,9 @@ type TransitionKind struct {
 	// BaseOnly is set for a kind that paints opaque black outside the picture, which covers what lies below a track
 	// above the first; such a kind is refused there.
 	BaseOnly bool
+	// PaintsClear is set for a kind that dips to a colour, which it paints over a fully transparent base on a track
+	// above the first. Such a kind is allowed there.
+	PaintsClear bool
 }
 
 // transitionTable lists the supported blends. A wipe or slide is named for the way its edge moves. An editor's
@@ -285,7 +288,7 @@ var transitionTable = func() []TransitionKind {
 	t := []TransitionKind{{Name: "dissolve", XFade: "fade"}}
 	for _, n := range strings.Fields(`wipeleft wiperight wipeup wipedown fadeblack fadewhite slideleft slideright
 		slideup slidedown circleopen circleclose`) {
-		t = append(t, TransitionKind{Name: n, XFade: n})
+		t = append(t, TransitionKind{Name: n, XFade: n, PaintsClear: n == "fadeblack" || n == "fadewhite"})
 	}
 	t = append(t, TransitionKind{Name: "scatter", XFade: "dissolve"})
 	for _, n := range strings.Fields(`circlecrop rectcrop distance radial smoothleft smoothright smoothup smoothdown

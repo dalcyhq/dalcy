@@ -87,6 +87,16 @@ func TransitionBaseOnly(kind string) bool {
 	return false
 }
 
+// TransitionPaintsClear reports whether kind paints over a fully transparent base on a track above the first.
+func TransitionPaintsClear(kind string) bool {
+	for _, k := range transitionTable {
+		if k.Name == kind {
+			return k.PaintsClear
+		}
+	}
+	return false
+}
+
 // TransitionXFade returns the xfade transition that renders kind, or "" for an unknown kind.
 func TransitionXFade(kind string) string {
 	for _, k := range transitionTable {
