@@ -13,12 +13,16 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// fakeProber describes every file as 10 s of 25 fps video with sound; "gone.mp4" does not exist.
+// fakeProber describes every file as 10 s of 25 fps video with sound; "gone.mp4" does not exist and "endless.mp4"
+// has no known picture length.
 type fakeProber struct{}
 
 func (fakeProber) Probe(_ context.Context, path string) (*ffmpeg.MediaInfo, error) {
 	if filepath.Base(path) == "gone.mp4" {
 		return nil, fs.ErrNotExist
+	}
+	if filepath.Base(path) == "endless.mp4" {
+		return &ffmpeg.MediaInfo{Path: path, Duration: 10, Video: &ffmpeg.VideoStream{RateNum: 25, RateDen: 1}}, nil
 	}
 	return &ffmpeg.MediaInfo{
 		Path: path, Duration: 10,
@@ -29,7 +33,7 @@ func (fakeProber) Probe(_ context.Context, path string) (*ffmpeg.MediaInfo, erro
 
 const valid = `dalcy: 1
 output: {file: out.mp4, size: 640x360, fps: 24}
-media: {a: a.mp4, gone: gone.mp4}
+media: {a: a.mp4, gone: gone.mp4, endless: endless.mp4}
 tracks:
   - name: main
     kind: video
@@ -79,6 +83,7 @@ func TestLoadDiagnostics(t *testing.T) {
 		{"duplicate id", "id: two", "id: one", project.CodeDuplicateID, project.SeverityError, 9},
 		{"unknown media", "id: two, media: a", "id: two, media: b", project.CodeUnknownMedia, project.SeverityError, 9},
 		{"missing file", "id: two, media: a", "id: two, media: gone", project.CodeMediaFile, project.SeverityError, 3},
+		{"unknown picture length", "id: two, media: a", "id: two, media: endless", project.CodeUnknownLength, project.SeverityError, 3},
 		{"output over media", "file: out.mp4", "file: ./a.mp4", project.CodeOutputConflict, project.SeverityError, 2},
 		{"odd size", "640x360", "641x360", project.CodeInvalid, project.SeverityError, 2},
 	}

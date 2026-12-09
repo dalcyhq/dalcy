@@ -73,9 +73,9 @@ func TimelineSheet(tl *project.Timeline, files SheetFiles) (*Sheet, error) {
 	return &Sheet{Plan: pngPlan(args, g.String(), files.Graph, files.Output), Tiles: tiles}, nil
 }
 
-// ErrUnknownLength is returned by FileSheet for a file that records no picture length. The container duration is no
+// ErrUnknownLength is returned by FileSheet for a file whose picture length is unknown. The container duration is no
 // substitute: it also covers sound that runs past the picture, where there is nothing to show.
-var ErrUnknownLength = errors.New("the file does not record how long its picture is; copy it into an MP4 file (ffmpeg -i IN -c copy OUT.mp4)")
+var ErrUnknownLength = errors.New("the file has no readable picture length; re-encode it (ffmpeg -i IN OUT.mp4)")
 
 // FileSheet plans a still every second of the media file at path, spread further apart when that would exceed
 // MaxTiles. Each still is the frame on screen at its time. info describes the file and must not be nil.
