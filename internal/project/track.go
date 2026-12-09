@@ -19,6 +19,9 @@ const (
 	MaxTrackKeys = 1000
 	// MaxTrackPoints is the most points a tracker file may hold.
 	MaxTrackPoints = 20000
+	// MaxTrackFrames is the longest clip, in frames, that can follow a track. The resolver holds a position for each
+	// frame, so the clip's length, not only the file, sets the memory it takes.
+	MaxTrackFrames = 100000
 	// MaxTrackBytes is the largest tracker file.
 	MaxTrackBytes = 4 << 20
 )
@@ -63,6 +66,10 @@ func (r *resolver) follow(tl *Timeline, p fieldPath, raw any, length int) (*foll
 			return nil, false
 		}
 		dx, dy = x, y
+	}
+	if length > MaxTrackFrames {
+		r.d.errorf(CodeRange, p, "a clip of %d frames is too long to follow %s; the most is %d frames", length, file, MaxTrackFrames)
+		return nil, false
 	}
 	points, ok := r.trackPoints(p.child("file"), file)
 	if !ok {

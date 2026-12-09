@@ -715,7 +715,7 @@ ordinary keys.
 The file is `{"points": [{"t": 0, "x": 812.5, "y": 301}, ...]}`. `t` is seconds from the start of the clip that carries
 `follow`, as the clip plays, and `x` and `y` are pixels of the output picture, so fitting and speed are not mapped: the agent
 tracks a render of the clip's span. Points rise in time; there are 2 to 20000, at least 2 of them within the clip, in a file of
-at most 4 MB. Before the first point and after the last, the position holds, and between points it is linear. The file is read
+at most 4 MB, on a clip of at most `MaxTrackFrames` (100000) frames, since a position is held for each frame. Before the first point and after the last, the position holds, and between points it is linear. The file is read
 at resolve time, named in the project like a lookup table, and a chunked render includes its size and time in its identity. An
 empty, unreadable or malformed file, a point outside the ranges above, or a window the track takes out of the picture is
 refused with the file and the field.
