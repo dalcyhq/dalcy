@@ -124,8 +124,12 @@ func (a *app) editPlan(ctx context.Context) int {
 	var add []project.Op
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.DisallowUnknownFields()
-	if err := dec.Decode(&add); err != nil || len(add) == 0 {
-		return a.fail(exitProject, "usage", fmt.Errorf("--ops is a JSON array of one or more operations, with the fields op, id, from, to, effects and rect: %v", err))
+	const opsForm = "--ops is a JSON array of one or more operations, with the fields op, id, from, to, effects and rect"
+	if err := dec.Decode(&add); err != nil {
+		return a.fail(exitProject, "usage", fmt.Errorf("%s: %w", opsForm, err))
+	}
+	if len(add) == 0 {
+		return a.fail(exitProject, "usage", fmt.Errorf("%s: the array is empty", opsForm))
 	}
 	candidate, err := project.AppendOps(src, add)
 	if err != nil {

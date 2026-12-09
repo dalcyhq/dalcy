@@ -126,8 +126,11 @@ func sourceOutput(ctx context.Context, tools *ffmpeg.Tools, tl *project.Timeline
 	}
 	args := append([]string{"-hide_banner", "-v", "error", "-nostdin", "-i", file, "-an", "-map", "0:v:0", "-vf", chain, "-frames:v", "1"}, format...)
 	out, err := exec.CommandContext(ctx, tools.FFmpeg, append(args, "-")...).Output()
-	if err != nil || len(out) == 0 {
+	if err != nil {
 		return nil, fmt.Errorf("failed to measure clip %s: %w", c.Name(), err)
+	}
+	if len(out) == 0 {
+		return nil, fmt.Errorf("failed to measure clip %s: ffmpeg wrote no frame", c.Name())
 	}
 	return out, nil
 }
