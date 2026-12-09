@@ -58,9 +58,10 @@ The initial editor runs without an embedded model, server, GUI or live preview. 
 
 ## 3. Project file
 
-The `layers` field applies ordered effects to the completed picture. A layer can follow clip edges,
-stay at fixed program times, or cover every video frame. Clip-local `effects` still correct a shot before its
-transition. The layer schema, edit rules and acceptance examples are in [Layered effects through timeline edits](layering.md).
+The YAML stores a starting assembly (`tracks`) and ordered editing instructions (`ops`). A missing `ops`
+means the base assembly is the result. Each instruction reads the timeline produced by its predecessors.
+`layer.add` applies picture effects at its position in this sequence. `range.cut` removes a range of the
+current picture and sound. See [the two operation orders](layering.md#the-two-orders).
 
 ### Sample
 
@@ -156,8 +157,8 @@ tracks:
   bars on the first track and transparent bars on later tracks. `fit: cover` fills the frame and crops instead;
   `fit: stretch` ignores the aspect ratio.
 - **IDs.** An existing clip without an ID can render. New clips created by commands have unique IDs. Mutations
-  and layer anchors target IDs. A diagnostic can locate an unnamed clip by its path. The
-  [agent editing interface](layering.md#identify-the-requested-picture) defines how an agent assigns missing IDs.
+  and clip-edge selectors target IDs. A diagnostic can locate an unnamed clip by its path. The
+  [agent editing interface](layering.md#how-an-agent-makes-the-edit) defines how an agent assigns missing IDs.
 - **Strictness.** An unknown field is an error, so a misspelled `ease: inout` or `trnasition:` stops `check`
   instead of being ignored.
 
@@ -215,7 +216,7 @@ only if the digest matches and the bundle includes that receipt and all required
 | Save in the versioned bundle | What replay uses |
 |---|---|
 | Starting project bytes and accepted project bytes at each revision | Reconstruct the exact baseline, compare each replayed edit, or render the final snapshot directly. A project imported halfway through a job starts a new recorded history. |
-| Ordered JSON operation batches, schema versions, assigned IDs, parent records and pre/post digests | Apply the same decisions in the same order, including repairs, anchor rewrites and reordered layers. |
+| Ordered JSON suffixes, schema versions, assigned IDs, parent records and per-step digests | Replay from the saved baseline. Apply each suffix exactly once in its original order and verify the resulting snapshot. |
 | Brief, clarifications, chosen edits and observable run trace | Record command arguments, input and result references, diagnostics, preview selections, rejections and approvals. |
 | Asset inventory with logical ID, role, size and SHA-256 of actual bytes | Bind originals by content after relocation. Include all streams and sidecars used. A pathname, mtime or media title can only help locate a candidate file. |
 | Generated or external dependencies | Archive actual timed transcripts, captions, model/tool inputs and outputs, masks, tracks, LUTs, images and generated audio. Record model/weights identity, settings and seeds where available. |
@@ -275,9 +276,10 @@ filters and a different font shaper or codec build can prevent exact repetition.
 filters and encoders for deliveries that require identical bytes. Treat an unavailable exact runtime as a
 reported dependency failure. An explicitly requested comparison on another runtime records the difference.
 
-**Replay acceptance test.** Render the 36-frame [five-edit cut](layering.md#one-edit-with-three-intentions)
-twice in fresh processes from one verified manifest. Use its exact inputs, tools, graph and encoder settings.
-Require the two MP4 SHA-256 digests to match. Independently compare decoded YUV frames, PCM samples and frame timing.
+**Replay acceptance test.** For each of the [two operation orders](layering.md#the-two-orders), render twice
+from that order’s verified manifest in fresh processes. Use its exact inputs, tools, graph and encoder settings.
+Require matching MP4 digests, decoded YUV frames, PCM samples and frame timing within each pair.
+Between orders, require the specified picture difference and identical audio.
 
 ## 5. Compiling a render
 
@@ -288,8 +290,8 @@ Require the two MP4 SHA-256 digests to match. Independently compare decoded YUV 
 2. **Resolve times.** Convert every time to a frame number at `output.fps`. Place each clip on its track (pinned
    start, or end of the previous clip minus any transition). Report overlaps, `out` past the end of the source,
    `in >= out`, transitions longer than either clip, and keyframes outside the clip.
-3. **Build the graph.** Produce one ffmpeg command and one filter graph file. The graph has four layers:
-   per-clip chains, per-track assembly, stacking and mixing, and the output chain.
+3. **Build the graph.** Assemble the base picture and sound. Evaluate each operation against the preceding
+   state and compile the resulting graph, then attach the output chain. Produce one FFmpeg command and graph file.
 4. **Write and run.** Write the graph to `.dalcy/graph.txt` and the full command to `.dalcy/render.sh`, then run
    `ffmpeg -/filter_complex .dalcy/graph.txt ...`. Progress comes from `-progress pipe:1` and is printed as
    percent of timeline frames.
@@ -324,9 +326,9 @@ A track becomes one video stream and one audio stream:
 
 The graph then has one `overlay` per upper video track, not one per clip.
 
-When a project has `layers`, bound their endpoints by the composed picture’s exclusive end. Process the
-full-size stacked video in layer list order before draft scaling or encoding.
-[Render order and limits](layering.md#render-order-and-limits) defines the filter paths.
+Process each picture layer at its own stage, over the then-current picture and within that stage’s video end.
+Later time edits consume the processed output. Keep full canvas resolution until draft scaling or encoding.
+[Evaluation rules](layering.md#evaluation-rules) define the graph semantics.
 
 ### Stacking, mixing and output
 
@@ -413,7 +415,7 @@ pass (audio inputs are small), then joined without re-encoding the video. That t
 
 ### Eyes
 
-- `dalcy still --at T` compiles only the clips that cover time T and renders one frame. `--without <id>` renders
+- `dalcy still --at T` traces the final frame back through its predecessor stages and renders it. `--without <id>` renders
   the same frame with that clip's effects removed, for before/after. From task 7 it can also skip one named
   layer. Stills and ranges resolve layer times against the full project before selecting frames.
 - `dalcy sheet` renders a grid of stills, by default one every second up to 48, each labelled with its timeline
@@ -541,17 +543,16 @@ pass in CI.
 6. **Keyframes.** Formula builder, `sendcmd` path, `transform`, `opacity`, `volume` keys, `fade_in/out`.
    *Owner sees:* a title that slides in and fades out, music that fades at the end.
 7. **Color and titles.** `color`, `curves`, `lut`, text clips, `scope`. *Owner sees:* a graded version beside
-   the ungraded one in one sheet. Add the [layer format](layering.md#what-follows-an-edit) and
-   its validation to `check`, `graph`, `render`, `still` and `--range`. Render the shared grade and fixed corner
-   over a dissolve. Compare both orders, inside/outside pixels, boundary frames, upper titles, unchanged audio
-   and still/range agreement against a full render. Place rectangle edges inside draft pixels and compare the
-   draft with a downscaled full-size control using identical conversions. With 24 video frames and 48 frames’
-   worth of sound, test an omitted end, the last valid frame, a layer crossing frame 24, one wholly in the tail
-   and a still at frame 24. Ship the first [agent edit operations](layering.md#plan-five-edits-in-one-request)
-   here. Test the five-edit batch through plan, candidate stills and render, apply and reload. Verify the
-   changed inputs under a fixed layer, reported end-anchor rewrite, unchanged project on rejection,
-   isolated artifacts, stale-base detection and apply retries. Split a clip pinned at 10f into [10,16) and
-   [16,22) and keep its layer end at 22f. Verify that assigning IDs preserves rendered frames. Deliver the cut
+   the ungraded one in one sheet. Ship the [ordered evaluator and range cut](layering.md#evaluation-rules)
+   through plan, still/range/full render, apply, reload, delivery and replay. On a 40s shot at 24 fps, apply
+   a grayscale layer over [28s,34s) and cut [30s,32s). Reverse the two operations in a second project.
+   Both outputs must contain 912 frames with identical source identities. Require 96 versus 144 graded frames,
+   and different pixels exactly on [768,816). Test batch boundaries and the [other edit cases](layering.md#acceptance-tests).
+   Compare a rectangle across clips, transition arms and upper titles, its inside/outside pixels and linked sound.
+   Check a pinned split at 10f/16f/22f, layer input changes at unchanged bounds, and missing IDs assigned without
+   changing rendered frames. Compare drafts to identically downscaled controls with rectangle edges inside draft
+   pixels. Check empty coverage after deletion, video bounds with audio tails, isolated artifacts, stale and
+   retried applies, and an invalid intermediate step leaving the live project intact. Deliver the cut
    and [replay it](#recording-and-replaying-a-delivery) from a clean directory with relocated originals and
    a relocated font used in the graph. Require equal portable graphs and decoded frames. Select the first
    of two different full renders of one plan and require its receipt’s bytes in the delivery. Change those
@@ -561,8 +562,8 @@ pass in CI.
 8. **Footage understanding.** `scenes`, `silence`, `transcribe` (whisper.cpp), `captions`. *Owner sees:* an
    agent-made cut of an interview clip that removes the pauses, with burned-in captions.
 9. **Project setup.** Add `init` with stable clip IDs. *Owner sees:* the task 1 cut rebuilt by the agent from
-   the starter project and an operation list. When speed changes arrive after task 10, test edge resolution
-   after retiming.
+   the starter project and an operation list. When speed changes arrive after task 10, test inherited layer
+   coverage and source identities using the [sample map](layering.md#edits-to-the-whole-program).
 10. **Audio finishing.** `audio_eq`, `denoise`, `duck`, two-pass loudness. *Owner sees:* the edit with music
     that dips under speech and a measured -16 LUFS.
 
