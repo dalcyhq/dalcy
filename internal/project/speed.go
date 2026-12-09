@@ -12,6 +12,10 @@ const (
 	// ones the fps filter's choice of frame at the very start no longer follows the slot of each source frame.
 	minRampFrames = 4
 	minRampGap    = 2
+	// MaxRampFrames is the last output frame a speed key may sit on. The graph compares whole numbers of size about
+	// L*L*32000 for a piece of L frames, and a double holds whole numbers exactly only up to 2^53 (about 9e15): at
+	// 50,000 frames the largest is about 8e13, so every comparison is exact in FFmpeg as it is in Go.
+	MaxRampFrames = 50000
 )
 
 // Retime is the speed of a clip, constant or keyed, and the number of frames the clip then lasts. A constant speed is
@@ -162,6 +166,11 @@ func (r *resolver) speed(tl *Timeline, p fieldPath, v any, pc *PlacedClip) bool 
 		n := int(math.Round(keys[0].Value * speedUnit))
 		pc.Retime = constantSpeed(float64(n), frames)
 		return true
+	}
+	if last := keys[len(keys)-1]; last.Frame > MaxRampFrames {
+		r.d.errorf(CodeInvalid, p.index(len(keys)-1).child("at"),
+			"a speed key may be at most %d output frames from the clip's start; this one is at %d", MaxRampFrames, last.Frame)
+		return false
 	}
 	if gap := keys[1].Frame - keys[0].Frame; gap < minRampGap {
 		r.d.errorf(CodeInvalid, p.index(1).child("at"),

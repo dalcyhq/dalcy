@@ -538,6 +538,8 @@ samples its frames cover, resampled at that group's constant ratio and joined, s
 last group plays for as long as the rest of the range takes at the ramp's speed, and its remaining samples are silence. A ramp must last at least 4 output frames and have its first two keys at
 least 2 frames apart; `check` refuses a shorter one, because the first frames of such a ramp are not placed by the slot
 of each source frame.
+A speed key may be at most 50,000 output frames from the clip's start, so that the whole numbers that the graph compares
+stay below 2^53, which a double holds exactly.
 
 ### Stabilizing
 
