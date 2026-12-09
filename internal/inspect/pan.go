@@ -22,6 +22,12 @@ const (
 	// panSourceFloor is the level in dB that each side of the source must reach. A source side under it, or silent, has
 	// no level to compare, so the stretch is not measured.
 	panSourceFloor = -60.0
+	// panMinSpan is the shortest stretch the check measures. It halves panSpan until the pan is flat in the stretch.
+	panMinSpan = 0.125
+	// panFlat is how far in dB the change that the pan gives may differ between the two halves of a stretch. The
+	// signal's energy can be uneven over a stretch, so a stretch is measured only where it hardly matters which half
+	// the sound is in.
+	panFlat = 1.0
 	// panSamples is how many points of the pan curve are averaged over one stretch.
 	panSamples = 8
 )
@@ -78,8 +84,9 @@ func sides(ctx context.Context, tools *ffmpeg.Tools, dir, file string, from, len
 // measures a stretch of panSpan seconds where no other clip has sound, outside the clip's fades. The left level less the
 // right level in the render, less the same in the source, is the change the pan made; it must be within panTolerance dB
 // of what the curve gives. A fade, the volume, a duck or the limiter lowers both sides alike and drops out of the
-// difference. A retimed clip, a source side under panSourceFloor and a key with no stretch of its own are not measured,
-// and the report says so. It adds nothing when no clip moves its sound.
+// difference. The stretch is shortened until the pan is flat in it, so uneven sound in the stretch cannot skew the
+// expected change. A clip with a speed, EQ, hum or denoise, a source side under panSourceFloor and a key with no stretch
+// of its own are not measured, and the report says so. It adds nothing when no clip moves its sound.
 func (r *Report) checkPan(ctx context.Context, tools *ffmpeg.Tools, tl *project.Timeline, file string) error {
 	out, err := filepath.Abs(file)
 	if err != nil {
@@ -93,44 +100,18 @@ func (r *Report) checkPan(ctx context.Context, tools *ffmpeg.Tools, tl *project.
 			continue
 		}
 		panned = true
-		if c.Retime != nil {
+		// EQ, hum and denoise change the sides' levels before the pan when the source's sides differ, and the check
+		// cannot see the sound between them and the pan.
+		if c.Retime != nil || len(c.EQ) > 0 || c.Hum != nil || c.Denoise > 0 {
 			skipped++
 			continue
 		}
 		for _, t := range panTimes(tl, c) {
-			done := false
-			for _, part := range under(tl, c, parts) {
-				for _, iv := range alone(tl, c, part.Span) {
-					if done || t < iv.From || t > iv.To || iv.To-iv.From < panSpan {
-						continue
-					}
-					from := math.Max(iv.From, math.Min(t-panSpan/2, iv.To-panSpan))
-					source := float64(c.In-c.Start)/fps + from + c.SoundOffset
-					sl, sr, ok, err := sides(ctx, tools, tl.Dir, c.File, source, panSpan)
-					if err != nil {
-						return err
-					}
-					if !ok || min(sl, sr) < panSourceFloor {
-						continue
-					}
-					rl, rr, ok, err := sides(ctx, tools, "", out, from+part.shift, panSpan)
-					if err != nil {
-						return err
-					}
-					if !ok {
-						continue
-					}
-					done = true
-					measured++
-					got, want := clampDB((rl-rr)-(sl-sr)), panChange(tl, c, from, panSpan)
-					if math.Abs(got-want) > panTolerance {
-						r.add(CheckPan, StatusWarn, "clip %s at %.2fs: the pan moved the sides by %+.1f dB; its keys give %+.1f dB",
-							c.Name(), from+panSpan/2, got, want)
-						warned = true
-					}
-				}
+			found, err := r.panStretch(ctx, tools, tl, c, t, parts, out, &measured, &warned)
+			if err != nil {
+				return err
 			}
-			if !done {
+			if !found {
 				skipped++
 			}
 		}
@@ -138,9 +119,50 @@ func (r *Report) checkPan(ctx context.Context, tools *ffmpeg.Tools, tl *project.
 	switch {
 	case !panned, warned:
 	case measured == 0:
-		r.add(CheckPan, StatusPass, "not measured: no stretch of %gs that plays alone with sound on both sides of the source", panSpan)
+		r.add(CheckPan, StatusPass, "not measured: no stretch of %g to %gs that plays alone, has a flat pan and sound on both sides of the source",
+			panMinSpan, panSpan)
 	default:
 		r.add(CheckPan, StatusPass, "the pan moved the sides as its keys say in %d stretches (%d keys not measured)", measured, skipped)
 	}
 	return nil
+}
+
+// panStretch measures one stretch of clip c that holds time t (seconds on the timeline) and plays alone, and reports
+// whether it found one, and the error of a measurement that failed. The stretch is the longest of panSpan,
+// panSpan/2, ... down to panMinSpan in which the pan's change is flat (see panFlat). A stretch with a source side under
+// panSourceFloor is not measured.
+func (r *Report) panStretch(ctx context.Context, tools *ffmpeg.Tools, tl *project.Timeline, c *project.PlacedClip,
+	t float64, parts []baseSpan, out string, measured *int, warned *bool) (bool, error) {
+	fps := float64(tl.FPS)
+	for span := panSpan; span >= panMinSpan; span /= 2 {
+		for _, part := range under(tl, c, parts) {
+			for _, iv := range alone(tl, c, part.Span) {
+				if t < iv.From || t > iv.To || iv.To-iv.From < span {
+					continue
+				}
+				from := math.Max(iv.From, math.Min(t-span/2, iv.To-span))
+				if math.Abs(panChange(tl, c, from, span/2)-panChange(tl, c, from+span/2, span/2)) > panFlat {
+					continue
+				}
+				source := float64(c.In-c.Start)/fps + from + c.SoundOffset
+				sl, sr, ok, err := sides(ctx, tools, tl.Dir, c.File, source, span)
+				if err != nil || !ok || min(sl, sr) < panSourceFloor {
+					return false, err
+				}
+				rl, rr, ok, err := sides(ctx, tools, "", out, from+part.shift, span)
+				if err != nil || !ok {
+					return false, err
+				}
+				*measured++
+				got, want := clampDB((rl-rr)-(sl-sr)), panChange(tl, c, from, span)
+				if math.Abs(got-want) > panTolerance {
+					r.add(CheckPan, StatusWarn, "clip %s at %.2fs: the pan moved the sides by %+.1f dB; its keys give %+.1f dB",
+						c.Name(), from+span/2, got, want)
+					*warned = true
+				}
+				return true, nil
+			}
+		}
+	}
+	return false, nil
 }
