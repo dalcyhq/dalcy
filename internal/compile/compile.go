@@ -449,6 +449,10 @@ func (g *graph) videoRun(r run, base bool, pixfmt, label string) string {
 			}
 			kind := project.TransitionXFade(p.clip.Transition)
 			joined := fmt.Sprintf("%s_%dx", label, j)
+			if p.clip.TransitionExpr != "" {
+				// The text holds no quote, so single quotes keep its commas out of the filter graph syntax.
+				kind += ":expr='" + project.WrapTransitionExpr(p.clip.TransitionExpr) + "'"
+			}
 			g.chain("[%s][%s]xfade=transition=%s:duration=%.6f:offset=%.6f[%s]",
 				under, next, kind, seconds(p.clip.Overlap), seconds(p.clip.Start-first.from), joined)
 			under = joined

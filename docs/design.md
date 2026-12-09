@@ -170,9 +170,15 @@ tracks:
   clip starts `length` earlier, so the track gets `length` shorter; later unpinned clips move earlier too. This is
   what ffmpeg's `xfade` and `acrossfade` do. `kind` is `dissolve` (a crossfade), `scatter` (xfade's own `dissolve`,
   which swaps scattered pixels), or the name of another `xfade` transition: wipes, slides, covers, reveals, diagonals, slices, winds, crops,
-  fades to black, white or gray, and more. `dalcy guide` lists them from the code table. A kind has no settings. `circlecrop` and `rectcrop`
+  fades to black, white or gray, and more. `dalcy guide` lists them from the code table. A kind has no settings, except `custom`. `circlecrop` and `rectcrop`
   paint opaque black outside the picture, so a video track above the first refuses them; an audio track takes any kind. `fadeblack` and
   `fadewhite` paint their colour over a transparent base there, and are allowed.
+  `custom` is a formula in `expr`, which xfade's `custom` transition evaluates per pixel and plane. One parser in
+  `internal/project` reads it for the check and for the compiler: it accepts numbers, eight variables, a fixed list of
+  functions, `+ - *` and `/` by `W`, `H` or a number of at least 1, within a length, depth and node limit, so no formula
+  can divide by zero or give a value that is not a number. The compiler writes the parsed text inside `clip(...,0,255)`,
+  because xfade wraps a result outside the 8-bit range. A video track above the first refuses `custom`, since there the
+  planes are premultiplied colour and alpha and a formula acts on each alone.
   The sound of every kind crosses over the same length, as for a dissolve. A clip with a transition takes no `at`, neither clip may
   be shorter than `length`, `length` is at most 60 s, and the two transitions of one clip may not overlap.
 - **Keyframes.** Any parameter marked "animatable" in the effect catalog takes either a value or a list of
@@ -350,7 +356,7 @@ a `RationalTime.1` of whole frames at `output.fps`.
 | linked sound of a video track's clips | a `Track.1` of kind `Audio` named `<track> sound`, with the same clip, gap and transition layout over the clips that play sound |
 | empty time between clips | `Gap.1` |
 | `dissolve` | `Transition.1` of type `SMPTE_Dissolve` |
-| any other kind | `Transition.1` of type `Custom_Transition`, the kind in `metadata.dalcy.kind` |
+| any other kind | `Transition.1` of type `Custom_Transition`, the kind in `metadata.dalcy.kind`, and for `custom` the formula in `metadata.dalcy.expr` |
 | markers | none; dalcy has none |
 
 dalcy starts the clip after a transition early, so that both play during the overlap of `L` frames, while OTIO items

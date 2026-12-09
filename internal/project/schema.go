@@ -99,6 +99,16 @@ func TransitionPaintsClear(kind string) bool {
 	return false
 }
 
+// TransitionCustom reports whether kind is a formula.
+func TransitionCustom(kind string) bool {
+	for _, k := range transitionTable {
+		if k.Name == kind {
+			return k.Custom
+		}
+	}
+	return false
+}
+
 // TransitionXFade returns the xfade transition that renders kind, or "" for an unknown kind.
 func TransitionXFade(kind string) string {
 	for _, k := range transitionTable {

@@ -229,6 +229,9 @@ func (b *builder) transition(c *project.PlacedClip, linkedSound bool) *Transitio
 	if c.Transition != "dissolve" {
 		tr.Type = TypeCustom
 		tr.Metadata[MetadataKey] = map[string]any{"kind": c.Transition}
+		if c.TransitionExpr != "" {
+			tr.Metadata[MetadataKey].(map[string]any)["expr"] = c.TransitionExpr
+		}
 		if !linkedSound {
 			b.warn("clip %s: %s is written as Custom_Transition with the kind in metadata.dalcy; OTIO has no standard transition of this kind", c.Name(), c.Transition)
 		}

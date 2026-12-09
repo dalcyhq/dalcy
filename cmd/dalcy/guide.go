@@ -250,7 +250,7 @@ func schemaText() (string, error) {
 		if k.PaintsClear {
 			paints = append(paints, k.Name)
 		}
-		if k.BaseOnly {
+		if k.BaseOnly && !k.Custom {
 			baseOnly = append(baseOnly, k.Name)
 		}
 		if k.Name != k.XFade {
@@ -258,11 +258,30 @@ func schemaText() (string, error) {
 		}
 	}
 	fmt.Fprintf(&b, "\n## Transition kinds\n\n%s\n\nEvery kind is the FFmpeg `xfade` transition of the same name, except that %s. "+
-		"A kind has no settings beyond its name and the `length`. %s paint opaque black where a clip is clear, so "+
+		"A kind has no settings beyond its name and the `length`, except `custom`, which also takes `expr` (see below). %s paint opaque black where a clip is clear, so "+
 		"they are refused on a video track above the first, and an audio track takes any kind. %s paint their colour over a fully transparent base on a track above "+
 		"the first, so a clear clip there is not clear during the blend.\n\n## Ops\n\n%s\n\n## Track kinds\n\n%s\n",
 		backticked(project.TransitionKinds()), strings.Join(renamed, " and "), backticked(baseOnly), backticked(paints), backticked(project.OpNames),
 		backticked([]string{project.KindVideo, project.KindAudio}))
+	var funcs []string
+	for _, f := range project.ExprFuncs {
+		funcs = append(funcs, fmt.Sprintf("`%s` (%d)", f.Name, f.Args))
+	}
+	fmt.Fprintf(&b, "\n## Custom transition\n\n`transition: {kind: custom, length: 1s, expr: \"if(gt(X/W, P), A, B)\"}` blends the clip with the "+
+		"previous one by a formula that FFmpeg's `xfade` evaluates for every pixel of every plane. The formula has numbers up to %g, the variables %s, "+
+		"`+ - * /`, brackets, and the functions %s with their number of arguments. `P` runs from 0 to 1 over the `length`; `A` and `B` are the "+
+		"pixel of the previous and of the new clip in the plane being computed, from 0 to %d; `X`, `Y`, `W` and `H` are the column, row, "+
+		"width and height, `PLANE` is 0 for luma, 1 and 2 for the colour planes. `/` takes only `W`, `H` or a number of at least 1 on its "+
+		"right, so the formula never divides by zero and never gives a value that is not a number. A formula is at most %d characters, "+
+		"nested %d deep, and has at most %d parts, and is refused otherwise, as is anything else, before FFmpeg runs. The result is "+
+		"clamped to 0..%d. Measured with two 64x48 solid-colour 4:2:0 inputs on FFmpeg 9.1: `X`, `Y`, `W` and `H` count in luma pixels in "+
+		"every plane, so `X/W` and `Y/H` give the same picture in all planes. Given a 10-bit picture directly, `xfade` scales `A` and `B` to 0..1023, "+
+		"but dalcy gives it 8-bit pictures: a 320x180 `testsrc2` clip as 10-bit and as 8-bit, through the same formula, gave "+
+		"renders at least 42 dB PSNR alike in every plane. A custom transition is refused on a video track above the first: there the picture is premultiplied "+
+		"by alpha and the formula would act on colour and alpha separately, so the result would not be exact. The check validates the "+
+		"formula and does not measure the picture.\n",
+		project.MaxExprNumber, backticked(project.ExprVars), strings.Join(funcs, ", "), project.ExprValueMax,
+		project.MaxExprLength, project.MaxExprDepth, project.MaxExprNodes, project.ExprValueMax)
 	var modes []string
 	for _, m := range project.BlendModes[1:] {
 		modes = append(modes, fmt.Sprintf("`%s` (`%s`)", m.Name, m.Filter))
