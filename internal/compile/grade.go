@@ -2,6 +2,7 @@ package compile
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/dalcyhq/dalcy/internal/project"
@@ -9,16 +10,27 @@ import (
 
 // grade applies the clip's color changes to the pad `from` and returns the pad that carries the result. first and
 // frames say which of the clip's frames the pad holds. With keepAlpha the picture's transparency is kept.
-func (g *graph) grade(c *project.PlacedClip, from, label string, first, frames int, keepAlpha bool, align int) string {
+func (g *graph) grade(c *project.PlacedClip, from, label string, first, frames int, keepAlpha bool) string {
+	masked := slices.ContainsFunc(c.Grades, func(gr project.Grade) bool { return gr.Mask != nil })
 	for i, gr := range c.Grades {
 		name := fmt.Sprintf("%s_g%d", label, i)
 		if gr.Mask == nil {
 			from = g.change(gr, from, name, first, frames, keepAlpha)
 			continue
 		}
-		from = g.masked(gr.Mask, from, name, keepAlpha, align, func(in string) string {
+		from = g.masked(gr.Mask, from, name, keepAlpha, func(in string) string {
 			return g.change(gr, in, name+"_c", first, frames, keepAlpha)
 		})
+	}
+	if masked {
+		// A grade after a mask may leave full-resolution color, which the pad would place on any pixel; 4:2:0, which
+		// the matte is placed for, places it on an even one.
+		format := "yuv420p"
+		if keepAlpha {
+			format = "yuva420p"
+		}
+		g.chain("[%s]format=%s[%s_f]", from, format, label)
+		return label + "_f"
 	}
 	return from
 }

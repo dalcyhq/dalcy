@@ -9,13 +9,12 @@ import (
 
 // masked limits one color change to the mask. The change is made by apply, which reads the pad it is given and returns
 // the pad that carries the changed picture; name labels every pad made here. The result is the changed picture where the
-// matte is 1 and the picture as it was where it is 0. align is the multiple of pixels that the picture's position in
-// the output is rounded down to when it is padded: 2 for a 4:2:0 picture and 1 for RGB.
+// matte is 1 and the picture as it was where it is 0.
 //
 // The merge is done in 4:2:0, the format the picture is padded and encoded in, so the samples the matte leaves out are
 // not resampled and come out as they went in. A gray matte holds one plane, and maskedmerge reads the chroma planes
 // of a YUV matte as they are, so the matte is copied to every plane, at half size for chroma.
-func (g *graph) masked(m *project.Mask, from, name string, keepAlpha bool, align int, apply func(from string) string) string {
+func (g *graph) masked(m *project.Mask, from, name string, keepAlpha bool, apply func(from string) string) string {
 	format, layout, copies := "yuv420p", "0x001020", []string{"_y", "_u", "_v"}
 	if keepAlpha {
 		format, layout, copies = "yuva420p", "0x00102030", []string{"_y", "_u", "_v", "_a"}
@@ -34,7 +33,7 @@ func (g *graph) masked(m *project.Mask, from, name string, keepAlpha bool, align
 		}
 		fmt.Fprintf(&halves, "[%s_m%s]", name, c)
 	}
-	g.chain("[%s_s]format=gray,geq=lum='%s',split=%d%s", name, g.matte(m, align), len(copies), pads.String())
+	g.chain("[%s_s]format=gray,geq=lum='%s',split=%d%s", name, g.matte(m), len(copies), pads.String())
 	for _, c := range copies[1:3] {
 		g.chain("[%s_m%s]scale=iw/2:ih/2:flags=area[%s_h%s]", name, c, name, c)
 	}
@@ -44,14 +43,13 @@ func (g *graph) masked(m *project.Mask, from, name string, keepAlpha bool, align
 }
 
 // matte writes the expression for the matte of the mask, from 0 to 255, at each pixel of the picture. The picture is
-// centred in the output picture, with its position rounded down to a multiple of align, so a window is placed from the
-// output's size, which is the picture's own unless bars are added around it later.
-func (g *graph) matte(m *project.Mask, align int) string {
+// centred in the output picture, with its position rounded down to an even pixel, as the pad does with 4:2:0, so a
+// window is placed from the output's size, which is the picture's own unless bars are added around it later.
+func (g *graph) matte(m *project.Mask) string {
 	w := m.Window
 	x, y, bw, bh := float64(w.X), float64(w.Y), float64(w.W), float64(w.H)
 	// ld(0) and ld(1) are the pixel's centre in the output picture.
-	at := fmt.Sprintf("st(0,X+0.5+%[3]d*trunc((%[1]d-W)/%[4]d));st(1,Y+0.5+%[3]d*trunc((%[2]d-H)/%[4]d));",
-		g.tl.Width, g.tl.Height, align, 2*align)
+	at := fmt.Sprintf("st(0,X+0.5+2*trunc((%d-W)/4));st(1,Y+0.5+2*trunc((%d-H)/4));", g.tl.Width, g.tl.Height)
 	var depth string // how many pixels inside the edge the pixel lies
 	if w.Ellipse {
 		// The distance to the edge, in pixels, is about (1 - r) / |grad r| for the normalized radius r.

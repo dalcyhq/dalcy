@@ -335,7 +335,7 @@ func (g *graph) plainPiece(p piece, base bool, label string) {
 		g.chain("color=c=%s:s=%dx%d:r=%d,format=%s,trim=end_frame=%d,setpts=PTS-STARTPTS,setsar=1[%s]",
 			color, tl.Width, tl.Height, tl.FPS, format, frames, source)
 		if source != label {
-			graded := g.grade(p.clip, source, label, p.from-p.clip.Start, frames, !base, 1)
+			graded := g.grade(p.clip, source, label, p.from-p.clip.Start, frames, !base)
 			g.chain("[%s]format=%s[%s]", graded, format, label)
 		}
 		return
@@ -374,13 +374,7 @@ func (g *graph) plainPiece(p piece, base bool, label string) {
 	}
 	// The picture is graded before the bars are added, so they stay as they are.
 	g.chain("%s[%s_src]", scale, label)
-	// The pad rounds the picture's place to the chroma grid of what it is given, except on the first track, where an
-	// image is padded as RGB.
-	align := 2
-	if base && c.Kind == project.ClipImage {
-		align = 1
-	}
-	graded := g.grade(c, label+"_src", label, p.from-c.Start, frames, !base || c.Kind == project.ClipImage, align)
+	graded := g.grade(c, label+"_src", label, p.from-c.Start, frames, !base || c.Kind == project.ClipImage)
 	if base && c.Kind == project.ClipImage {
 		place = "format=rgba,premultiply=inplace=1," + place
 	}

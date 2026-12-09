@@ -295,6 +295,10 @@ func (r *resolver) effect(tl *Timeline, p fieldPath, name string, body any, pc *
 		if !good {
 			return false
 		}
+		if mask != nil && (pc.Kind == ClipImage || pc.Kind == ClipText) {
+			r.d.errorf(CodeEffect, p.child("mask"), "a mask works on video and color clips; an image or text clip has transparency")
+			return false
+		}
 		switch name {
 		case "color":
 			good = r.color(tl, p, rest, pc)

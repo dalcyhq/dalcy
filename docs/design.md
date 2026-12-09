@@ -485,7 +485,9 @@ as it was by `maskedmerge`. The merge is done in 4:2:0, the format the picture i
 is copied to every plane, at half size for chroma. The samples the matte leaves out are not converted, so they come out
 as they went in, whatever their chroma. Merging in `gbrp` or `yuv444p` would resample them. A chroma sample covers
 2×2 pixels, so a pixel beside a hard edge on an odd pixel can show its neighbour's color: put an edge on an even pixel
-to keep it exact. `feather` is a distance in pixels from the edge, found to first order for an ellipse. A draft scales
+to keep it exact. A clip with a mask is kept in 4:2:0 after its last grade, so that the pad places its picture on an even pixel, which the
+matte follows. A mask works on video and color clips; an image or text clip has transparency that the 4:2:0 merge would
+convert, and `check` refuses it. `feather` is a distance in pixels from the edge, found to first order for an ellipse. A draft scales
 the finished picture, so its edges are the full picture's edges scaled.
 
 ### Sound effects
