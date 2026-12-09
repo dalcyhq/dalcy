@@ -2,7 +2,8 @@
 
 Use clip effects for corrections to one shot. Add an ordered top-level `layers` list for effects on the finished
 picture. Give each layer a start and an exclusive end. Write a time to pin an end to the program clock, or name a
-clip edge to make it follow an edit. A layer without ends covers the program. A rectangle limits the pixels it changes.
+clip edge to make it follow an edit. A layer without ends covers every video frame. A rectangle selects pixels
+on the full-size canvas before draft scaling and encoding.
 
 **Proposal for review.** The three file formats below are alternatives. Only the first is proposed for implementation.
 For file syntax, see *Three ways to write the edit*. For editing rules, see *What follows an edit*. For verification,
@@ -245,12 +246,17 @@ an anchor because an insertion can change which clip occupies it.
 | Grade just A and B even if separated | Apply clip effects to A and B | An intervening shot is untouched. The correction runs before dissolves. |
 | Reserve a delivery time | Two literal times, in seconds or frames | An edit changes which shot is underneath. |
 | Start on a clock cue, finish with B | Literal `from`, clip-edge `to` | Each end follows its own rule. |
-| Grade the entire program | Omit both ends | Changing the program length changes the layer end. |
+| Grade every video frame | Omit both ends | Changing the length of the composed picture changes the layer end. |
 
-Each omitted endpoint defaults independently to program start or end. Program end is the existing render length
-after clip and audio placement, before layers. A layer creates no footage and extends no track. The still,
-draft and full render must all resolve the **full** project first. Rebasing a preview to frame zero also
-requires subtracting its start from the resolved spans. Coordinates refer to final output pixels before draft scaling.
+An omitted `from` defaults to frame 0. An omitted `to` defaults to `video_end`, the greatest exclusive end of
+any placed video clip across all video tracks, including titles and color clips. With no picture, `video_end` is 0.
+Assemble the picture on the base canvas over [0, video_end), filling uncovered frames with black. Sound can
+continue after that point. A video layer cannot extend the canvas into an audio tail.
+
+Stills, ranges and drafts resolve endpoints against the full project before selecting frames. A still at or
+beyond `video_end` reports that the requested frame is outside the picture. A range that crosses `video_end`
+can carry the remaining audio, with video frames only through `video_end - 1`. Evaluate layer gates on the
+original frame numbers even when a preview starts at a later frame.
 
 | Edit | Proposed behavior |
 |---|---|
@@ -273,9 +279,11 @@ A scene anchored to a face, word, or interior source frame would need a future s
    composite video tracks bottom to top as in the main design.
 2. Apply top-level layers to the completed video in list order; inside each, apply effects in list order.
    Overlap runs both layers, once each. Reordering layers can change the pixels. A rectangle replaces only the
-   named output pixels with their processed values. Its origin is the upper left, and its right and bottom edges
-   are exclusive. A missing rectangle selects the full frame.
-3. Encode the result. Audio follows its existing graph. Layers take no audio input.
+   named pixels on the full-size 4:4:4 canvas with their processed values. Its origin is the upper left.
+   Its right and bottom edges are exclusive. A missing rectangle selects the full frame.
+3. For a draft with layers, assemble and process the selected frames at `output.size` using the same graph as
+   a full render, then downscale the completed frames. This costs full-resolution compositing for those frames.
+   Convert to the encoder’s pixel format and encode. Audio follows its existing graph.
 
 Limit the first layer catalog to constant `color.contrast`, `color.gamma` and `color.saturation` (one or more
 color entries). Use the same parameter validation and mapping as clip color. These adjustments operate on each
@@ -289,9 +297,13 @@ can gate each filter with the same half-open predicate. For a rectangle, split t
 process one branch, then overlay the patch on the untouched branch with that predicate. Future filters that read
 neighboring pixels would need an explicit decision about sampling outside the rectangle.
 
+Pixel isolation applies immediately after the layer on that 4:4:4 canvas. Draft resampling combines pixels.
+4:2:0 encoding shares chroma between neighbors. For before/after comparisons, including `still --without` and
+frames with every layer bypassed, keep the same pixel-format conversions and scaler in both branches.
+
 The original example’s last three graph statements follow. `[j3]` carries the assembled program at 24 fps
 with frame zero at its beginning. In a range compiled from frame R, substitute `n+R` for `n` if the stream
-starts at zero. Region coordinates must be mapped by their edges when rendering a scaled draft.
+starts at zero. The full render and draft use identical crop and overlay coordinates here.
 
 ```text
 [j3]eq=gamma=1.5:enable='gte(n,4)*lt(n,24)',split[base][patch];
@@ -302,14 +314,15 @@ starts at zero. Region coordinates must be mapped by their edges when rendering 
 ### Errors and command behavior
 
 Validate both endpoint forms, clip IDs, layer IDs and the allowlist before rendering. Require a unique layer
-ID distinct from clip IDs, a nonempty effect list, and `0 <= from < to <= program end`. Reject references to
+ID distinct from clip IDs, a nonempty effect list, and `0 <= from < to <= video_end`. Reject references to
 an unnamed, missing or audio-only clip, unknown edges, zero or negative rectangle size, and rectangles outside
 the output canvas. Report both resolved frames for a reversed or collapsed interval, and the YAML path and line
-of the bad field. An unresolved `layers[0].to.clip` names the missing ID in the diagnostic.
+of the bad field. For an interval beyond the picture, include the requested range and `video_end`.
+An unresolved `layers[0].to.clip` names the missing ID in the diagnostic.
 
 A command that removes a referenced clip lists each dependent layer and endpoint. The user can retarget the
 endpoint or remove its layer in the same project edit. Validate the resulting file before replacing the old one;
-a rejected trim, move, deletion or split leaves the original file intact. Do the same if a shorter program would
+a rejected trim, move, deletion or split leaves the original file intact. Do the same if a shorter picture would
 leave a fixed endpoint past the end. Direct file edits use the same validation through `dalcy check`.
 `still --without scene` skips just that layer; `--without a` skips A’s clip effects and still renders both layers.
 
@@ -333,6 +346,14 @@ and format to `yuv444p`. Apply A’s `eq=contrast=1.4`. Hard-cut with `concat=n=
 In the edited graph these values are `0.083333333` and `0.666666667`; the scene gate becomes [0,28).
 Use the three statements above and map the output to raw `yuv444p`. The study’s source files stay outside git.
 The product reader, edit commands, multitrack/range parity and audio remain implementation tests in the roadmap.
+
+Two capped FFmpeg checks cover the preview and duration boundaries:
+
+- On a 4 × 4 neutral 4:4:4 frame at luma 96, apply contrast 0.5 to columns 1 and 2, then area-scale to 2 × 2.
+  All four luma samples were 104. The draft matched all three planes of the separately downscaled full frame.
+- Mux 24 frames at 24 fps with two seconds of mono PCM at 48 kHz. The file contained 24 picture frames and
+  96,000 audio samples. A default layer covers [0,24). A layer on [23,24) reaches the last frame;
+  `check` must reject [24,48) and [23,25), and `still --at 24f` must report the missing picture.
 
 ## Choices for the owner
 

@@ -88,7 +88,7 @@ later `dalcy ask` command that would call the Claude API.
 ## 3. Project file
 
 The proposed `layers` field applies ordered effects to the completed picture. A layer can follow clip edges,
-stay at fixed program times, or cover the whole program. Clip-local `effects` still correct a shot before its
+stay at fixed program times, or cover every video frame. Clip-local `effects` still correct a shot before its
 transition. The format, edit rules, alternatives and owner choices are in [Layered effects through timeline
 edits](layering.md).
 
@@ -275,8 +275,9 @@ A track becomes one video stream and one audio stream:
 
 The graph then has one `overlay` per upper video track, not one per clip.
 
-When a project has `layers`, resolve their endpoints after placement. Process the stacked video in layer list
-order before encoding. [Render order and limits](layering.md#render-order-and-limits) defines the filter paths.
+When a project has `layers`, bound their endpoints by the composed picture’s exclusive end. Process the
+full-size stacked video in layer list order before draft scaling or encoding.
+[Render order and limits](layering.md#render-order-and-limits) defines the filter paths.
 
 ### Stacking, mixing and output
 
@@ -392,8 +393,8 @@ and writes JSON:
 
 | Check | Fails when |
 |---|---|
-| Length | video length differs from the timeline by more than 1 frame, or audio by more than 1 frame plus 21 ms (one AAC frame) |
-| Frame count | frames differ from the timeline's frame count |
+| Length | video differs from its composed picture length by more than 1 frame, or audio differs from its resolved mix length by more than 1 frame plus 21 ms (one AAC frame) |
+| Frame count | decoded video frame count differs from the exclusive end frame of the composed picture |
 | Size, rate, codecs | they differ from `output` |
 | Black | a black range of 0.5 s or more lies where a visible clip plays (warning) |
 | Silence | a silent range of 0.5 s or more lies where a clip plays sound at -30 dB or louder (warning) |
@@ -531,7 +532,10 @@ pass in CI.
    the ungraded one in one sheet. Add the [proposed layer format](layering.md#what-follows-an-edit) and
    its validation to `check`, `graph`, `render`, `still` and `--range`. Render the shared grade and fixed corner
    over a dissolve. Compare both orders, inside/outside pixels, boundary frames, upper titles, unchanged audio
-   and still/range agreement against a full render. Check a nonzero rectangle origin and draft scaling.
+   and still/range agreement against a full render. Place rectangle edges inside draft pixels and compare the
+   draft with a downscaled full-size control using identical conversions. With 24 video frames and 48 frames’
+   worth of sound, test an omitted end, the last valid frame, a layer crossing frame 24, one wholly in the tail
+   and a still at frame 24.
 8. **Footage understanding.** `scenes`, `silence`, `transcribe` (whisper.cpp), `captions`. *Owner sees:* an
    agent-made cut of an interview clip that removes the pauses, with burned-in captions.
 9. **Edit commands.** `init`, `clip add/split/trim/move/rm`, keeping comments and order in the YAML. *Owner sees:* the
