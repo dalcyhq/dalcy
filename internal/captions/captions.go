@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 )
 
@@ -128,6 +129,15 @@ func parseBlock(block []string, first, n int, vtt bool) (Cue, error) {
 	for _, tag := range tagRe.FindAllString(text, -1) {
 		if _, ok := okTags[tag]; !ok {
 			return fail(first+at+1, "unknown tag %s; only <i>, <b> and <u> are supported", tag)
+		}
+	}
+	// Only printable text is drawn faithfully; control, format and unassigned characters can make FFmpeg drop the cue.
+	line := first + at + 1
+	for _, r := range text {
+		if r == '\n' {
+			line++
+		} else if r != '\t' && !unicode.IsPrint(r) {
+			return fail(line, "the text has the unsupported character U+%04X; only printable characters, tab and newline are allowed", r)
 		}
 	}
 	// SubRip has no character references, so a WebVTT file's &amp; or &lt; would be drawn as written. They are refused.
