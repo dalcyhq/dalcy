@@ -451,6 +451,9 @@ A clip with `seek: true` opens its picture input with `-ss` instead, when the ch
 a clip always decodes from the start. Set it only for a source the author knows has one frame format and a constant
 rate from its first frame: no change of frame size, no lead-in that differs from the rest, no gaps in its timestamps.
 
+The sampling check is a safeguard, not proof: on a source whose format changes mid-file it can miss a short flash, so
+leave `seek` off for such a source.
+
 Checks, in order. A clip that fails one decodes from the start, with the reason in the note below, and is not an error.
 
 - The clip starts at least 12 s into its file, so the seek point is at least 10 s in. The seek point is 2 s before the

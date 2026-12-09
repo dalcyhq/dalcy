@@ -45,6 +45,10 @@ const usage = `usage:
   dalcy edit apply --plan ID [-p project] [--json]
   dalcy export otio [-o FILE] [--force] [-p project] [--plan ID] [--json]
 
+A clip with seek: true opens its file near its start when checks show the same frames, for a source of one frame format
+and constant rate. The sampling check is a safeguard, not proof; on sources whose format changes mid-file it can miss a
+short flash, so leave seek off for them.
+
 The project file is ` + project.DefaultFile + ` in the current directory unless -p names another.
 `
 
