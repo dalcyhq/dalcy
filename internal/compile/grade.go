@@ -18,7 +18,11 @@ func (g *graph) grade(c *project.PlacedClip, from, label string, first, frames i
 			from = g.change(gr, from, name, first, frames, keepAlpha)
 			continue
 		}
-		from = g.masked(gr.Mask, from, name, keepAlpha, func(in string) string {
+		format := "yuv420p"
+		if keepAlpha {
+			format = "yuva420p"
+		}
+		from = g.masked(gr.Mask, from, name, format, "", func(in string) string {
 			return g.change(gr, in, name+"_c", first, frames, keepAlpha)
 		})
 	}

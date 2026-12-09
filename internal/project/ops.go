@@ -13,11 +13,23 @@ type Step struct {
 // Layer is a color change of part of the program's picture.
 type Layer struct {
 	ID string
-	// Colors are applied in order.
-	Colors []LayerColor
+	// Effects are applied in order.
+	Effects []LayerEffect
 	// Rect is the part of the picture that changes; it is empty for the whole picture.
 	Rect image.Rectangle
 }
+
+// LayerEffect is one color change of a layer: exactly one of Color, Curves and LUT is set.
+type LayerEffect struct {
+	Color  *LayerColor
+	Curves []Channel
+	LUT    string
+	// Mask limits where the change shows; nil for all of the layer.
+	Mask *Mask
+}
+
+// Grade returns the effect as a clip's color change, for the effects that are not a constant color.
+func (e LayerEffect) Grade() Grade { return Grade{Curves: e.Curves, LUT: e.LUT} }
 
 // LayerColor holds one constant `color` effect of a layer; 1 leaves a property as it is.
 type LayerColor struct {
@@ -174,40 +186,74 @@ func (r *resolver) layer(tl *Timeline, p fieldPath, o Op, ids map[string]struct{
 		}
 		step.Layer.Rect = image.Rect(rc.X, rc.Y, rc.X+rc.W, rc.Y+rc.H)
 	}
-	return step, r.layerColors(p.child("effects"), o.Effects, step.Layer)
+	return step, r.layerEffects(tl, p.child("effects"), o.Effects, step.Layer)
 }
 
-func (r *resolver) layerColors(p fieldPath, effects []map[string]any, layer *Layer) bool {
+func (r *resolver) layerEffects(tl *Timeline, p fieldPath, effects []map[string]any, layer *Layer) bool {
 	if len(effects) == 0 {
 		r.d.errorf(CodeRequired, p, "layer.add needs `effects`, such as [{color: {saturation: 0}}]")
 		return false
 	}
 	for i, item := range effects {
 		ip := p.index(i)
-		fields, isMap := item["color"].(map[string]any)
-		if len(item) != 1 || !isMap || len(fields) == 0 {
-			r.d.errorf(CodeEffect, ip, "a layer effect is {color: {...}} with contrast, gamma or saturation")
+		var name string
+		var fields map[string]any
+		for k, v := range item {
+			name = k
+			fields, _ = v.(map[string]any)
+		}
+		if len(item) != 1 || len(fields) == 0 || name != "color" && name != "curves" && name != "lut" {
+			r.d.errorf(CodeEffect, ip, "a layer effect is {color: {...}} with contrast, gamma or saturation, or curves or lut")
 			return false
 		}
-		if !r.onlyFields(ip.child("color"), fields, "contrast", "gamma", "saturation") {
+		ep := ip.child(name)
+		mask, rest, ok := r.splitMask(tl, ep, fields)
+		if !ok {
 			return false
 		}
-		c := LayerColor{Contrast: 1, Gamma: 1, Saturation: 1}
-		for _, f := range []struct {
-			name string
-			kind valueKind
-			to   *float64
-		}{{"contrast", amount, &c.Contrast}, {"gamma", gamma, &c.Gamma}, {"saturation", amount, &c.Saturation}} {
-			if v, set := fields[f.name]; set {
-				n, ok := f.kind.read(v)
-				if !ok || n < f.kind.min || n > f.kind.max {
-					r.d.errorf(CodeInvalid, ip.child("color").child(f.name), "write %s", f.kind.want)
-					return false
-				}
-				*f.to = n
-			}
+		if mask != nil && !layer.Rect.Empty() {
+			r.d.errorf(CodeInvalid, ep.child("mask"), "a layer with a `rect` takes no mask; give the window to the effect")
+			return false
 		}
-		layer.Colors = append(layer.Colors, c)
+		effect := LayerEffect{Mask: mask}
+		switch name {
+		case "color":
+			effect.Color, ok = r.layerColor(ep, rest)
+		case "curves":
+			var g Grade
+			g, ok = r.toneCurves(ep, rest)
+			effect.Curves = g.Curves
+		default:
+			var g Grade
+			g, ok = r.lut(ep, rest)
+			effect.LUT = g.LUT
+		}
+		if !ok {
+			return false
+		}
+		layer.Effects = append(layer.Effects, effect)
 	}
 	return true
+}
+
+func (r *resolver) layerColor(p fieldPath, fields map[string]any) (*LayerColor, bool) {
+	if len(fields) == 0 || !r.onlyFields(p, fields, "contrast", "gamma", "saturation") {
+		return nil, false
+	}
+	c := LayerColor{Contrast: 1, Gamma: 1, Saturation: 1}
+	for _, f := range []struct {
+		name string
+		kind valueKind
+		to   *float64
+	}{{"contrast", amount, &c.Contrast}, {"gamma", gamma, &c.Gamma}, {"saturation", amount, &c.Saturation}} {
+		if v, set := fields[f.name]; set {
+			n, ok := f.kind.read(v)
+			if !ok || n < f.kind.min || n > f.kind.max {
+				r.d.errorf(CodeInvalid, p.child(f.name), "write %s", f.kind.want)
+				return nil, false
+			}
+			*f.to = n
+		}
+	}
+	return &c, true
 }

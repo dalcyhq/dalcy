@@ -203,7 +203,7 @@ ops:
 | Op | Fields | What it does |
 |---|---|---|
 | `range.cut` | `from`, `to` | Removes the range from every track and closes the gap. Blends and keyframes keep the values each surviving frame had. It may not remove all the picture. |
-| `layer.add` | `id`, `effects`, and optionally `from`, `to`, `rect` | Changes the picture of the range (all of it by default) with constant `color` `contrast`, `gamma` and `saturation`, inside `rect: {x, y, w, h}` if given. Sound is untouched. |
+| `layer.add` | `id`, `effects`, and optionally `from`, `to`, `rect` | Changes the picture of the range (all of it by default) with constant `color` `contrast`, `gamma` and `saturation`, `curves` or `lut`, inside `rect: {x, y, w, h}` if given, or under the effect's own [`mask`](#masks); a layer with a `rect` takes no mask. Sound is untouched. |
 
 `check` reads the ops in order and stops at the first wrong one. `check --json` gives the project's `revision`, the
 SHA-256 of its bytes, and the ops as `steps`.
@@ -474,15 +474,21 @@ added around it and before `transform`, `opacity` and fades.
 
 ### Masks
 
-`color`, `curves` and `lut` take a `mask` field that limits where the change shows:
+`color`, `curves` and `lut` take a `mask` field that limits where the change shows. A mask has a `qualifier`, a
+`window` or both, and `invert`:
 
 ```yaml
 effects:
+  - color: {saturation: 0.6, mask: {qualifier: {hue: [190, 250], sat: [0.2, 1], luma: [0.3, 1], soft: 0.05}}}
   - color: {exposure: 0.5, mask: {window: {shape: ellipse, x: 560, y: 200, w: 800, h: 400, feather: 40}}}
   - curves: {master: [[0, 0], [1, 0.8]], mask: {window: {shape: rect, x: 0, y: 0, w: 960, h: 1080}, invert: true}}
 ```
 
-`window` is a power window: `shape` is `rect`, or `ellipse` filling the same box, in whole pixels of the output picture
+`qualifier` picks pixels by the color they had before the change. `hue` is in degrees (a range whose first value is
+the larger runs through 0, so `[340, 20]` is red), `sat` is HSV saturation and `luma` is Rec. 709 luma of the
+gamma-coded values, both from 0 to 1. A gray pixel has hue 0. At least one range is needed, and an axis left out picks
+everything. `soft` (0 to 0.5, default 0) is how far outside a range a pixel is still partly picked, as a fraction of the
+axis (of 360 degrees for hue). The qualifier and the window multiply, so a pixel must be in both. `window` is a power window: `shape` is `rect`, or `ellipse` filling the same box, in whole pixels of the output picture
 from the upper left (`x`, `y`, `w`, `h`), inside the picture. `feather` (pixels, 0 to half the smaller side, default 0)
 is how far inside the edge the matte takes to rise from 0 to 1. A hard rectangle covers exactly the pixels from `x` to
 `x+w` and from `y` to `y+h`, not including the far edges. `invert: true` swaps inside and outside. A window is placed

@@ -51,25 +51,7 @@ func (g *graph) programBase(w Window, label string) {
 		next := fmt.Sprintf("e%d", i)
 		switch {
 		case s.Layer != nil:
-			var eq strings.Builder
-			gate := fmt.Sprintf("enable='gte(n,%d)*lt(n,%d)'", s.From, s.To)
-			rc := s.Layer.Rect
-			for j, c := range s.Layer.Colors {
-				if j > 0 {
-					eq.WriteByte(',')
-				}
-				fmt.Fprintf(&eq, "eq=contrast=%g:gamma=%g:saturation=%g", c.Contrast, c.Gamma, c.Saturation)
-				if rc.Empty() {
-					eq.WriteString(":" + gate)
-				}
-			}
-			if rc.Empty() {
-				g.chain("[%s]%s[%s]", at, eq.String(), next)
-				break
-			}
-			g.chain("[%s]split[%s_a][%s_b]", at, next, next)
-			g.chain("[%s_b]crop=%d:%d:%d:%d:exact=1,%s[%s_p]", next, rc.Dx(), rc.Dy(), rc.Min.X, rc.Min.Y, eq.String(), next)
-			g.chain("[%s_a][%s_p]overlay=%d:%d:format=yuv444:%s[%s]", next, next, rc.Min.X, rc.Min.Y, gate, next)
+			g.layer(at, next, s)
 		case s.From >= frames:
 			continue // the cut is in sound that runs past the picture
 		default:
@@ -133,4 +115,54 @@ func (g *graph) cut(in, out string, sound bool, from, to, length int, trim func(
 		g.chain("[%s_r]%s[%s_t]", out, trim(to, length), out)
 		g.chain("[%s_h][%s_t]concat=n=2:v=%d:a=%d[%s_j]", out, out, video, 1-video, out)
 	}
+}
+
+// layer applies the color changes of a `layer.add` step to the pad `at` and leaves the result on the pad `next`. The
+// layer is in effect on the frames the step covers, and in its rectangle if it has one.
+func (g *graph) layer(at, next string, s project.Step) {
+	gate := fmt.Sprintf("gte(n,%d)*lt(n,%d)", s.From, s.To)
+	rc := s.Layer.Rect
+	if !rc.Empty() {
+		// A rectangle is cut out, changed and put back in place while the layer is on. No effect of it has a mask.
+		g.chain("[%s]split[%s_a][%s_b]", at, next, next)
+		g.chain("[%s_b]crop=%d:%d:%d:%d:exact=1[%s_p0]", next, rc.Dx(), rc.Dy(), rc.Min.X, rc.Min.Y, next)
+		patch := next + "_p0"
+		for i, e := range s.Layer.Effects {
+			out := fmt.Sprintf("%s_p%d", next, i+1)
+			if e.Color != nil {
+				g.chain("[%s]%s[%s]", patch, eq(e.Color, ""), out)
+			} else {
+				out = g.change(e.Grade(), patch, out, 0, 0, false)
+			}
+			patch = out
+		}
+		g.chain("[%s_a][%s]overlay=%d:%d:format=yuv444:enable='%s'[%s]", next, patch, rc.Min.X, rc.Min.Y, gate, next)
+		return
+	}
+	from := at
+	for i, e := range s.Layer.Effects {
+		name := fmt.Sprintf("%s_%d", next, i)
+		if e.Color != nil && e.Mask == nil {
+			g.chain("[%s]%s[%s]", from, eq(e.Color, ":enable='"+gate+"'"), name)
+			from = name
+			continue
+		}
+		mask := e.Mask
+		if mask == nil {
+			mask = &project.Mask{}
+		}
+		from = g.masked(mask, from, name, "yuv444p", gate, func(in string) string {
+			if e.Color != nil {
+				g.chain("[%s]%s[%s_c]", in, eq(e.Color, ""), name)
+				return name + "_c"
+			}
+			return g.change(e.Grade(), in, name+"_c", 0, 0, false)
+		})
+	}
+	g.chain("[%s]null[%s]", from, next)
+}
+
+// eq writes the filter for a layer's constant color change; gate is an option that says when it applies, or empty.
+func eq(c *project.LayerColor, gate string) string {
+	return fmt.Sprintf("eq=contrast=%g:gamma=%g:saturation=%g%s", c.Contrast, c.Gamma, c.Saturation, gate)
 }
