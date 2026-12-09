@@ -258,6 +258,36 @@ tracks:
 	}
 }
 
+// A measured picture length that ends exactly half way through an output frame keeps that frame, as ffmpeg's fps
+// filter does: five 50 fps frames give three at 25 fps. The picture starts 40 ms after the sound, where the same
+// length computed from times in seconds comes out a little under 0.1 s.
+func TestCheckDelayedPictureHalfFrame(t *testing.T) {
+	dir := t.TempDir()
+	ffmpegRun(t, "-itsoffset", "0.04", "-f", "lavfi", "-i", barcodeFilter(source{id: 1, fps: 50, seconds: 0.1}),
+		"-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000:duration=1",
+		"-map", "0:v", "-map", "1:a", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac",
+		filepath.Join(dir, "half.mkv"))
+	project := func(out string) string {
+		return `dalcy: 1
+output: {file: out.mp4, size: 320x180, fps: 25, video: {crf: 12, preset: veryfast}}
+media: {a: half.mkv}
+tracks:
+  - name: main
+    kind: video
+    clips:
+      - {media: a, in: 0s, out: ` + out + `}
+`
+	}
+	writeProject(t, dir, "edit.dalcy.yaml", project("4f"))
+	res := runDalcy(t, dir, "check")
+	require.Equal(t, 1, res.code, "stderr: %s", res.stderr)
+
+	writeProject(t, dir, "edit.dalcy.yaml", project("3f"))
+	res = runDalcy(t, dir, "render")
+	require.Equal(t, 0, res.code, "stderr: %s", res.stderr)
+	require.Equal(t, []int{4096, 4098, 4100}, barcodes(t, filepath.Join(dir, "out.mp4")))
+}
+
 func TestExitCodes(t *testing.T) {
 	dir := t.TempDir()
 	generate(t, dir, source{name: "a.mp4", id: 1, fps: 24, seconds: 1, tone: 440})
