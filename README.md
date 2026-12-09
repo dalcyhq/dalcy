@@ -5,8 +5,8 @@ timeline, and dalcy renders it with ffmpeg.
 
 The name comes from Jeanne d'Alcy, actress and wife of Georges Méliès.
 
-`probe`, `check`, `render`, `graph`, `still`, `sheet`, `measure` and `verify` work for hard cuts on one video
-track, with each clip's own sound. `AGENTS.md` tells an agent how to edit with them. `docs/design.md`
+`probe`, `check`, `render`, `graph`, `still`, `sheet`, `measure` and `verify` work for hard cuts on video and
+audio tracks, with gaps, image and color clips and a fixed volume per clip. `AGENTS.md` tells an agent how to edit with them. `docs/design.md`
 describes the project file and the whole editor.
 
 ## Requirements

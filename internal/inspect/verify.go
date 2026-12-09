@@ -67,8 +67,9 @@ func Verify(ctx context.Context, tools *ffmpeg.Tools, tl *project.Timeline, file
 
 	r.expect(math.Abs(m.Duration-want) <= frame+1e-6, "video_length",
 		"picture is %.3fs; the timeline is %.3fs", m.Duration, want)
-	r.expect(math.Abs(m.AudioDuration-want) <= frame+aacFrame, "audio_length",
-		"sound is %.3fs; the timeline is %.3fs", m.AudioDuration, want)
+	mix := float64(tl.SoundFrames()) * frame
+	r.expect(math.Abs(m.AudioDuration-mix) <= frame+aacFrame, "audio_length",
+		"sound is %.3fs; the timeline's mix is %.3fs", m.AudioDuration, mix)
 	r.expect(m.Frames == tl.Frames(), "frame_count", "%d frames; the timeline has %d", m.Frames, tl.Frames())
 
 	got := fmt.Sprintf("%s %g fps %s, %s %d Hz", m.Size, m.FPS, m.VideoCodec, m.AudioCodec, m.SampleRate)
@@ -84,21 +85,39 @@ func Verify(ctx context.Context, tools *ffmpeg.Tools, tl *project.Timeline, file
 	return r, nil
 }
 
-// checkBlack warns about black picture under a clip. Every frame of a one-track timeline belongs to a clip.
+// checkBlack warns about black picture where a clip should be visible: a media clip on any video track, or an
+// image on the first. Gaps and color clips may be black.
 func (r *Report) checkBlack(tl *project.Timeline, m *Measurement) {
 	found := false
 	for _, s := range m.Black {
-		for _, c := range tl.Clips() {
-			from, to := overlap(tl, c, s)
-			if to-from >= RangeSeconds-1e-6 {
-				found = true
-				r.add("black", StatusWarn, "black picture from %.2fs to %.2fs, where clip %s plays", from, to, clipName(c))
+		for i, t := range tl.Tracks {
+			for _, c := range t.Clips {
+				visible := t.Kind == project.KindVideo && (c.Kind == project.ClipMedia || i == 0 && c.Kind == project.ClipImage)
+				from, to := overlap(tl, c, s)
+				if visible && to-from >= RangeSeconds-1e-6 && !underColor(tl, i, from, to) {
+					found = true
+					r.add("black", StatusWarn, "black picture from %.2fs to %.2fs, where clip %s plays", from, to, c.Name())
+				}
 			}
 		}
 	}
 	if !found {
-		r.add("black", StatusPass, "no black picture of %gs or more", RangeSeconds)
+		r.add("black", StatusPass, "no black picture of %gs or more under a clip", RangeSeconds)
 	}
+}
+
+// underColor reports whether a color clip on a track above track i hides the whole range.
+func underColor(tl *project.Timeline, i int, from, to float64) bool {
+	fps := float64(tl.FPS)
+	for _, t := range tl.Tracks[i+1:] {
+		for _, c := range t.Clips {
+			if t.Kind == project.KindVideo && c.Kind == project.ClipColor &&
+				float64(c.Start)/fps <= from+1e-6 && float64(c.End())/fps >= to-1e-6 {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // checkSilence warns about silence where the clip's source, at the same time, has sound.
@@ -110,12 +129,8 @@ func (r *Report) checkSilence(ctx context.Context, tools *ffmpeg.Tools, tl *proj
 			if !c.Audio || to-from < RangeSeconds-1e-6 {
 				continue
 			}
-			// Source times count from the first picture frame, as in the render; ffmpeg seeks from the file's start.
-			var offset float64
-			if c.Info != nil && c.Info.Video != nil {
-				offset = c.Info.Video.StartTime - c.Info.StartTime
-			}
-			sourceFrom := float64(c.In-c.Start)/float64(tl.FPS) + from + offset
+			// ffmpeg counts from the file's start; the render counts from the clip's source time zero.
+			sourceFrom := float64(c.In-c.Start)/float64(tl.FPS) + from + c.SoundOffset
 			// Sound that would start before the file does is silence the render added.
 			length := to - from + min(0, sourceFrom)
 			if length <= 0 {
@@ -125,12 +140,13 @@ func (r *Report) checkSilence(ctx context.Context, tools *ffmpeg.Tools, tl *proj
 			if err != nil {
 				return err
 			}
+			peak += c.Volume
 			if peak < audibleDB {
 				continue
 			}
 			found = true
 			r.add("silence", StatusWarn, "silent from %.2fs to %.2fs, where clip %s has sound up to %.1f dB",
-				from, to, clipName(c), peak)
+				from, to, c.Name(), peak)
 		}
 	}
 	if !found {
@@ -139,28 +155,42 @@ func (r *Report) checkSilence(ctx context.Context, tools *ffmpeg.Tools, tl *proj
 	return nil
 }
 
-// checkCuts warns when no cut is seen where the timeline cuts from one media file to another.
+// checkCuts warns when no cut is seen where the first track cuts from one media file to another. A cut under a
+// media or color clip of a later track may be hidden and is not checked.
 func (r *Report) checkCuts(tl *project.Timeline, m *Measurement) {
-	clips := tl.Clips()
+	clips := tl.Tracks[0].Clips
 	frame := 1 / float64(tl.FPS)
 	found := false
 	for i := 1; i < len(clips); i++ {
-		if clips[i-1].File == clips[i].File {
+		prev, next := clips[i-1], clips[i]
+		// A color clip has no file, and its color may match the picture it cuts to.
+		if prev.File == "" || next.File == "" || prev.File == next.File || prev.End() != next.Start || covered(tl, next.Start) {
 			continue
 		}
-		at := float64(clips[i].Start) * frame
+		at := float64(next.Start) * frame
 		seen := false
 		for _, cut := range m.Cuts {
 			seen = seen || math.Abs(cut-at) <= frame+1e-6
 		}
 		if !seen {
 			found = true
-			r.add("cuts", StatusWarn, "no cut seen at %.2fs, where clip %s starts", at, clipName(clips[i]))
+			r.add("cuts", StatusWarn, "no cut seen at %.2fs, where clip %s starts", at, next.Name())
 		}
 	}
 	if !found {
-		r.add("cuts", StatusPass, "a cut is seen at every change of media")
+		r.add("cuts", StatusPass, "a cut is seen at every visible change of media")
 	}
+}
+
+func covered(tl *project.Timeline, frame int) bool {
+	for _, t := range tl.Tracks[1:] {
+		for _, c := range t.Clips {
+			if t.Kind == project.KindVideo && c.Kind != project.ClipImage && frame >= c.Start && frame <= c.End() {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // overlap returns the part of s, in timeline seconds, that falls under clip c; to is below from when none does.

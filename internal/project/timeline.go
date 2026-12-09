@@ -5,11 +5,13 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"math"
 	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/dalcyhq/dalcy/internal/ffmpeg"
 )
@@ -55,21 +57,45 @@ type PlacedTrack struct {
 	Clips []*PlacedClip
 }
 
-// PlacedClip is a media clip with its source range and timeline position in frames at Timeline.FPS.
+// Track kinds.
+const (
+	KindVideo = "video"
+	KindAudio = "audio"
+)
+
+// ClipKind says where a clip's picture or sound comes from.
+type ClipKind string
+
+const (
+	ClipMedia ClipKind = "media"
+	ClipImage ClipKind = "image"
+	ClipColor ClipKind = "color"
+)
+
+// PlacedClip is a clip with its source range and timeline position in frames at Timeline.FPS.
 type PlacedClip struct {
 	ID string
 	// Path locates the clip in the project file, such as `tracks[0].clips[1]`.
 	Path  string
+	Kind  ClipKind
 	Media string
-	// File is the media path relative to Timeline.Dir unless absolute.
+	// File is the media path relative to Timeline.Dir unless absolute; it is empty for a color clip.
 	File string
 	Info *ffmpeg.MediaInfo
-	// In and Out are source frames after converting the source to Timeline.FPS; Out is not included.
+	// Color is the `#RRGGBB` of a color clip.
+	Color string
+	// In and Out are source frames after converting the source to Timeline.FPS; Out is not included. For an image
+	// or color clip In is 0 and Out is the clip length.
 	In, Out int
 	// Start is the first timeline frame.
 	Start int
 	// Audio reports whether the clip plays the sound of its media.
 	Audio bool
+	// Volume is the level of that sound in dB.
+	Volume float64
+	// SoundOffset is the time in the media file, in seconds from its start, of the clip's source time zero. On a
+	// video track source times count from the first picture; on an audio track, from the first sample.
+	SoundOffset float64
 }
 
 // Length returns the clip length in frames.
@@ -78,13 +104,33 @@ func (c *PlacedClip) Length() int { return c.Out - c.In }
 // End returns the timeline frame after the clip's last frame.
 func (c *PlacedClip) End() int { return c.Start + c.Length() }
 
+// Name returns the clip's id, or else its place in the project file.
+func (c *PlacedClip) Name() string {
+	if c.ID != "" {
+		return c.ID
+	}
+	return c.Path
+}
+
 // Frames returns the exclusive end frame of the composed picture.
 func (tl *Timeline) Frames() int {
 	end := 0
 	for _, t := range tl.Tracks {
+		if t.Kind != KindVideo {
+			continue
+		}
 		for _, c := range t.Clips {
 			end = max(end, c.End())
 		}
+	}
+	return end
+}
+
+// SoundFrames returns the exclusive end frame of the mixed sound, which audio tracks may carry past the picture.
+func (tl *Timeline) SoundFrames() int {
+	end := tl.Frames()
+	for _, c := range tl.Clips() {
+		end = max(end, c.End())
 	}
 	return end
 }
@@ -111,7 +157,7 @@ func Load(ctx context.Context, path string, prober Prober) (*Timeline, []Diagnos
 		return nil, ds, nil
 	}
 	r := &resolver{ctx: ctx, prober: prober, file: f, d: &diag{src: src}, dir: filepath.Dir(path),
-		media: map[string]*ffmpeg.MediaInfo{}}
+		media: map[string]*ffmpeg.MediaInfo{}, reported: map[string]struct{}{}}
 	tl := r.resolve(path)
 	if HasErrors(r.d.out) {
 		return nil, r.d.out, nil
@@ -126,11 +172,17 @@ type resolver struct {
 	d      *diag
 	dir    string
 	media  map[string]*ffmpeg.MediaInfo
+	// reported holds the media entries already found unfit for a use, so that each is named once.
+	reported map[string]struct{}
 }
 
 var sizeRe = regexp.MustCompile(`^(\d+)x(\d+)$`)
 
 var bitrateRe = regexp.MustCompile(`^\d+[kM]?$`)
+
+var volumeRe = regexp.MustCompile(`^([+-]?\d+(?:\.\d+)?)dB$`)
+
+var colorRe = regexp.MustCompile(`^#[0-9a-fA-F]{6}$`)
 
 func (r *resolver) resolve(path string) *Timeline {
 	f := r.file
@@ -235,42 +287,39 @@ func validPreset(p string) bool {
 }
 
 func (r *resolver) resolveTracks(tl *Timeline) {
-	tracks := r.file.Tracks
 	tp := fieldPath{"tracks"}
-	if len(tracks) == 0 {
+	if len(r.file.Tracks) == 0 {
 		r.d.errorf(CodeEmptyTimeline, tp, "the project has no tracks; add a video track with clips")
 		return
 	}
-	for i, t := range tracks {
+	ids := map[string]fieldPath{}
+	clips := 0
+	for i, t := range r.file.Tracks {
 		p := tp.index(i)
-		if i > 0 {
-			r.d.errorf(CodeUnsupported, p, "only one track is supported in this version")
-			continue
-		}
-		switch t.Kind {
-		case "video":
-		case "":
-			r.d.errorf(CodeRequired, p.child("kind"), "track kind is required; the first track is `kind: video`")
-			continue
+		switch {
+		case t.Kind == "":
+			r.d.errorf(CodeRequired, p.child("kind"), "track kind is required: `video` or `audio`")
+		case t.Kind != KindVideo && t.Kind != KindAudio:
+			r.d.errorf(CodeUnsupported, p.child("kind"), "track kind %q is not supported; use `video` or `audio`", t.Kind)
+		case i == 0 && t.Kind != KindVideo:
+			r.d.errorf(CodeInvalid, p.child("kind"), "the first track is `kind: video`; it is the bottom of the picture")
 		default:
-			r.d.errorf(CodeUnsupported, p.child("kind"), "track kind %q is not supported; the first track is `kind: video`", t.Kind)
-			continue
+			clips += len(t.Clips)
+			tl.Tracks = append(tl.Tracks, r.placeTrack(tl, p, t, ids))
 		}
-		tl.Tracks = append(tl.Tracks, r.placeTrack(tl, p, t))
+	}
+	if clips > WarnClips {
+		r.d.warnf(CodeClipCount, tp, "%d clips; above %d a render may need more than 3 GB of memory at 1920x1080", clips, WarnClips)
 	}
 }
 
-func (r *resolver) placeTrack(tl *Timeline, tp fieldPath, t Track) *PlacedTrack {
+// placeTrack places the clips of one track. ids holds the clip ids already used anywhere in the project.
+func (r *resolver) placeTrack(tl *Timeline, tp fieldPath, t Track, ids map[string]fieldPath) *PlacedTrack {
 	pt := &PlacedTrack{Name: t.Name, Kind: t.Kind}
 	if len(t.Clips) == 0 {
 		r.d.errorf(CodeEmptyTimeline, tp.child("clips"), "the track has no clips")
 		return pt
 	}
-	if len(t.Clips) > WarnClips {
-		r.d.warnf(CodeClipCount, tp.child("clips"), "%d clips; above %d a render may need more than 3 GB of memory at 1920x1080",
-			len(t.Clips), WarnClips)
-	}
-	ids := map[string]fieldPath{}
 	end := 0
 	for i, c := range t.Clips {
 		p := tp.child("clips").index(i)
@@ -281,7 +330,7 @@ func (r *resolver) placeTrack(tl *Timeline, tp fieldPath, t Track) *PlacedTrack 
 				ids[c.ID] = p
 			}
 		}
-		pc := r.placeClip(tl, p, c, end)
+		pc := r.placeClip(tl, t.Kind, p, c, end)
 		if pc == nil {
 			continue
 		}
@@ -291,41 +340,27 @@ func (r *resolver) placeTrack(tl *Timeline, tp fieldPath, t Track) *PlacedTrack 
 	return pt
 }
 
-// placeClip resolves one clip. prevEnd is the end frame of the previous clip on the track. It returns nil when
-// the clip has errors that prevent placing it.
-func (r *resolver) placeClip(tl *Timeline, p fieldPath, c Clip, prevEnd int) *PlacedClip {
-	pc := &PlacedClip{ID: c.ID, Path: p.String(), Media: c.Media}
-	ok := true
-
-	switch c.Media {
-	case "":
-		r.d.errorf(CodeRequired, p.child("media"), "media is required")
-		ok = false
-	default:
-		info, file := r.probeMedia(c.Media, p.child("media"))
-		if info == nil {
-			ok = false
-		}
-		pc.Info, pc.File = info, file
+// placeClip resolves one clip of a track of the given kind. prevEnd is the end frame of the previous clip on the
+// track. It returns nil when the clip has errors that prevent placing it.
+func (r *resolver) placeClip(tl *Timeline, kind string, p fieldPath, c Clip, prevEnd int) *PlacedClip {
+	pc := &PlacedClip{ID: c.ID, Path: p.String(), Kind: ClipMedia, Media: c.Media, Color: c.Color}
+	switch {
+	case c.Color != "":
+		pc.Kind = ClipColor
+	case isImage(r.file.Media[c.Media]):
+		pc.Kind = ClipImage
 	}
-
-	in, inOK := r.frame(tl, p.child("in"), c.In, true)
-	out, outOK := r.frame(tl, p.child("out"), c.Out, true)
-	if !inOK || !outOK || tl.FPS <= 0 {
+	if kind == KindAudio && pc.Kind != ClipMedia {
+		r.d.errorf(CodeInvalid, p, "an audio track takes media clips with sound, not %s clips", pc.Kind)
 		return nil
 	}
-	pc.In, pc.Out = in, out
-	if in >= out {
-		r.d.errorf(CodeRange, p.child("out"), "out (%s, frame %d) must be after in (%s, frame %d)", c.Out, out, c.In, in)
-		ok = false
-	}
-	if pc.Info != nil && pc.Info.Video != nil {
-		avail := pc.Info.Video.FramesAt(tl.FPS)
-		if out > avail {
-			r.d.errorf(CodeRange, p.child("out"), "out (%s, frame %d) is past the end of %s (%d frames at %d fps)",
-				c.Out, out, c.Media, avail, tl.FPS)
-			ok = false
-		}
+
+	var ok bool
+	switch pc.Kind {
+	case ClipMedia:
+		ok = r.sourceRange(tl, kind, p, c, pc)
+	default:
+		ok = r.stillRange(tl, p, c, pc)
 	}
 
 	pc.Start = prevEnd
@@ -334,22 +369,140 @@ func (r *resolver) placeClip(tl *Timeline, p fieldPath, c Clip, prevEnd int) *Pl
 		if !atOK {
 			return nil
 		}
-		switch {
-		case at < prevEnd:
+		if at < prevEnd {
 			r.d.errorf(CodeOverlap, p.child("at"), "the clip starts at frame %d, before the previous clip ends at frame %d", at, prevEnd)
-			ok = false
-		case at > prevEnd:
-			r.d.errorf(CodeUnsupported, p.child("at"), "a gap before this clip (frames %d-%d) is not supported in this version; remove `at` or set it to %df", prevEnd, at, prevEnd)
 			ok = false
 		}
 		pc.Start = at
 	}
 
-	pc.Audio = pc.Info != nil && pc.Info.Audio != nil && (c.Audio == nil || *c.Audio)
+	if c.Volume != "" {
+		switch m := volumeRe.FindStringSubmatch(c.Volume); {
+		case m == nil:
+			r.d.errorf(CodeInvalid, p.child("volume"), "invalid volume %q; write decibels, such as -12dB", c.Volume)
+			ok = false
+		case pc.Kind != ClipMedia:
+			r.d.errorf(CodeInvalid, p.child("volume"), "a %s clip has no sound to set the volume of", pc.Kind)
+			ok = false
+		default:
+			pc.Volume, _ = strconv.ParseFloat(m[1], 64)
+		}
+	}
 	if !ok {
 		return nil
 	}
 	return pc
+}
+
+// sourceRange resolves the `in` and `out` of a media clip.
+func (r *resolver) sourceRange(tl *Timeline, kind string, p fieldPath, c Clip, pc *PlacedClip) bool {
+	ok := true
+	if c.Length != "" {
+		r.d.errorf(CodeInvalid, p.child("length"), "a media clip takes `in` and `out`, not `length`")
+		ok = false
+	}
+	if c.Media == "" {
+		r.d.errorf(CodeRequired, p.child("media"), "media is required (or `color` for a color clip)")
+		return false
+	}
+	pc.Info, pc.File = r.probeMedia(c.Media, p.child("media"))
+	if pc.Info != nil {
+		ok = r.fits(pc.Info, kind, c.Media) && ok
+	}
+
+	in, inOK := r.frame(tl, p.child("in"), c.In, true)
+	out, outOK := r.frame(tl, p.child("out"), c.Out, true)
+	if !inOK || !outOK || tl.FPS <= 0 {
+		return false
+	}
+	pc.In, pc.Out = in, out
+	if in >= out {
+		r.d.errorf(CodeRange, p.child("out"), "out (%s, frame %d) must be after in (%s, frame %d)", c.Out, out, c.In, in)
+		ok = false
+	}
+	if pc.Info == nil || !ok {
+		return false
+	}
+	avail := 0
+	switch kind {
+	case KindVideo:
+		avail = pc.Info.Video.FramesAt(tl.FPS)
+	default:
+		avail = int(math.Round(pc.Info.Audio.Duration * float64(tl.FPS)))
+	}
+	if out > avail {
+		r.d.errorf(CodeRange, p.child("out"), "out (%s, frame %d) is past the end of %s (%d frames at %d fps)",
+			c.Out, out, c.Media, avail, tl.FPS)
+		return false
+	}
+	pc.Audio = pc.Info.Audio != nil && (c.Audio == nil || *c.Audio)
+	switch {
+	case !pc.Audio:
+	case kind == KindAudio:
+		pc.SoundOffset = pc.Info.Audio.StartTime - pc.Info.StartTime
+	default:
+		pc.SoundOffset = pc.Info.Video.StartTime - pc.Info.StartTime
+	}
+	return true
+}
+
+// fits reports whether a media file has what a media clip on a track of the given kind needs.
+func (r *resolver) fits(info *ffmpeg.MediaInfo, kind, name string) bool {
+	var code, format string
+	switch {
+	case kind == KindAudio && info.Audio == nil:
+		code, format = CodeNoAudio, "media file %s has no sound"
+	case kind == KindVideo && info.Video == nil:
+		code, format = CodeNoVideo, "media file %s has no video stream"
+	case kind == KindVideo && info.Video.Seconds() <= 0:
+		code, format = CodeUnknownLength, "media file %s has no readable picture length; re-encode it (ffmpeg -i IN OUT.mp4)"
+	default:
+		return true
+	}
+	if _, ok := r.reported[kind+name]; !ok {
+		r.reported[kind+name] = struct{}{}
+		r.d.errorf(code, fieldPath{"media", name}, format, info.Path)
+	}
+	return false
+}
+
+// stillRange resolves an image or color clip, which has a `length` instead of a source range.
+func (r *resolver) stillRange(tl *Timeline, p fieldPath, c Clip, pc *PlacedClip) bool {
+	ok := true
+	if c.In != "" || c.Out != "" || c.Audio != nil {
+		r.d.errorf(CodeInvalid, p, "an image or color clip takes `length`, without `in`, `out` or `audio`")
+		ok = false
+	}
+	switch {
+	case pc.Kind == ClipImage:
+		pc.Info, pc.File = r.probeMedia(c.Media, p.child("media"))
+		ok = pc.Info != nil && r.fits(pc.Info, "image", c.Media) && ok
+	case c.Media != "":
+		r.d.errorf(CodeInvalid, p.child("media"), "a color clip takes no media")
+		ok = false
+	case !colorRe.MatchString(c.Color):
+		r.d.errorf(CodeInvalid, p.child("color"), "invalid color %q; write #RRGGBB, such as \"#202020\"", c.Color)
+		ok = false
+	}
+	length, lengthOK := r.frame(tl, p.child("length"), c.Length, true)
+	if !lengthOK {
+		return false
+	}
+	if length <= 0 {
+		r.d.errorf(CodeRange, p.child("length"), "length (%s) must be at least one frame", c.Length)
+		return false
+	}
+	pc.Out = length
+	return ok
+}
+
+// isImage reports whether a media file is a still image, by its name.
+func isImage(file string) bool {
+	switch strings.ToLower(filepath.Ext(file)) {
+	case ".png", ".jpg", ".jpeg":
+		return true
+	}
+	return false
 }
 
 // frame parses a time at p and converts it to a frame number, warning when it falls between frames.
@@ -404,12 +557,6 @@ func (r *resolver) probeMedia(name string, p fieldPath) (*ffmpeg.MediaInfo, stri
 		r.d.errorf(CodeMediaFile, mp, "media file %s does not exist", file)
 	case err != nil:
 		r.d.errorf(CodeMediaFile, mp, "cannot read media file %s: %s", file, err)
-	case info.Video == nil:
-		r.d.errorf(CodeNoVideo, mp, "media file %s has no video stream", file)
-		info = nil
-	case info.Video.Seconds() <= 0:
-		r.d.errorf(CodeUnknownLength, mp, "media file %s has no readable picture length; re-encode it (ffmpeg -i IN OUT.mp4)", file)
-		info = nil
 	}
 	if err != nil {
 		info = nil

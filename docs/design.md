@@ -1,7 +1,7 @@
 # dalcy design
 
 The `probe`, `check`, `render`, `graph`, `still`, `sheet`, `measure` and `verify` commands work for hard cuts
-on one video track ([tasks 1 to 3](#11-tasks)).
+on several video and audio tracks ([tasks 1 to 4](#11-tasks)).
 See [Project file](#3-project-file) for the timeline format,
 [Recording and replaying a delivery](#recording-and-replaying-a-delivery) for reproducibility, and
 [Tasks](#11-tasks) for implementation milestones.
@@ -463,9 +463,9 @@ and writes JSON:
 | Length | video differs from its composed picture length by more than 1 frame, or audio differs from its resolved mix length by more than 1 frame plus 21 ms (one AAC frame) |
 | Frame count | decoded video frame count differs from the exclusive end frame of the composed picture |
 | Size, rate, codecs | they differ from `output` |
-| Black | a black range of 0.5 s or more lies where a visible clip plays (warning) |
+| Black | a black range of 0.5 s or more lies where a media clip, or an image on the first track, is visible (warning) |
 | Silence | a silent range of 0.5 s or more lies where the clip's source, at the same time, peaks at -30 dB or louder (warning) |
-| Cuts | no cut is detected within 1 frame of a hard cut between two different media files (warning) |
+| Cuts | no cut is detected within 1 frame of an uncovered hard cut between two different media files on the first track (warning) |
 | Loudness | `output.loudness` is set and the result is more than 1 LU away, or true peak is above -1 dB |
 
 A full `render` always writes `out.verify.json` and `out.sheet.png`, the sheet showing frames of the rendered

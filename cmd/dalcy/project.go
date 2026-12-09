@@ -17,14 +17,17 @@ import (
 const workDir = ".dalcy"
 
 type checkClip struct {
-	ID    string `json:"id,omitempty"`
-	Path  string `json:"path"`
-	Media string `json:"media"`
-	In    int    `json:"in_frame"`
-	Out   int    `json:"out_frame"`
-	Start int    `json:"start_frame"`
-	End   int    `json:"end_frame"`
-	Audio bool   `json:"audio"`
+	Track  int     `json:"track"`
+	ID     string  `json:"id,omitempty"`
+	Path   string  `json:"path"`
+	Kind   string  `json:"kind"`
+	Media  string  `json:"media,omitempty"`
+	Volume float64 `json:"volume_db,omitempty"`
+	In     int     `json:"in_frame"`
+	Out    int     `json:"out_frame"`
+	Start  int     `json:"start_frame"`
+	End    int     `json:"end_frame"`
+	Audio  bool    `json:"audio"`
 }
 
 type checkResult struct {
@@ -84,10 +87,13 @@ func (a *app) check(ctx context.Context) int {
 	}
 	if a.json {
 		res := checkResult{Project: a.project, FPS: tl.FPS, Width: tl.Width, Height: tl.Height, Frames: tl.Frames(), Diagnostics: ds}
-		for _, c := range tl.Clips() {
-			res.Clips = append(res.Clips, checkClip{
-				ID: c.ID, Path: c.Path, Media: c.Media, In: c.In, Out: c.Out, Start: c.Start, End: c.End(), Audio: c.Audio,
-			})
+		for i, t := range tl.Tracks {
+			for _, c := range t.Clips {
+				res.Clips = append(res.Clips, checkClip{
+					Track: i, ID: c.ID, Path: c.Path, Kind: string(c.Kind), Media: c.Media, Volume: c.Volume,
+					In: c.In, Out: c.Out, Start: c.Start, End: c.End(), Audio: c.Audio,
+				})
+			}
 		}
 		return a.emit(res)
 	}
