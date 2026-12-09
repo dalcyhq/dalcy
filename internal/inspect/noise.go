@@ -104,6 +104,9 @@ func noiseOf(ctx context.Context, tools *ffmpeg.Tools, tl *project.Timeline, c *
 	}
 	out, err := exec.CommandContext(ctx, tools.FFmpeg, "-hide_banner", "-v", "error", "-nostdin", "-i", file, "-an", "-map", "0:v:0",
 		"-vf", chain, "-frames:v", "1", "-f", "yuv4mpegpipe", "-").Output()
+	if err != nil {
+		return noiseShot{}, fmt.Errorf("failed to measure the noise of clip %s: %w", c.Name(), err)
+	}
 	head, body, found := bytes.Cut(out, []byte("FRAME\n"))
 	var w, h int
 	for f := range strings.FieldsSeq(string(head)) {
@@ -114,8 +117,8 @@ func noiseOf(ctx context.Context, tools *ffmpeg.Tools, tl *project.Timeline, c *
 			h, _ = strconv.Atoi(v)
 		}
 	}
-	if err != nil || !found || w < 1 || h < 1 || len(body) < w*h {
-		return noiseShot{}, fmt.Errorf("failed to measure the noise of clip %s: %w", c.Name(), err)
+	if !found || w < 1 || h < 1 || len(body) < w*h {
+		return noiseShot{}, fmt.Errorf("failed to measure the noise of clip %s: ffmpeg wrote no complete gray frame", c.Name())
 	}
 	if w < minNoiseSide || h < minNoiseSide {
 		return noiseShot{w: w, h: h}, nil

@@ -108,8 +108,12 @@ func JudgeWindow(w *project.Window, frame int, got [4]float64) (problems, notes 
 func matteBox(ctx context.Context, tools *ffmpeg.Tools, tl *project.Timeline, w *project.Window, frame int) ([4]float64, error) {
 	out, err := exec.CommandContext(ctx, tools.FFmpeg, "-hide_banner", "-v", "error", "-nostdin", "-filter_complex",
 		compile.WindowMatte(tl, w, frame)+"[m]", "-map", "[m]", "-frames:v", "1", "-f", "rawvideo", "-").Output()
-	if err != nil || len(out) != tl.Width*tl.Height {
+	if err != nil {
 		return [4]float64{}, fmt.Errorf("failed to draw the matte of a keyed window at clip frame %d: %w", frame, err)
+	}
+	if len(out) != tl.Width*tl.Height {
+		return [4]float64{}, fmt.Errorf("failed to draw the matte of a keyed window at clip frame %d: "+
+			"ffmpeg wrote %d bytes, not the %d of a %dx%d gray frame", frame, len(out), tl.Width*tl.Height, tl.Width, tl.Height)
 	}
 	box := [4]float64{math.Inf(1), math.Inf(1), math.Inf(-1), math.Inf(-1)}
 	for i, b := range out {
