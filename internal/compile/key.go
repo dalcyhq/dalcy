@@ -44,3 +44,50 @@ func (g *graph) matteAlpha(m *project.Mask, first int) string {
 func GarbageFilter(tl *project.Timeline, m *project.Mask, first int) string {
 	return (&graph{tl: tl}).matteAlpha(m, first)
 }
+
+// matteSource opens the matte file of m as an input of its own and writes the chain that makes its frames for the clip
+// frames [first, first+frames): the file is read from its first frame, so a cut or a part of a chunked render shows the
+// frames the whole render has. The luma is expanded from the range it is coded in to full range, so black is 0 and white
+// 255, and inverted if m is. The result is on pad name, in gray, at the file's own size; the caller scales it to a picture.
+func (g *graph) matteSource(m *project.Mask, name string, first, frames int) {
+	g.inputs = append(g.inputs, input{matte: m.Matte.File})
+	invert := ""
+	if m.Invert {
+		invert = ",negate"
+	}
+	g.chain("[%d:v:0]setpts=PTS-STARTPTS,fps=%d,trim=start_frame=%d:end_frame=%d,setpts=PTS-STARTPTS,setsar=1,"+
+		"scale=in_range=%s:out_range=pc:flags=accurate_rnd,format=gray%s[%s]",
+		len(g.inputs)-1, g.tl.FPS, first, first+frames, m.Matte.Range, invert, name)
+}
+
+// matteCut puts the matte of m, a file, in the alpha of the picture on pad from, which is opaque video, and returns the pad
+// that carries it. name labels the pads made here. The matte is scaled to the picture, so it is the clip's fitted picture
+// whatever the size of the file.
+func (g *graph) matteCut(m *project.Mask, from, name string, first, frames int) string {
+	g.matteSource(m, name+"0", first, frames)
+	g.chain("[%s]format=yuva420p[%s_p]", from, name)
+	g.chain("[%s0][%s_p]scale2ref=flags=bicubic[%s_s][%s_r]", name, name, name, name)
+	g.chain("[%s_r][%s_s]alphamerge[%s_a]", name, name, name)
+	return name + "_a"
+}
+
+// MatteChain returns the chain that makes the frames of the matte file of m for the clip frames [first, first+frames),
+// as the render does, for the guide to show.
+func MatteChain(tl *project.Timeline, m *project.Mask, first, frames int) string {
+	g := &graph{tl: tl}
+	g.matteSource(m, "matte", first, frames)
+	return g.String()
+}
+
+// MatteLevels returns the filter graph, as the render builds the matte of m for the clip frames [first, first+frames),
+// that reads the matte at the file's own size and prints the brightest luma of each frame, leaving the frames on pad [out], for verify to
+// measure. The file's frames are cut, ranged and inverted by the one function the render uses.
+func MatteLevels(tl *project.Timeline, m *project.Mask, first, frames int) string {
+	g := &graph{tl: tl}
+	g.matteSource(m, "matte", first, frames)
+	g.chain("[matte]signalstats,metadata=mode=print:key=lavfi.signalstats.YMAX:file=-[out]")
+	return g.String()
+}
+
+// MatteInput returns the arguments that open the matte file of m for MatteLevels.
+func MatteInput(m *project.Mask) []string { return []string{"-i", FileArg(m.Matte.File)} }

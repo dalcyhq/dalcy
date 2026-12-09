@@ -162,7 +162,7 @@ func schemaText() (string, error) {
 	}
 	b.WriteString(" " + strings.Join(limits, "; ") + ".")
 	fmt.Fprintf(&b, "\n\nA keyframe's `ease` is one of %s.\n\n", backticked(project.Easings()))
-	for _, n := range []string{"keyframe", "audio_eq.band", "mask", "mask.qualifier", "mask.window", "key.garbage", "follow", "balance.zone", "layer.color"} {
+	for _, n := range []string{"keyframe", "audio_eq.band", "mask", "matte", "mask.qualifier", "mask.window", "key.garbage", "follow", "balance.zone", "layer.color"} {
 		fmt.Fprintf(&b, "- `%s` takes %s\n", n, backticked(project.NestedFields(n)))
 	}
 	fmt.Fprintf(&b, "\nThe `mask.window` fields that take keyframes, in whole pixels, are %s.\n", backticked(project.WindowKeyedFields()))
@@ -191,6 +191,21 @@ func schemaText() (string, error) {
 		backticked(project.WindowKeyedFields()), compile.GarbageFilter(&project.Timeline{Width: 1920, Height: 1080, FPS: 25},
 			&project.Mask{Window: &project.Window{X: project.Curve{{Value: 480}}, Y: project.Curve{{Value: 0}},
 				W: project.Curve{{Value: 960}}, H: project.Curve{{Value: 1080}}}}, 0))
+	fmt.Fprintf(&b, "\nA matte file does what dalcy cannot do: an outside model that cuts out a subject writes a video of it, and "+
+		"`matte: {file: person.mp4}` makes that video the mask. It replaces `window` and `qualifier` in a `mask` of a grade "+
+		"(so `color: {exposure: 0.4, mask: {matte: {file: person.mp4}}}` brightens only the person), and it replaces the "+
+		"window of a `shape_mask`, which `invert: true` swaps in both. White shows the effect or the picture and black "+
+		"does not. The video's brightness is the matte, in the range the file says it is coded in; its alpha is ignored. "+
+		"The matte is in the clip's fitted picture, the picture after the clip is scaled to the output and before any bars: "+
+		"make it from a render of the clip, not from the output with bars, since dalcy scales the file to that picture "+
+		"and does not place it. Frame 0 of the file is the clip's first frame as it plays, so a speed change or a cut "+
+		"does not shift it, and the file is resampled to the project's frame rate. The file must have the clip's shape "+
+		"within %g%%, at least as many frames as the clip, at most %d pixels a frame, %d bytes, and a clip of at most %d "+
+		"frames. A layer effect's mask takes no matte, and a matte stands alone in its mask. The chain that reads it is "+
+		"`%s`. `verify` runs the `%s` check.\n",
+		project.MatteAspect*100, project.MaxMattePixels, int64(project.MaxMatteBytes), project.MaxMatteFrames,
+		compile.MatteChain(&project.Timeline{Width: 1920, Height: 1080, FPS: 25}, &project.Mask{Matte: &project.Matte{File: "person.mp4", Range: "tv"}}, 0, 120),
+		inspect.CheckMatte)
 	fmt.Fprintf(&b, "\n## Title style\n\nA text clip's `style` takes the fields above. Sizes are in output pixels. "+
 		"`outline.width` is 1 to %d. `shadow.x` and `shadow.y` are -%d to %d, not both 0. `box.padding` is 0 to %d "+
 		"(default %d). `margin` is 0 to %d, the gap from the picture edge. The three colors take `#RRGGBB`, "+

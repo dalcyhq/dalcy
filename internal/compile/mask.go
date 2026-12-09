@@ -12,13 +12,14 @@ import (
 // matte is 1 and the picture as it was where it is 0. gate, if not empty, is a timeline expression that says when the
 // merge happens at all.
 //
-// first is the clip frame of the picture's first frame, which the keys of a window are counted from.
+// first is the clip frame of the picture's first frame, which the keys of a window are counted from, and frames how many
+// frames the picture holds, which a matte file is cut to.
 //
 // native is the format the picture has when it arrives. The merge is done in format, the one the picture is kept in (4:2:0 for a clip, which is padded and encoded in it;
 // 4:4:4 for a layer), so the samples the matte leaves out are not resampled and come out as they went in. A gray matte
 // holds one plane, and maskedmerge reads the chroma planes of a YUV matte as they are, so the matte is copied to every
 // plane, at half size for 4:2:0 chroma.
-func (g *graph) masked(m *project.Mask, from, name, native, format, gate string, first int, apply func(from string) string) string {
+func (g *graph) masked(m *project.Mask, from, name, native, format, gate string, first, frames int, apply func(from string) string) string {
 	planes := 3
 	if strings.HasPrefix(format, "yuva") {
 		planes = 4
@@ -41,12 +42,20 @@ func (g *graph) masked(m *project.Mask, from, name, native, format, gate string,
 		}
 		fmt.Fprintf(&merged, "[%s_m%d]", name, i)
 	}
-	// A qualifier reads the color of the picture as it was; a window needs only its size.
-	source := "format=gray,geq=lum='%s'"
-	if m.Qualifier != nil {
-		source = "format=gbrp,geq=r=0:g='%s':b=0,extractplanes=g"
+	if m.Matte != nil {
+		// The matte file is scaled to the picture, which goes no further.
+		g.matteSource(m, name+"_f", first, frames)
+		g.chain("[%s_f][%s_s]scale2ref=flags=bicubic[%s_g][%s_r]", name, name, name, name)
+		g.chain("[%s_r]nullsink", name)
+		g.chain("[%s_g]split=%d%s", name, planes, pads.String())
+	} else {
+		// A qualifier reads the color of the picture as it was; a window needs only its size.
+		source := "format=gray,geq=lum='%s'"
+		if m.Qualifier != nil {
+			source = "format=gbrp,geq=r=0:g='%s':b=0,extractplanes=g"
+		}
+		g.chain("[%s_s]"+source+",split=%d%s", name, g.matte(m, first), planes, pads.String())
 	}
-	g.chain("[%s_s]"+source+",split=%d%s", name, g.matte(m, first), planes, pads.String())
 	layout := "0x001020"
 	if planes == 4 {
 		layout = "0x00102030"

@@ -277,10 +277,12 @@ const (
 	forceFull
 )
 
-// input is one ffmpeg input: a clip's file, opened at seek when that is not nil.
+// input is one ffmpeg input: a clip's file, opened at seek when that is not nil, or a matte file.
 type input struct {
 	clip *project.PlacedClip
 	seek *seek
+	// matte is a matte file, which no clip owns; it is read from its first frame, once for each use.
+	matte string
 }
 
 func (g *graph) chain(format string, args ...any) {
@@ -322,7 +324,7 @@ func (g *graph) open(c *project.PlacedClip, s *seek) int {
 			return i
 		}
 	}
-	g.inputs = append(g.inputs, input{c, s})
+	g.inputs = append(g.inputs, input{clip: c, seek: s})
 	return len(g.inputs) - 1
 }
 
@@ -330,6 +332,10 @@ func (g *graph) open(c *project.PlacedClip, s *seek) int {
 func (g *graph) inputArgs() []string {
 	args := []string{"-hide_banner", "-nostdin", "-y"}
 	for _, in := range g.inputs {
+		if in.matte != "" {
+			args = append(args, "-i", FileArg(in.matte))
+			continue
+		}
 		if in.clip.Kind == project.ClipImage {
 			args = append(args, "-loop", "1", "-framerate", strconv.Itoa(g.tl.FPS))
 		}
@@ -559,10 +565,15 @@ func (g *graph) plainPiece(p piece, base bool, label string) {
 	place := fmt.Sprintf("pad=%d:%d:-1:-1:%s,setsar=1,format=%s[%s]", tl.Width, tl.Height, bars, format, label)
 	// The shape mask comes after the grades, which then see an opaque picture, and before the bars, which stay as they are.
 	var shape string
-	if c.ShapeMask != nil {
+	if c.ShapeMask != nil && c.ShapeMask.Matte == nil {
 		shape = g.matteAlpha(c.ShapeMask, p.from-c.Start) + ","
 	}
 	if len(c.Grades) == 0 {
+		if c.ShapeMask != nil && c.ShapeMask.Matte != nil {
+			g.chain("%s[%s_cut]", scale, label)
+			g.chain("[%s]%s", g.matteCut(c.ShapeMask, label+"_cut", label+"_m", p.from-c.Start, frames), place)
+			return
+		}
 		g.chain("%s,%s%s", scale, shape, place)
 		return
 	}
@@ -571,6 +582,9 @@ func (g *graph) plainPiece(p piece, base bool, label string) {
 	graded := g.grade(c, label+"_src", label, p.from-c.Start, frames, !base || c.Kind == project.ClipImage)
 	if base && c.Kind == project.ClipImage {
 		place = "format=rgba,premultiply=inplace=1," + place
+	}
+	if c.ShapeMask != nil && c.ShapeMask.Matte != nil {
+		graded = g.matteCut(c.ShapeMask, graded, label+"_m", p.from-c.Start, frames)
 	}
 	g.chain("[%s]%s%s", graded, shape, place)
 }

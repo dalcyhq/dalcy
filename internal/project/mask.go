@@ -13,6 +13,8 @@ type Mask struct {
 	Window *Window
 	// Qualifier limits the change to the colors it names; nil for all colors.
 	Qualifier *Qualifier
+	// Matte is a video file that gives the matte, in place of a window and a qualifier; nil for those.
+	Matte *Matte `json:",omitempty"`
 	// Invert swaps inside and outside.
 	Invert bool
 }
@@ -77,8 +79,8 @@ func (w *Window) Box(frame int) (x, y, bw, bh float64) {
 
 // splitMask takes the `mask` field out of the fields of a color change and reads it. fields is not changed. length is
 // the frames of the clip the mask is on, which keys of its window are counted in; 0 when there is no clip, and keys
-// are refused.
-func (r *resolver) splitMask(tl *Timeline, p fieldPath, fields map[string]any, length int) (*Mask, map[string]any, bool) {
+// are refused. pc is the clip, nil when there is none, which a matte needs.
+func (r *resolver) splitMask(tl *Timeline, p fieldPath, fields map[string]any, length int, pc *PlacedClip) (*Mask, map[string]any, bool) {
 	raw, set := fields["mask"]
 	if !set {
 		return nil, fields, true
@@ -89,15 +91,15 @@ func (r *resolver) splitMask(tl *Timeline, p fieldPath, fields map[string]any, l
 			rest[k] = v
 		}
 	}
-	mask, ok := r.mask(tl, p.child("mask"), raw, length)
+	mask, ok := r.mask(tl, p.child("mask"), raw, length, pc)
 	return mask, rest, ok
 }
 
-func (r *resolver) mask(tl *Timeline, p fieldPath, v any, length int) (*Mask, bool) {
+func (r *resolver) mask(tl *Timeline, p fieldPath, v any, length int, pc *PlacedClip) (*Mask, bool) {
 	fields, _ := v.(map[string]any)
 	if len(fields) == 0 || !r.onlyFields(p, fields, fieldSets["mask"]...) {
 		if len(fields) == 0 {
-			r.d.errorf(CodeEffect, p, "mask takes qualifier, window and invert")
+			r.d.errorf(CodeEffect, p, "mask takes qualifier, window, matte and invert")
 		}
 		return nil, false
 	}
@@ -111,8 +113,17 @@ func (r *resolver) mask(tl *Timeline, p fieldPath, v any, length int) (*Mask, bo
 	}
 	q, hasQ := fields["qualifier"]
 	w, hasW := fields["window"]
+	if raw, hasM := fields["matte"]; hasM {
+		if hasQ || hasW {
+			r.d.errorf(CodeEffect, p.child("matte"), "a matte is the whole mask; leave the `qualifier` and the `window` out")
+			return nil, false
+		}
+		var good bool
+		m.Matte, good = r.matte(tl, p.child("matte"), raw, pc)
+		return m, good
+	}
 	if !hasQ && !hasW {
-		r.d.errorf(CodeRequired, p, "mask needs a `qualifier` or a `window`")
+		r.d.errorf(CodeRequired, p, "mask needs a `qualifier`, a `window` or a `matte`")
 		return nil, false
 	}
 	ok := true

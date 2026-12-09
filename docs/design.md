@@ -646,7 +646,7 @@ and its test. The first version has these:
 | `audio_eq` | `bands`: up to 8 of `type` (`highpass`, `lowpass`, `peak`), `freq` Hz, and for `peak` `gain` dB and `q` | `equalizer`, `highpass`, `lowpass` |
 | `chroma_key` | `color` (#RRGGBB), `similarity` (0.01 to 0.5, default 0.1), `softness` (0 to 0.5, default 0.05), `spill` (0 to 1, default 0), `garbage` | `chromakey`, `despill`, `geq` |
 | `luma_key` | `luma` (0 to 1), `tolerance` (0 to 1, default 0.1), `softness` (0 to 1, default 0.05), `garbage` | `lumakey`, `geq` |
-| `shape_mask` | `shape`, `x`, `y`, `w`, `h`, `feather`, `invert`: a window of the clip's own picture | `geq` on the alpha plane |
+| `shape_mask` | `shape`, `x`, `y`, `w`, `h`, `feather`, `invert`: a window of the clip's own picture; or `matte`, `invert` | `geq` on the alpha plane; `alphamerge` for a matte file |
 | `stabilize` | `smoothing` (time, default 0.5s, at most 5s and 1000 frames), `zoom` (`auto`, or percent from 0 to 50) | `vidstabdetect`, `vidstabtransform` |
 | `hum` | `freq` (50 or 60), `harmonics` (1 to 8, default 4), `width` Q (5 to 100, default 30) | `bandreject`, one per multiple |
 | `denoise` | `method` (`fft`, default, or `nlm`), `strength` (0.01 to 1), `floor` dB (-80 to -20, default -50; `fft` only) | `afftdn`, `anlmdn` |
@@ -734,6 +734,36 @@ holds its value to within `TrackTolerance` (0.5 px), with every ease `linear`. A
 
 No check asks whether the point sits on the subject: a check would have to find the subject, which dalcy cannot do, and
 reading the render's own pixels could warn on a correct render. `window_motion` still compares the matte with the keys.
+
+### Matte files
+
+dalcy does not segment: the pinned FFmpeg has no neural-network filters. An outside model that cuts out a subject writes a
+video of the matte, and `matte: {file}` makes it the mask. It stands in for the `window` and `qualifier` of a grade's
+`mask`, and for the window of a `shape_mask`; `invert` swaps inside and outside as it does for a window. A matte stands
+alone in its mask, and a layer effect's mask, which has no clip, takes none.
+
+The file's luma is the matte: white shows the picture or the change, black does not, in the range the file says it is
+coded in (limited range is expanded to full). An alpha channel is ignored. The matte is in the clip's fitted picture,
+the picture after it is scaled to the output and before any bars, and `scale2ref` scales the file to the actual size of
+that picture, so the file is not placed, only fitted. Frame 0 of the file is the clip's first frame as it plays, as with
+`follow`, so speed is not mapped and a cut shows the frames a whole render has. `fps` resamples the file to the project
+rate.
+
+One function, `matteSource`, reads the file for every stage. It opens the file from its first frame, once for each use,
+and `trim` takes the clip's frames, so a part of a chunked render is exact. `shape_mask` puts the scaled matte in the
+picture's alpha with `alphamerge`; a grade's mask gives it to `maskedmerge` as the matte, at half size for 4:2:0 chroma, as
+a window's is.
+
+The resolver refuses, naming the file and the field: a file that is missing, empty, over `MaxMatteBytes` (1 GiB), without a
+picture or unreadable to ffprobe; one of more than `MaxMattePixels` (3840x2160) a frame; one whose width over height is
+more than `MatteAspect` (1%) from the clip's own; one with fewer frames at the project rate than the clip; a clip of more
+than `MaxMatteFrames` (100000) frames. These are tested before the file is decoded, so the work the matte can ask for is
+bounded. The file is named in the timeline's `MatteFiles`, so a chunked render's identity holds its size and time, and the
+OTIO export carries the file in the effect's `mask`. A project without a matte is written and rendered as before.
+
+`verify` runs the `matte` check: the matte read at the file's own size, through `matteSource`, is black in every frame of
+the clip the program shows, so a `shape_mask` clears the whole picture and a grade's mask changes none of it. Where the
+light falls is not judged, since that would need the subject found.
 
 ### Speed
 
@@ -1095,6 +1125,7 @@ and writes JSON:
 | Hum | a clip with `hum` has a stretch of 1 s or more, outside its fades, not retimed, with no other clip's sound (stretches are what is left of the clip after every overlap) and starting after the notch has settled (twice `width`/(pi * `freq`) seconds into the source file), where the source's loudest notch band (Q 10) falls less than 10 dB in the render, or where the source has no hum (under -70 dB in every notch band), which means `freq` is wrong (warning). The clip's own `volume` is taken out of the fall. Without such a stretch the check passes and says so. Only projects with `hum` have this check. |
 | Grade effect | a `balance` or `vignette` on a media clip does not move the clip's middle frame: the corners do not fall by at least 2% of their share of the centre, or a colour of the zone moves the wrong way or by under 0.5 of 255 (warning). The effect is compared with the same frame without it, in the pixels of the zone. |
 | Window motion | a clip's keyed mask or `shape_mask` window has a compiled matte whose position (the middle of its box) or size, at the first, middle or last shown frame of the clip, is off the window its keys give by more than the raster step, or its keys all have one value (warning). Size is judged only where the window is at least 8 px on both sides; a thinner one reports "size not measured: window too thin", and a feathered ellipse "size not measured: feathered ellipse", and only their position is judged. The matte is drawn from the expression the render uses, not read from the footage. |
+| Matte | the matte of a clip's `mask` or `shape_mask` file, read at its own size through the render's `matteSource`, is black in every frame of the clip the program shows (warning). Where the light falls is not judged. |
 | Sharpness | a `blur` does not lower, or a `sharpen` does not raise, the sharpness of the shown clip frame where the effect is strongest, or that frame has no detail (warning). Sharpness is the mean difference between neighbouring pixels of the frame fitted to the output size at its own aspect ratio, without padding. The effect goes through `compile.GradeFrame`, the graph the render uses, mask included. An unmasked effect must move it by 2% or more; a masked one only in the right direction. An effect with no shown frame, or a picture under 16x16 px, is reported as not measured (warning). Only clips of a video file are measured, and only the effect itself, not the render. |
 | Compress | a clip with the `compress` effect (a track's `compress` is not checked) that plays alone for 1 s or more has a spread of 100 ms RMS levels (95th minus 10th percentile) that is less than 1 dB under the source's over the same span (warning). Only blocks where the source is above -50 dB are measured, in both files. A source with none passes as not measured, and a span where the render is silent is left out. Spans under other sound, retimed clips, keyed volumes, ducked tracks, fades and programs with cuts are not measured. |
 | Loudness | `output.loudness` is set and the result is more than 1 LU away, or true peak is above -1 dB |
