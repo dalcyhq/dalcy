@@ -719,18 +719,17 @@ func (g *graph) audioPiece(p piece, label string) {
 	if c.SoundChanged() {
 		// The clip's whole source range is played at its speed and pitch first, and what follows counts samples of the clip.
 		total := at(c.End()) - at(c.Start)
-		switch {
-		case c.Pitch != nil && c.Pitch.Keep:
-			fmt.Fprintf(g, "%s,", pitchSound(tl.AudioRate, float64(c.Retime.P)/float64(c.Retime.Q), c.Pitch.Factor(), base, at(c.Out), total))
-		case c.Retime == nil:
-			fmt.Fprintf(g, "%s,", pitchSound(tl.AudioRate, 1, c.Pitch.Factor(), base, at(c.Out), total))
-		case c.Retime.P > 0:
-			fmt.Fprintf(g, "%s,", retimeSound(tl.AudioRate, float64(c.Retime.P)/float64(c.Retime.Q), base, at(c.Out), total))
-		default:
-			g.rampSound(c, label, base)
+		speed := 1.0
+		if c.Retime != nil {
+			speed = float64(c.Retime.P) / float64(c.Retime.Q)
 		}
-		if c.Pitch != nil && !c.Pitch.Keep && c.Retime != nil {
-			fmt.Fprintf(g, "%s,", shiftSound(c.Pitch.Factor(), total))
+		if c.Retime != nil && c.Retime.P == 0 {
+			g.rampSound(c, label, base)
+			if c.Pitch != nil {
+				fmt.Fprintf(g, "%s,", shiftSound(c.Pitch.Factor(), total))
+			}
+		} else {
+			fmt.Fprintf(g, "%s,", PitchedSound(tl.AudioRate, speed, c.Pitch, base, at(c.Out), total))
 		}
 		base = 0
 		start = at(p.from) - at(c.Start)

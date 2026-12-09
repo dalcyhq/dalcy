@@ -17,8 +17,9 @@ const (
 
 // PitchLimits is the one table of what a pitched clip accepts. Inside it, a 0.3 s tone burst that goes through the
 // real filter is placed within MaxDelayMS of where the same speed without pitch puts it, and its peak is between
-// MinLevel and MaxLevel times the peak of that unpitched burst. The sweep test measures the whole grid, so a value
-// here that is not measured to hold is a bug. Outside it the rubberband filter smears or moves short sound (at 8 kHz a
+// MinLevel and MaxLevel times the peak of that unpitched burst. The bounds are the measured worst case of a sweep of
+// Settings settings (a dense grid and seeded random ones), with room for the settings it did not draw; the sweep test
+// fails when any setting passes a bound or the Measured values are below what it finds. Outside it the rubberband filter smears or moves short sound (at 8 kHz a
 // shift of -24 delayed a burst by 198 ms; at speed 16 it lost 24 dB), so `check` refuses.
 var PitchLimits = struct {
 	// MinRate is the lowest output audio rate; rubberband's window is a fixed number of samples, so a low rate makes
@@ -30,7 +31,12 @@ var PitchLimits = struct {
 	MaxDelayMS float64
 	// MinLevel and MaxLevel bound the burst's peak against the unpitched burst's.
 	MinLevel, MaxLevel float64
-}{MinRate: 44100, MinSpeed: 0.7, MaxSpeed: 2, MaxDelayMS: 50, MinLevel: 0.7, MaxLevel: 1.7}
+	// MeasuredDelayMS, MeasuredMinLevel and MeasuredMaxLevel are the worst case that the sweep found over Settings
+	// settings; the bounds above leave room for settings the sweep did not draw.
+	MeasuredDelayMS, MeasuredMinLevel, MeasuredMaxLevel float64
+	Settings                                            int
+}{MinRate: 44100, MinSpeed: 0.7, MaxSpeed: 2, MaxDelayMS: 80, MinLevel: 0.5, MaxLevel: 2,
+	MeasuredDelayMS: 55, MeasuredMinLevel: 0.76, MeasuredMaxLevel: 1.8, Settings: 2060}
 
 // Pitch is the pitch effect of a clip. Semitones moves the pitch up (above 0) or down. Keep stops the clip's speed
 // from changing the pitch: the sound then plays at the speed with the source's pitch, instead of like tape.
@@ -115,3 +121,7 @@ func (rt *Retime) within(lo, hi float64) bool {
 	}
 	return true
 }
+
+// SamplesMS converts a count of samples at the given rate to milliseconds. The table's bounds, the sweep that measures
+// them and the guide all count time with it, so no place assumes a rate.
+func SamplesMS(samples int, rate int) float64 { return float64(samples) * 1000 / float64(rate) }

@@ -144,11 +144,14 @@ func schemaText() (string, error) {
 		"constant `speed` on the clip and plays it at that speed with the source's pitch; without it the pitch follows the speed like "+
 		"tape, and `semitones` is added to that. A speed ramp keeps tape pitch. `pitch` needs an audio rate of at least %d Hz and "+
 		"a clip whose speed is from %g to %g (a ramp's keys too), and works on at most %d seconds of sound. Inside those limits a "+
-		"0.3 s tone burst measured through the real filter moves at most %g ms, early or late, from where the same speed without "+
-		"pitch puts it, and its peak is %g to %g times the unpitched peak; short sound and sharp attacks are smeared. It gives "+
+		"0.3 s tone burst moves at most %g ms, early or late, from where the same speed without pitch puts it, and its peak is %g to %g "+
+		"times the unpitched peak; the measured worst case over %d settings was %g ms and %g to %g times, and short sound and sharp "+
+		"attacks are smeared. "+
+		"It gives "+
 		"`%s` for a shift of 5 semitones and `%s` for `keep` at speed 1.5. It needs an FFmpeg built with the `rubberband` filter "+
 		"(`ffmpeg -filters` lists it), and verify does not check the pitch of a clip with it.\n", lo, hi, lim.MinRate,
 		lim.MinSpeed, lim.MaxSpeed, project.MaxPitchSeconds, lim.MaxDelayMS, lim.MinLevel, lim.MaxLevel,
+		lim.Settings, lim.MeasuredDelayMS, lim.MeasuredMinLevel, lim.MeasuredMaxLevel,
 		compile.PitchFilter(1, (&project.Pitch{Semitones: 5}).Factor()), compile.PitchFilter(1.5, 1))
 	var gives []string
 	for _, m := range project.VideoDenoiseMethods {
