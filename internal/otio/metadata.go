@@ -67,6 +67,9 @@ func (b *builder) clipMetadata(c *project.PlacedClip, p part) (map[string]any, [
 			}
 			add(name, map[string]any{"key": c.Key})
 		}
+		if c.ShapeMask != nil {
+			add("shape_mask", map[string]any{"mask": c.ShapeMask})
+		}
 		if len(c.Opacity) > 0 {
 			add("opacity", map[string]any{"value": c.Opacity})
 		}

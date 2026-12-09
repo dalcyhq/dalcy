@@ -13,12 +13,15 @@ var OpNames = []string{OpRangeCut, OpLayerAdd}
 
 // EffectNames lists the supported effects in the order the guide shows them.
 var EffectNames = []string{
-	"transform", "opacity", "color", "curves", "lut", "balance", "vignette", "blur", "sharpen", "chroma_key", "luma_key", "stabilize",
+	"transform", "opacity", "color", "curves", "lut", "balance", "vignette", "blur", "sharpen", "chroma_key", "luma_key", "shape_mask", "stabilize",
 	"video_denoise", "fade_in", "fade_out", "audio_eq", "hum", "denoise", "compress", "pan",
 }
 
-// maskWindowFields are the fields of a window, which a garbage matte takes too.
+// maskWindowFields are the fields of a window, which a garbage matte and a shape mask take too.
 var maskWindowFields = []string{"shape", "x", "y", "w", "h", "feather"}
+
+// windowInvertFields are the fields of a window and `invert`, which a garbage matte and a shape mask take.
+var windowInvertFields = append(slices.Clone(maskWindowFields), "invert")
 
 // fieldSets lists the fields each effect and each nested mapping accepts. The resolver rejects any other field, and
 // `dalcy guide` prints these lists, so the guide and the check read one table. An effect that takes a bare value or a
@@ -35,6 +38,7 @@ var fieldSets = map[string][]string{
 	"sharpen":        {"amount", "size", "mask"},
 	"chroma_key":     {"color", "similarity", "softness", "spill", "garbage"},
 	"luma_key":       {"luma", "tolerance", "softness", "garbage"},
+	"shape_mask":     windowInvertFields,
 	"stabilize":      {"smoothing", "zoom"},
 	"video_denoise":  {"method", "strength"},
 	"fade_in":        {"length"},
@@ -48,7 +52,7 @@ var fieldSets = map[string][]string{
 	"mask":           {"qualifier", "window", "invert"},
 	"mask.qualifier": {"hue", "sat", "luma", "soft"},
 	"mask.window":    maskWindowFields,
-	"key.garbage":    append(slices.Clone(maskWindowFields), "invert"),
+	"key.garbage":    windowInvertFields,
 	"layer.color":    {"contrast", "gamma", "saturation"},
 }
 

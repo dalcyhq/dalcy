@@ -30,16 +30,16 @@ func KeyFilters(k *project.ClipKey) string {
 	return f.String()
 }
 
-// garbageFilter multiplies the alpha of the keyed picture, in the yuva420p KeyFilters ends in, by the matte of the key's
-// garbage window: the alpha plane is the only one changed, and the other planes are copied as they are. first is the clip
-// frame of the picture's first frame, which the window's keys are counted from, as for a mask. The matte is the one a mask
-// window draws, in the same output pixels.
-func (g *graph) garbageFilter(k *project.ClipKey, first int) string {
-	matte := g.matte(k.Garbage, first)
-	return fmt.Sprintf("geq=lum='lum(X,Y)':cb='cb(X,Y)':cr='cr(X,Y)':a='st(9,alpha(X,Y));%s*ld(9)/255'", matte)
+// matteAlpha multiplies the alpha of a picture in a yuva format by the matte of mask m, a window placed in output pixels
+// as a mask window is: the alpha plane is the only one changed, and the other planes are copied as they are. first is the
+// clip frame of the picture's first frame, which the window's keys are counted from. A key's garbage matte and a clip's
+// shape mask are both drawn by it.
+func (g *graph) matteAlpha(m *project.Mask, first int) string {
+	return fmt.Sprintf("geq=lum='lum(X,Y)':cb='cb(X,Y)':cr='cr(X,Y)':a='st(9,alpha(X,Y));%s*ld(9)/255'", g.matte(m, first))
 }
 
-// GarbageFilter returns the filter the render uses for a key's garbage matte on a timeline, for the guide to show.
-func GarbageFilter(tl *project.Timeline, k *project.ClipKey, first int) string {
-	return (&graph{tl: tl}).garbageFilter(k, first)
+// GarbageFilter returns the filter the render uses for a key's garbage matte, or a clip's shape mask, on a timeline, for
+// the guide to show.
+func GarbageFilter(tl *project.Timeline, m *project.Mask, first int) string {
+	return (&graph{tl: tl}).matteAlpha(m, first)
 }

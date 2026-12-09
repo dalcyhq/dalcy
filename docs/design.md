@@ -624,6 +624,7 @@ and its test. The first version has these:
 | `audio_eq` | `bands`: up to 8 of `type` (`highpass`, `lowpass`, `peak`), `freq` Hz, and for `peak` `gain` dB and `q` | `equalizer`, `highpass`, `lowpass` |
 | `chroma_key` | `color` (#RRGGBB), `similarity` (0.01 to 0.5, default 0.1), `softness` (0 to 0.5, default 0.05), `spill` (0 to 1, default 0), `garbage` | `chromakey`, `despill`, `geq` |
 | `luma_key` | `luma` (0 to 1), `tolerance` (0 to 1, default 0.1), `softness` (0 to 1, default 0.05), `garbage` | `lumakey`, `geq` |
+| `shape_mask` | `shape`, `x`, `y`, `w`, `h`, `feather`, `invert`: a window of the clip's own picture | `geq` on the alpha plane |
 | `stabilize` | `smoothing` (time, default 0.5s, at most 5s and 1000 frames), `zoom` (`auto`, or percent from 0 to 50) | `vidstabdetect`, `vidstabtransform` |
 | `hum` | `freq` (50 or 60), `harmonics` (1 to 8, default 4), `width` Q (5 to 100, default 30) | `bandreject`, one per multiple |
 | `denoise` | `method` (`fft`, default, or `nlm`), `strength` (0.01 to 1), `floor` dB (-80 to -20, default -50; `fft` only) | `afftdn`, `anlmdn` |
@@ -752,6 +753,21 @@ and gives the pixels inside the window the alpha the key left and the pixels out
 edge as wide as `feather`. The keys are counted from the clip's own frames, as a mask's are, so a cut or a part of a chunked
 render shows the window where the whole render has it. `key_coverage` measures the key without the matte, so a bad key is
 not hidden by a tight window. The matte is a rectangle or an ellipse; a shape drawn by hand is not taken.
+
+### Shape mask
+
+`shape_mask` cuts a clip's own picture to a window, so the layers below show through outside it: `shape_mask: {shape:
+ellipse, x: 460, y: 140, w: [{at: 0s, value: 1}, {at: 2s, value: 1000}], h: [{at: 0s, value: 1}, {at: 2s, value: 800}]}`
+is a circle that grows over the clip and reveals it. Its fields, the placement in output pixels, the keys counted in the
+clip's frames, `feather` and `invert` are those of a key's `garbage` matte, and it is drawn by the same `geq` on the alpha
+plane. The window has a size of at least one pixel, so a reveal starts from a one pixel window, and its edges move in whole
+pixels. The mask runs on the fitted picture after the clip's grades, which see an opaque picture, and before the bars, so
+bars and gaps stay transparent; `transform`, `opacity`, fades and transitions then act on what is left. The keys are counted
+from the clip's own frames, so a cut or a part of a chunked render shows the window where the whole render has it.
+
+`check` refuses `shape_mask` on a clip on the first video track, on an image, text or color clip, on a file with an alpha
+channel, and together with a key (a key takes `garbage` instead). A clip takes one. `verify` adds no measure of its own
+beyond `window_motion`, which draws the keyed window's matte from the expression the render uses and compares it with the keys.
 
 The key works on the clip's fitted picture, after the speed and the scale and before the bars and the grades, so the
 grades, `transform`, `opacity` and the fades act on the picture that is left, and the bars and gaps stay transparent. The
@@ -1018,7 +1034,7 @@ and writes JSON:
 | Key coverage | a keyed clip (`chroma_key` or `luma_key`) clears less than 2% or more than 98% of its picture at its first, middle or last frame (warning). The share is measured on the clip's source frames through the filters of the render. |
 | Hum | a clip with `hum` has a stretch of 1 s or more, outside its fades, not retimed, with no other clip's sound (stretches are what is left of the clip after every overlap) and starting after the notch has settled (twice `width`/(pi * `freq`) seconds into the source file), where the source's loudest notch band (Q 10) falls less than 10 dB in the render, or where the source has no hum (under -70 dB in every notch band), which means `freq` is wrong (warning). The clip's own `volume` is taken out of the fall. Without such a stretch the check passes and says so. Only projects with `hum` have this check. |
 | Grade effect | a `balance` or `vignette` on a media clip does not move the clip's middle frame: the corners do not fall by at least 2% of their share of the centre, or a colour of the zone moves the wrong way or by under 0.5 of 255 (warning). The effect is compared with the same frame without it, in the pixels of the zone. |
-| Window motion | a clip's keyed mask window has a compiled matte whose position (the middle of its box) or size, at the first, middle or last shown frame of the clip, is off the window its keys give by more than the raster step, or its keys all have one value (warning). Size is judged only where the window is at least 8 px on both sides; a thinner one reports "size not measured: window too thin" and only its position is judged. The matte is drawn from the expression the render uses, not read from the footage. |
+| Window motion | a clip's keyed mask or `shape_mask` window has a compiled matte whose position (the middle of its box) or size, at the first, middle or last shown frame of the clip, is off the window its keys give by more than the raster step, or its keys all have one value (warning). Size is judged only where the window is at least 8 px on both sides; a thinner one reports "size not measured: window too thin" and only its position is judged. The matte is drawn from the expression the render uses, not read from the footage. |
 | Sharpness | a `blur` does not lower, or a `sharpen` does not raise, the sharpness of the shown clip frame where the effect is strongest, or that frame has no detail (warning). Sharpness is the mean difference between neighbouring pixels of the frame fitted to the output size at its own aspect ratio, without padding. The effect goes through `compile.GradeFrame`, the graph the render uses, mask included. An unmasked effect must move it by 2% or more; a masked one only in the right direction. An effect with no shown frame, or a picture under 16x16 px, is reported as not measured (warning). Only clips of a video file are measured, and only the effect itself, not the render. |
 | Compress | a clip with the `compress` effect (a track's `compress` is not checked) that plays alone for 1 s or more has a spread of 100 ms RMS levels (95th minus 10th percentile) that is less than 1 dB under the source's over the same span (warning). Only blocks where the source is above -50 dB are measured, in both files. A source with none passes as not measured, and a span where the render is silent is left out. Spans under other sound, retimed clips, keyed volumes, ducked tracks, fades and programs with cuts are not measured. |
 | Loudness | `output.loudness` is set and the result is more than 1 LU away, or true peak is above -1 dB |

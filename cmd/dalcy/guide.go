@@ -144,9 +144,17 @@ func schemaText() (string, error) {
 		"whose outside the key clears. `invert: true` clears the inside instead. Its fields that take keyframes are the "+
 		"window's, %s; `feather` softens the edge inside the window. On a 1920x1080 picture, a rectangle at x 480, y 0, 960 by 1080 gives `%s`, which runs after the key's own "+
 		"filters and sets the alpha. The window must have a size and lie inside the output picture.\n",
-		backticked(project.WindowKeyedFields()), compile.GarbageFilter(&project.Timeline{Width: 1920, Height: 1080, FPS: 25}, &project.ClipKey{Garbage: &project.Mask{
+		backticked(project.WindowKeyedFields()), compile.GarbageFilter(&project.Timeline{Width: 1920, Height: 1080, FPS: 25}, &project.Mask{
 			Window: &project.Window{X: project.Curve{{Value: 480}}, Y: project.Curve{{Value: 0}}, W: project.Curve{{Value: 960}},
-				H: project.Curve{{Value: 1080}}}}}, 0))
+				H: project.Curve{{Value: 1080}}}}, 0))
+	fmt.Fprintf(&b, "\n`shape_mask` cuts a clip's own picture to a window and shows the layers below elsewhere. It works on a video "+
+		"file on an upper track, takes the fields of `key.garbage` (so `invert: true` cuts the inside out), and not together with "+
+		"a key. The window moves with the keys of %s, counted in the clip's frames, so `ellipse` with keys on `w` and `h` is a "+
+		"growing circle. It runs after the clip's grades and before the bars, with the same filter as the garbage matte, "+
+		"`%s` for a 960 by 1080 rectangle at x 480 on a 1920x1080 picture.\n",
+		backticked(project.WindowKeyedFields()), compile.GarbageFilter(&project.Timeline{Width: 1920, Height: 1080, FPS: 25},
+			&project.Mask{Window: &project.Window{X: project.Curve{{Value: 480}}, Y: project.Curve{{Value: 0}},
+				W: project.Curve{{Value: 960}}, H: project.Curve{{Value: 1080}}}}, 0))
 	fmt.Fprintf(&b, "\n## Title style\n\nA text clip's `style` takes the fields above. Sizes are in output pixels. "+
 		"`outline.width` is 1 to %d. `shadow.x` and `shadow.y` are -%d to %d, not both 0. `box.padding` is 0 to %d "+
 		"(default %d). `margin` is 0 to %d, the gap from the picture edge. The three colors take `#RRGGBB`, "+

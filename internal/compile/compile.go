@@ -557,12 +557,17 @@ func (g *graph) plainPiece(p piece, base bool, label string) {
 	if c.Key != nil {
 		scale += "," + KeyFilters(c.Key)
 		if c.Key.Garbage != nil {
-			scale += "," + g.garbageFilter(c.Key, p.from-c.Start)
+			scale += "," + g.matteAlpha(c.Key.Garbage, p.from-c.Start)
 		}
 	}
 	place := fmt.Sprintf("pad=%d:%d:-1:-1:%s,setsar=1,format=%s[%s]", tl.Width, tl.Height, bars, format, label)
+	// The shape mask comes after the grades, which then see an opaque picture, and before the bars, which stay as they are.
+	var shape string
+	if c.ShapeMask != nil {
+		shape = g.matteAlpha(c.ShapeMask, p.from-c.Start) + ","
+	}
 	if len(c.Grades) == 0 {
-		g.chain("%s,%s", scale, place)
+		g.chain("%s,%s%s", scale, shape, place)
 		return
 	}
 	// The picture is graded before the bars are added, so they stay as they are.
@@ -571,7 +576,7 @@ func (g *graph) plainPiece(p piece, base bool, label string) {
 	if base && c.Kind == project.ClipImage {
 		place = "format=rgba,premultiply=inplace=1," + place
 	}
-	g.chain("[%s]%s", graded, place)
+	g.chain("[%s]%s%s", graded, shape, place)
 }
 
 // sound builds one stream per track that has sound in the window and mixes them at their own levels. The mix has

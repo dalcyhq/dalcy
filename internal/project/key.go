@@ -151,31 +151,42 @@ func (r *resolver) garbage(tl *Timeline, p fieldPath, fields map[string]any, k *
 		return true
 	}
 	gp := p.child("garbage")
-	body, _ := raw.(map[string]any)
-	if len(body) == 0 {
-		r.d.errorf(CodeEffect, gp, "garbage takes the fields of a window and invert")
+	m, ok := r.invertWindow(tl, gp, raw, pc.Length(), "garbage")
+	if !ok {
 		return false
 	}
+	k.Garbage = m
+	return true
+}
+
+// invertWindow reads `{shape, x, y, w, h, feather, invert}`, the fields of a mask window and `invert`, of the effect
+// named name into a mask that has a window and nothing else. `invert: false` keeps the window's inside and clears the
+// rest, true clears the inside. A window has a size above 0 and lies inside the output picture, so none is empty.
+func (r *resolver) invertWindow(tl *Timeline, p fieldPath, raw any, length int, name string) (*Mask, bool) {
+	body, _ := raw.(map[string]any)
+	if len(body) == 0 {
+		r.d.errorf(CodeEffect, p, "%s takes the fields of a window and invert", name)
+		return nil, false
+	}
 	window := make(map[string]any, len(body))
-	for name, v := range body {
-		if name != "invert" {
-			window[name] = v
+	for field, v := range body {
+		if field != "invert" {
+			window[field] = v
 		}
 	}
 	m := &Mask{}
 	if v, set := body["invert"]; set {
 		var good bool
 		if m.Invert, good = v.(bool); !good {
-			r.d.errorf(CodeInvalid, gp.child("invert"), "write true or false")
-			return false
+			r.d.errorf(CodeInvalid, p.child("invert"), "write true or false")
+			return nil, false
 		}
 	}
 	var ok bool
-	if m.Window, ok = r.window(tl, gp, window, pc.Length()); !ok {
-		return false
+	if m.Window, ok = r.window(tl, p, window, length); !ok {
+		return nil, false
 	}
-	k.Garbage = m
-	return true
+	return m, true
 }
 
 // keyNumber reads the constant value of a key field into to when the field is present, and says why it is wrong when it
@@ -218,6 +229,8 @@ func (r *resolver) keyable(p fieldPath, name string, pc *PlacedClip) bool {
 // noKeyClash refuses the effects a key does not work with.
 func (r *resolver) noKeyClash(p fieldPath, pc *PlacedClip) bool {
 	switch {
+	case pc.Key != nil && pc.ShapeMask != nil:
+		r.d.errorf(CodeEffect, p, "clip %s has a key and a shape_mask; give the key a `garbage` matte instead", pc.Name())
 	case pc.Key == nil:
 		return true
 	case pc.Stabilize != nil:
@@ -239,13 +252,17 @@ func hasMaskedGrade(pc *PlacedClip) bool {
 	return false
 }
 
-// noBaseKey refuses a key on the first video track: nothing is below it to show through.
+// noBaseKey refuses a key or a shape mask on the first video track: nothing is below it to show through.
 func (r *resolver) noBaseKey(tp fieldPath, t Track, pt *PlacedTrack) {
 	for j, raw := range t.Clips {
 		for _, c := range pt.Clips {
-			if c.Key != nil && c.ID == raw.ID && c.Path == tp.child("clips").index(j).String() {
+			name := "key"
+			if c.Key == nil {
+				name = "shape_mask"
+			}
+			if (c.Key != nil || c.ShapeMask != nil) && c.ID == raw.ID && c.Path == tp.child("clips").index(j).String() {
 				r.d.errorf(CodeEffect, tp.child("clips").index(j).child("effects"),
-					"clip %s has a key on the first video track; a key shows the layers below, so put the clip on an upper track", c.Name())
+					"clip %s has a %s on the first video track; a %s shows the layers below, so put the clip on an upper track", c.Name(), name, name)
 			}
 		}
 	}

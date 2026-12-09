@@ -29,8 +29,12 @@ func (r *Report) checkWindows(ctx context.Context, tools *ffmpeg.Tools, tl *proj
 	keyed, odd, notes := 0, []string{}, []string{}
 	for _, t := range tl.Tracks {
 		for _, c := range t.Clips {
+			masks := []*project.Mask{c.ShapeMask}
 			for _, gr := range c.Grades {
-				if gr.Mask == nil || gr.Mask.Window == nil || !gr.Mask.Window.Keyed() {
+				masks = append(masks, gr.Mask)
+			}
+			for _, mk := range masks {
+				if mk == nil || mk.Window == nil || !mk.Window.Keyed() {
 					continue
 				}
 				frames := shown(tl, c)
@@ -38,7 +42,7 @@ func (r *Report) checkWindows(ctx context.Context, tools *ffmpeg.Tools, tl *proj
 					continue
 				}
 				keyed++
-				w := gr.Mask.Window
+				w := mk.Window
 				if !w.Moves() {
 					odd = append(odd, fmt.Sprintf("clip %s: the keys of its window all have the same value, so the window does not change", c.Name()))
 				}
