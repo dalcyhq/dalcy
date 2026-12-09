@@ -111,7 +111,7 @@ func renderFrame(ctx context.Context, tools *ffmpeg.Tools, tl *project.Timeline,
 	if err != nil {
 		return nil, fmt.Errorf("failed to measure a blend: %w", err)
 	}
-	defer os.RemoveAll(dir)
+	defer func() { _ = os.RemoveAll(dir) }()
 	file := filepath.Join(dir, "graph.txt")
 	if err := os.WriteFile(file, []byte(graph), 0o600); err != nil {
 		return nil, fmt.Errorf("failed to measure a blend: %w", err)
