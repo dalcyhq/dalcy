@@ -107,7 +107,8 @@ func soundText() (string, error) {
 		"measured, and a span that is silent in every channel gives `measured: false` with exit 0.\n"+
 		"- Without a file the sound is the timeline's mix before `output.loudness` and `output.limiter`, so levels "+
 		"differ from the render's by that gain. With a file it is that file's first audio stream, so run it on a "+
-		"render to see what the render holds. A range in frames needs the project; a file takes seconds.\n"+
+		"render to see what the render holds. A range in frames needs the project; a file takes seconds. In a file, time zero is the first sample of its audio "+
+		"stream, which may be later than the start of its picture.\n"+
 		"- The span is %g to %g seconds long and ends by %gs, and it must lie inside the sound. `--top` is %d to %d Hz. "+
 		"A request outside these limits exits 1 before ffmpeg runs. A project or file with no sound exits 1.\n"+
 		"- The pictures go to `.dalcy/preview/`, named by the range and `--top`. The command exits 1 rather than "+
