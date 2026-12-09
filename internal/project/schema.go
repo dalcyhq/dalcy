@@ -13,7 +13,7 @@ var OpNames = []string{OpRangeCut, OpLayerAdd}
 
 // EffectNames lists the supported effects in the order the guide shows them.
 var EffectNames = []string{
-	"transform", "opacity", "color", "curves", "lut", "balance", "vignette", "chroma_key", "luma_key", "stabilize", "fade_in",
+	"transform", "opacity", "color", "curves", "lut", "balance", "vignette", "chroma_key", "luma_key", "stabilize", "video_denoise", "fade_in",
 	"fade_out", "audio_eq", "hum", "denoise",
 }
 
@@ -31,6 +31,7 @@ var fieldSets = map[string][]string{
 	"chroma_key":     {"color", "similarity", "softness", "spill"},
 	"luma_key":       {"luma", "tolerance", "softness"},
 	"stabilize":      {"smoothing", "zoom"},
+	"video_denoise":  {"method", "strength"},
 	"fade_in":        {"length"},
 	"fade_out":       {"length"},
 	"audio_eq":       {"bands"},

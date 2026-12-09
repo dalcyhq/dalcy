@@ -337,7 +337,7 @@ transition between them with `in_offset` 0 and `out_offset` `L`. The outgoing cl
 its handle. Every item then sits where dalcy places it, and the track keeps its length.
 
 OTIO has no field for color, curves, lookup tables and masks, `transform`, `opacity`, fades, keyframes, `volume`,
-`audio_eq`, `hum`, `denoise`, `stabilize`, `chroma_key` and `luma_key`. The export writes them under `metadata.dalcy` on the clip and prints one warning
+`audio_eq`, `hum`, `denoise`, `stabilize`, `video_denoise`, `chroma_key` and `luma_key`. The export writes them under `metadata.dalcy` on the clip and prints one warning
 for each clip that has some, and for each transition that is not a dissolve, to stderr; `--json` lists them as `warnings`. It adds no OTIO effect. The settings are written as parsed,
 with every field, so two different masks never give the same metadata. A track's `duck` is kept in the track's
 metadata and warned about the same way.
@@ -592,6 +592,7 @@ and its test. The first version has these:
 | `stabilize` | `smoothing` (time, default 0.5s, at most 5s and 1000 frames), `zoom` (`auto`, or percent from 0 to 50) | `vidstabdetect`, `vidstabtransform` |
 | `hum` | `freq` (50 or 60), `harmonics` (1 to 8, default 4), `width` Q (5 to 100, default 30) | `bandreject`, one per multiple |
 | `denoise` | `method` (`fft`, default, or `nlm`), `strength` (0.01 to 1), `floor` dB (-80 to -20, default -50; `fft` only) | `afftdn`, `anlmdn` |
+| `video_denoise` | `method` (`hqdn3d` by default, or `nlmeans`), `strength` (0.1 to 1, default 0.5) | `hqdn3d`, `nlmeans` |
 | `duck` (track) | `key` track name, `amount` dB (1 to 40), `attack` ms (default 20), `release` ms (default 400) | `compand`, `sidechaincompress` |
 | `filter` | raw ffmpeg filter text | inserted as written with a validation warning |
 
@@ -740,6 +741,23 @@ are not part of the key: they only change pass 2.
 over transparency), whose file has an alpha channel, that has a `speed` field, or that also has a masked grade (the
 mask window is placed on the fitted picture that stabilizing moves). `smoothing` and `zoom` must be finite numbers
 in range. Tracking, rolling-shutter repair and horizon lock are not done.
+
+### Video noise reduction
+
+`video_denoise` removes grain from an opaque video clip (`denoise` is the sound effect). `method` is `hqdn3d`, the
+default, which also averages over neighbouring frames, or `nlmeans`, which works on one frame and is slow: 20.5 s
+for 3 s of 540p. One `strength` from 0.1 to 1 sets the filter's own numbers through one table in the compiler, which
+`dalcy guide` prints. The filter runs on the fitted picture before `vidstabtransform`, the key, the grades and the
+bars. `hqdn3d` keeps state from frame to frame, so the clip's chain starts at its first frame and the piece is cut
+from the result, as for stabilizing; a part of a `--chunks` render or a piece cut by a `range.cut` shows the frames of
+the whole clip. `check` refuses a clip that is not a video file, whose file has an alpha channel, that has a `speed`
+field or that already has `video_denoise`. There is no motion compensation, so a strong setting on a moving shot can
+leave ghost trails. Verify's `noise` check builds the clip's picture with the function the render uses, so the two cannot differ (an
+`nlmeans` piece is cut before the filter, since it works on one frame). It measures grain (the mean deviation of the
+flattest fifth of 8x8 blocks) and edges (the mean of the steepest 2% of steps between 4x4 block means, down and
+across) at the clip's middle frame, on a 480x270 centre crop taken after the filter, with and without it. It warns when
+more than 90% of the grain stays, when less than 80% of the edges stay, or when the source has no grain to remove. A
+fitted picture below 16x16 is counted as too small to measure, the check says how many clips it measured, and the render goes on.
 
 ### Sound effects
 

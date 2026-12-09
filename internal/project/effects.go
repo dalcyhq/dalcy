@@ -127,7 +127,22 @@ type Effects struct {
 	Stabilize *Stabilize
 	// Key clears part of the clip's source picture before the grades, or is nil.
 	Key *ClipKey
+	// VideoDenoise removes grain from the clip's source picture before the key and the grades, or is nil.
+	VideoDenoise *VideoDenoise
 }
+
+// VideoDenoise holds the values of a `video_denoise` effect: Method is one of VideoDenoiseMethods, Strength runs from
+// MinVideoDenoise to 1.
+type VideoDenoise struct {
+	Method   string
+	Strength float64
+}
+
+// MinVideoDenoise is the weakest strength of a `video_denoise` effect.
+const MinVideoDenoise = 0.1
+
+// VideoDenoiseMethods are the methods of a `video_denoise` effect; the first is the default.
+var VideoDenoiseMethods = []string{"hqdn3d", "nlmeans"}
 
 // Stabilize holds the values of a `stabilize` effect. Smoothing is the number of frames on each side of a frame
 // that the camera path is averaged over. AutoZoom asks for the least zoom that keeps the moving picture inside the
@@ -417,6 +432,8 @@ func (r *resolver) effect(tl *Timeline, p fieldPath, name string, body any, pc *
 		return r.denoise(p, fields, pc)
 	case "stabilize":
 		return r.stabilize(tl, p, fields, pc)
+	case "video_denoise":
+		return r.videoDenoise(p, fields, pc)
 	case "chroma_key":
 		return r.chromaKey(p, fields, pc)
 	case "luma_key":
@@ -469,6 +486,45 @@ func (r *resolver) stabilize(tl *Timeline, p fieldPath, fields map[string]any, p
 	}
 	pc.Stabilize = s
 	return true
+}
+
+// videoDenoise reads the `video_denoise` effect: `method` (hqdn3d by default) and `strength` (0.5 by default).
+func (r *resolver) videoDenoise(p fieldPath, fields map[string]any, pc *PlacedClip) bool {
+	if !r.onlyFields(p, fields, fieldSets["video_denoise"]...) {
+		return false
+	}
+	switch {
+	case pc.Kind != ClipMedia || pc.Info == nil || pc.Info.Video == nil:
+		r.d.errorf(CodeEffect, p, "video_denoise needs a clip of a video file")
+	case pc.Info.Video.HasAlpha():
+		r.d.errorf(CodeEffect, p, "clip %s plays %s, which has an alpha channel (%s); video_denoise works on opaque video only",
+			pc.Name(), pc.Media, pc.Info.Video.PixFmt)
+	case pc.Retime != nil:
+		r.d.errorf(CodeEffect, p, "clip %s has a speed; video_denoise does not work on a retimed clip", pc.Name())
+	case pc.VideoDenoise != nil:
+		r.d.errorf(CodeEffect, p, "the clip already has video_denoise; a clip takes one")
+	default:
+		d := &VideoDenoise{Method: VideoDenoiseMethods[0], Strength: 0.5}
+		if v, set := fields["method"]; set {
+			m, _ := v.(string)
+			if !slices.Contains(VideoDenoiseMethods, m) {
+				r.d.errorf(CodeEffect, p.child("method"), "write one of %s", strings.Join(VideoDenoiseMethods, ", "))
+				return false
+			}
+			d.Method = m
+		}
+		if v, set := fields["strength"]; set {
+			s, good := number(v)
+			if !good || math.IsNaN(s) || s < MinVideoDenoise || s > 1 {
+				r.d.errorf(CodeEffect, p.child("strength"), "write a strength from %g to 1", MinVideoDenoise)
+				return false
+			}
+			d.Strength = s
+		}
+		pc.VideoDenoise = d
+		return true
+	}
+	return false
 }
 
 func (r *resolver) color(tl *Timeline, p fieldPath, fields map[string]any, length int) (Grade, bool) {
