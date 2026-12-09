@@ -123,6 +123,8 @@ type PlacedClip struct {
 	// which both clips play. Both are zero for a hard cut.
 	Transition string
 	Overlap    int
+	// Retime is the clip's speed, or nil to play at the speed of the source.
+	Retime *Retime
 	// Audio reports whether the clip plays the sound of its media.
 	Audio bool
 	// Volume is the level of that sound in dB; empty leaves it as it is.
@@ -134,7 +136,12 @@ type PlacedClip struct {
 }
 
 // Length returns the clip length in frames.
-func (c *PlacedClip) Length() int { return c.Out - c.In }
+func (c *PlacedClip) Length() int {
+	if c.Retime != nil {
+		return c.Retime.Frames
+	}
+	return c.Out - c.In
+}
 
 // End returns the timeline frame after the clip's last frame.
 func (c *PlacedClip) End() int { return c.Start + c.Length() }
@@ -572,6 +579,9 @@ func (r *resolver) sourceRange(tl *Timeline, kind string, p fieldPath, c Clip, p
 		return false
 	}
 	pc.Audio = pc.Info.Audio != nil && (c.Audio == nil || *c.Audio)
+	if c.Speed != nil && !r.speed(p.child("speed"), c.Speed, pc) {
+		return false
+	}
 	switch {
 	case !pc.Audio:
 	case kind == KindAudio:
@@ -605,8 +615,8 @@ func (r *resolver) fits(info *ffmpeg.MediaInfo, kind, name string) bool {
 // stillRange resolves an image, color or text clip, which has a `length` instead of a source range.
 func (r *resolver) stillRange(tl *Timeline, p fieldPath, c Clip, pc *PlacedClip) bool {
 	ok := true
-	if c.In != "" || c.Out != "" || c.Audio != nil {
-		r.d.errorf(CodeInvalid, p, "an image, color or text clip takes `length`, without `in`, `out` or `audio`")
+	if c.In != "" || c.Out != "" || c.Audio != nil || c.Speed != nil {
+		r.d.errorf(CodeInvalid, p, "an image, color or text clip takes `length`, without `in`, `out`, `audio` or `speed`")
 		ok = false
 	}
 	switch {

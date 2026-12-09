@@ -148,6 +148,13 @@ tracks:
   their own levels without dividing by the number of tracks.
 - **Linked sound.** A video clip whose media has sound plays that sound unless it says `audio: false`. `volume`
   on a video clip sets that sound's level.
+- **Speed.** `speed` on a media clip plays its `in`-`out` range faster (above 1) or slower (below 1). It is a
+  decimal from 0.1 to 16 with at most three places, so that it is an exact fraction p/q. Output frame j of the clip
+  shows source frame floor(j × p/q) of the range, so slow motion repeats frames and fast motion skips them; nothing is
+  blended. The clip lasts the fewest frames that reach the end of the range, ceil(F × q/p) for F source frames, and
+  placement, transitions, effects and keyframes use that length. Linked sound plays at the same speed, and its pitch
+  follows the speed. A clip's speed is part of the program before any op, so a `layer.add` and a `range.cut` count the retimed
+  frames and each frame keeps its source identity. An image, color or text clip takes no `speed`.
 - **Transitions.** `transition` on a clip blends it with the previous clip on the same track over `length`. The
   clip starts `length` earlier, so the track gets `length` shorter; later unpinned clips move earlier too. This is
   what ffmpeg's `xfade` and `acrossfade` do. `kind` is `dissolve` (a crossfade), `wipeleft`, `wiperight`,
@@ -490,6 +497,22 @@ matte follows. A mask works on video and color clips; an image or text clip has 
 convert, and `check` refuses it. `feather` is a distance in pixels from the edge, found to first order for an ellipse. A draft scales
 the finished picture, so its edges are the full picture's edges scaled.
 
+### Speed
+
+A retimed clip's chain keeps the source frames its piece needs (`trim`), gives each source frame k the output slot
+`ceil(k × q/p)` with `setpts`, and lets `fps=round=down` do the rest: it keeps the last frame that lands in a slot and
+repeats the last frame into a slot with none, which is source frame floor(j × p/q) at output frame j. `tpad` repeats
+the last frame to the end of the piece. A piece cut from a clip therefore shows the frames the whole clip does.
+
+The sound of exactly the clip's source range is read as if its sample rate were the output rate times the speed
+(`asetrate`) and resampled to the output rate (`aresample`), with silence after the range so that the resampler gives out its last stretch, cut to the range's length and then padded or cut to the clip's exact sample count. Sound
+plays like tape: its pitch follows the speed, and its length is the range's divided by the speed, whatever the length of
+the range. No sound from outside the range is read. Pitch-preserving time stretch (`atempo` loses the end of short
+inputs and fails some renders on the pinned FFmpeg) is a later task. The sound effects, fades and volume that follow
+count samples of the retimed clip. `verify` does not compare a retimed clip's sound with the source at equal times, so
+it gives no silence warning for it. A word that a caption takes from the clip's media is kept only where it starts
+before the source out point, even when the rounded-up last frame of the clip lasts past it.
+
 ### Sound effects
 
 `audio_eq` and `denoise` work on the clip's sound, on a video clip (its linked sound) or an audio clip, and are
@@ -753,7 +776,7 @@ pass in CI.
 10. **Audio finishing.** `audio_eq`, `denoise`, `duck`, two-pass loudness. *Owner sees:* the edit with music
     that dips under speech and a measured -16 LUFS.
 
-After task 10, in order of expected use: qualifiers, keying, speed and speed
+After task 10, in order of expected use: qualifiers, keying, speed
 ramps, stabilizing, input seeking for long sources (checked frame by frame against decoding from the start),
 chunked rendering for long timelines, `dalcy ask` (if chosen), OTIO export, external
 tracking and mattes.

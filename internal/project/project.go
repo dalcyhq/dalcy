@@ -127,6 +127,8 @@ type Clip struct {
 	Out   string `yaml:"out"`
 	At    string `yaml:"at"`
 	Audio *bool  `yaml:"audio"`
+	// Speed is how fast a media clip plays, such as 0.5 or 2; the default is 1.
+	Speed any `yaml:"speed"`
 	// Length and Color describe image and color clips.
 	Length string `yaml:"length"`
 	Color  string `yaml:"color"`

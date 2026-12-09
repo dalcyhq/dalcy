@@ -32,6 +32,8 @@ type checkClip struct {
 	Start      int    `json:"start_frame"`
 	End        int    `json:"end_frame"`
 	Audio      bool   `json:"audio"`
+	// Speed is P/Q of a retimed clip, which then lasts End-Start frames for the In-Out source frames.
+	Speed string `json:"speed,omitempty"`
 }
 
 type checkResult struct {
@@ -110,7 +112,11 @@ func (a *app) check(ctx context.Context) int {
 				if len(c.Volume) == 1 {
 					volume = c.Volume[0].Value
 				}
-				res.Clips = append(res.Clips, checkClip{
+				var speed string
+				if c.Retime != nil {
+					speed = fmt.Sprintf("%d/%d", c.Retime.P, c.Retime.Q)
+				}
+				res.Clips = append(res.Clips, checkClip{Speed: speed,
 					Track: i, ID: c.ID, Path: c.Path, Kind: string(c.Kind), Media: c.Media, Volume: volume,
 					Transition: c.Transition, Overlap: c.Overlap,
 					In: c.In, Out: c.Out, Start: c.Start, End: c.End(), Audio: c.Audio,
