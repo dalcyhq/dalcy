@@ -183,8 +183,9 @@ func schemaText() (string, error) {
 	}
 	fmt.Fprintf(&b, "\nThe picture's fitted size is measured by one scale of the file's first frame with the render's own filter, so "+
 		"a source with a pixel aspect ratio or a rotation is measured as it is rendered. That is the size of every frame only "+
-		"if the picture never changes: when anything in the list below changes between frames of a file, FFmpeg rebuilds its "+
-		"filters and counts frames again. In runs on real MP4 files whose frames changed at frame 48, a smooth clip ending "+
+		"if the picture never changes: when one of the five measured members in the list below changes between frames of a "+
+		"file, FFmpeg rebuilds its filters and counts frames again. A change of pixel aspect ratio did not lose frames in an "+
+		"earlier run, and is compared anyway. In runs on real MP4 files whose frames changed at frame 48, a smooth clip ending "+
 		"at frame 48 came out 81 frames for 80, a clip across the change rendered 50 of 96 frames, and a clip from the change "+
 		"on rendered 0 of 48 (5 of 48 for the range change, which starts 2 frames early), the same for every measured member "+
 		"below, and a plain clip behaves the same way. So `smooth` decodes every frame of the file, which is why the file may "+
