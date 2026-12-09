@@ -305,8 +305,16 @@ func (g *graph) plainPiece(p piece, base bool, label string) {
 		if p.clip != nil {
 			color = "0x" + strings.TrimPrefix(p.clip.Color, "#")
 		}
+		source := label
+		if p.clip != nil && len(p.clip.Grades) > 0 {
+			source = label + "_src"
+		}
 		g.chain("color=c=%s:s=%dx%d:r=%d,format=%s,trim=end_frame=%d,setpts=PTS-STARTPTS,setsar=1[%s]",
-			color, tl.Width, tl.Height, tl.FPS, format, frames, label)
+			color, tl.Width, tl.Height, tl.FPS, format, frames, source)
+		if source != label {
+			graded := g.grade(p.clip, source, label, p.from-p.clip.Start, frames, !base)
+			g.chain("[%s]format=%s[%s]", graded, format, label)
+		}
 		return
 	}
 
@@ -328,9 +336,17 @@ func (g *graph) plainPiece(p piece, base bool, label string) {
 			head += "format=yuva420p,"
 		}
 	}
-	g.chain("[%d:v:0]%sscale=%d:%d:force_original_aspect_ratio=decrease:force_divisible_by=2:reset_sar=1,"+
-		"pad=%d:%d:-1:-1:%s,setsar=1,format=%s[%s]",
-		g.input(c), head, tl.Width, tl.Height, tl.Width, tl.Height, bars, format, label)
+	scale := fmt.Sprintf("[%d:v:0]%sscale=%d:%d:force_original_aspect_ratio=decrease:force_divisible_by=2:reset_sar=1",
+		g.input(c), head, tl.Width, tl.Height)
+	place := fmt.Sprintf("pad=%d:%d:-1:-1:%s,setsar=1,format=%s[%s]", tl.Width, tl.Height, bars, format, label)
+	if len(c.Grades) == 0 {
+		g.chain("%s,%s", scale, place)
+		return
+	}
+	// The picture is graded before the bars are added, so they stay as they are.
+	g.chain("%s[%s_src]", scale, label)
+	graded := g.grade(c, label+"_src", label, p.from-c.Start, frames, !base || c.Kind == project.ClipImage)
+	g.chain("[%s]%s", graded, place)
 }
 
 // sound builds one stream per track that has sound in the window and mixes them at their own levels. The mix has

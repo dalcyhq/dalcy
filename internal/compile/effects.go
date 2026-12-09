@@ -108,26 +108,30 @@ func (g *graph) effectPiece(p piece, base bool, label string) {
 		"setsar=1,format=%s[%s]", label, label, tl.Width, w, x, tl.Height, h, y, format, label)
 }
 
-// alpha appends the filters that set how much of the clip is seen. colorchannelmixer takes a number, not an
-// expression, so a changing value is sent to it frame by frame.
+// alpha appends the filters that set how much of the clip is seen.
 func (g *graph) alpha(chain *strings.Builder, c *project.PlacedClip, label string, first, frames int) {
 	if len(c.Opacity) == 0 && c.FadeIn == 0 && c.FadeOut == 0 {
 		return
 	}
-	start := opacityAt(c, first)
+	chain.WriteString("format=rgba,")
+	g.sent(chain, "colorchannelmixer@"+label, "aa", frames, func(n int) float64 { return opacityAt(c, first+n) })
+}
+
+// sent appends a filter, named so that commands reach only it, whose option takes a number and not an expression: a
+// changing value is sent to it frame by frame.
+func (g *graph) sent(chain *strings.Builder, filter, option string, frames int, value func(int) float64) {
+	start := value(0)
 	var commands []string
 	previous := start
-	name := "colorchannelmixer@" + label
 	for n := 1; n < frames; n++ {
-		if v := opacityAt(c, first+n); v != previous {
+		if v := value(n); v != previous {
 			// The command is due before its frame arrives.
-			commands = append(commands, fmt.Sprintf("%.6f %s aa %.4f", (float64(n)-0.5)/float64(g.tl.FPS), name, v))
+			commands = append(commands, fmt.Sprintf("%.6f %s %s %.4f", (float64(n)-0.5)/float64(g.tl.FPS), filter, option, v))
 			previous = v
 		}
 	}
-	chain.WriteString("format=rgba,")
 	if len(commands) > 0 {
 		fmt.Fprintf(chain, "sendcmd=c='%s',", strings.Join(commands, ";"))
 	}
-	fmt.Fprintf(chain, "%s=aa=%.4f,", name, start)
+	fmt.Fprintf(chain, "%s=%s=%.4f,", filter, option, start)
 }

@@ -1,6 +1,8 @@
 package project
 
 import (
+	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
@@ -59,6 +61,26 @@ func (c Curve) At(frame float64) float64 {
 	return c[len(c)-1].Value
 }
 
+// Grade is one color change of a clip's source picture. Exactly one of Color, Curves and LUT is set.
+type Grade struct {
+	Color  *Color
+	Curves []Channel
+	// LUT is a 3D lookup table file, relative to Timeline.Dir unless absolute.
+	LUT string
+}
+
+// Color holds the values of a `color` effect; an empty curve leaves that property as it is. Exposure is in stops,
+// Temperature in kelvin; Contrast, Saturation and Gamma are 1 when unchanged.
+type Color struct {
+	Exposure, Contrast, Saturation, Gamma, Temperature Curve
+}
+
+// Channel is the tone curve of one channel (`master`, `red`, `green` or `blue`) through points from 0 to 1.
+type Channel struct {
+	Name   string
+	Points [][2]float64
+}
+
 // Effects are the picture changes and fades of a clip.
 type Effects struct {
 	// X and Y move the picture, in pixels, from its resting place. Scale multiplies its fitted size and Rotate turns it
@@ -68,6 +90,8 @@ type Effects struct {
 	Opacity Curve
 	// FadeIn and FadeOut are lengths in frames, of both picture and sound.
 	FadeIn, FadeOut int
+	// Grades are applied to the source picture in this order.
+	Grades []Grade
 }
 
 // Transformed reports whether the clip's picture is moved, resized or turned.
@@ -116,6 +140,11 @@ var (
 	degrees = valueKind{read: number, min: -36000, max: 36000, want: "a number of degrees"}
 	opacity = valueKind{read: number, min: 0, max: 1, want: "a number from 0 to 1"}
 	level   = valueKind{read: decibels, min: -200, max: 40, want: "decibels up to 40dB, such as -12dB"}
+
+	stops  = valueKind{read: number, min: -3, max: 3, want: "a number of stops from -3 to 3"}
+	amount = valueKind{read: number, min: 0, max: 3, want: "a number from 0 to 3, where 1 changes nothing"}
+	gamma  = valueKind{read: number, min: 0.1, max: 10, want: "a number from 0.1 to 10, where 1 changes nothing"}
+	kelvin = valueKind{read: number, min: 1000, max: 40000, want: "a temperature in kelvin from 1000 to 40000"}
 )
 
 // curve reads a value or a list of `{at, value, ease}` keys for a clip of the given length.
@@ -206,7 +235,7 @@ func (r *resolver) effects(tl *Timeline, trackKind string, p fieldPath, c Clip, 
 				continue
 			}
 			seen[name] = struct{}{}
-			if trackKind == KindAudio && (name == "transform" || name == "opacity") {
+			if trackKind == KindAudio && name != "fade_in" && name != "fade_out" {
 				r.d.errorf(CodeEffect, ep, "%s changes the picture; an audio track has none", name)
 				ok = false
 				continue
@@ -241,6 +270,12 @@ func (r *resolver) effect(tl *Timeline, p fieldPath, name string, body any, pc *
 		}
 	case "opacity":
 		pc.Opacity, ok = r.curve(tl, p, body, opacity, pc.Length())
+	case "color":
+		return r.color(tl, p, fields, pc)
+	case "curves":
+		return r.toneCurves(p, fields, pc)
+	case "lut":
+		return r.lut(p, fields, pc)
 	case "fade_in", "fade_out":
 		if !r.onlyFields(p, fields, "length") {
 			return false
@@ -260,8 +295,93 @@ func (r *resolver) effect(tl *Timeline, p fieldPath, name string, body any, pc *
 			pc.FadeOut = length
 		}
 	default:
-		r.d.errorf(CodeEffect, p, "unknown effect %q; use transform, opacity, fade_in or fade_out", name)
+		r.d.errorf(CodeEffect, p, "unknown effect %q; use transform, opacity, color, curves, lut, fade_in or fade_out", name)
 		return false
 	}
 	return ok
+}
+
+func (r *resolver) color(tl *Timeline, p fieldPath, fields map[string]any, pc *PlacedClip) bool {
+	if len(fields) == 0 || !r.onlyFields(p, fields, "exposure", "contrast", "saturation", "gamma", "temperature") {
+		if len(fields) == 0 {
+			r.d.errorf(CodeEffect, p, "color takes exposure, contrast, saturation, gamma or temperature")
+		}
+		return false
+	}
+	var c Color
+	ok := true
+	for _, f := range []struct {
+		name string
+		kind valueKind
+		to   *Curve
+	}{{"exposure", stops, &c.Exposure}, {"contrast", amount, &c.Contrast}, {"saturation", amount, &c.Saturation},
+		{"gamma", gamma, &c.Gamma}, {"temperature", kelvin, &c.Temperature}} {
+		if v, set := fields[f.name]; set {
+			var good bool
+			*f.to, good = r.curve(tl, p.child(f.name), v, f.kind, pc.Length())
+			ok = ok && good
+		}
+	}
+	pc.Grades = append(pc.Grades, Grade{Color: &c})
+	return ok
+}
+
+var channels = []string{"master", "red", "green", "blue"}
+
+func (r *resolver) toneCurves(p fieldPath, fields map[string]any, pc *PlacedClip) bool {
+	if len(fields) == 0 || !r.onlyFields(p, fields, channels...) {
+		if len(fields) == 0 {
+			r.d.errorf(CodeEffect, p, "curves takes master, red, green or blue")
+		}
+		return false
+	}
+	var out []Channel
+	for _, name := range channels {
+		v, set := fields[name]
+		if !set {
+			continue
+		}
+		list, _ := v.([]any)
+		points := make([][2]float64, 0, len(list))
+		for _, item := range list {
+			pair, _ := item.([]any)
+			if len(pair) != 2 {
+				break
+			}
+			x, xok := number(pair[0])
+			y, yok := number(pair[1])
+			if !xok || !yok || x < 0 || x > 1 || y < 0 || y > 1 || len(points) > 0 && x <= points[len(points)-1][0] {
+				break
+			}
+			points = append(points, [2]float64{x, y})
+		}
+		if len(list) < 2 || len(points) != len(list) {
+			r.d.errorf(CodeEffect, p.child(name), "write two or more [in, out] points from 0 to 1, with `in` rising")
+			return false
+		}
+		out = append(out, Channel{Name: name, Points: points})
+	}
+	pc.Grades = append(pc.Grades, Grade{Curves: out})
+	return true
+}
+
+func (r *resolver) lut(p fieldPath, fields map[string]any, pc *PlacedClip) bool {
+	if !r.onlyFields(p, fields, "file") {
+		return false
+	}
+	file, _ := fields["file"].(string)
+	if file == "" {
+		r.d.errorf(CodeRequired, p.child("file"), "lut takes a `file`, such as a .cube table")
+		return false
+	}
+	full := file
+	if !filepath.IsAbs(full) {
+		full = filepath.Join(r.dir, full)
+	}
+	if st, err := os.Stat(full); err != nil || !st.Mode().IsRegular() {
+		r.d.errorf(CodeMediaFile, p.child("file"), "lookup table %s is not a readable file", full)
+		return false
+	}
+	pc.Grades = append(pc.Grades, Grade{LUT: filepath.Clean(file)})
+	return true
 }
