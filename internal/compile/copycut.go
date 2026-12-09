@@ -182,7 +182,7 @@ func copyClip(tl *project.Timeline) (*project.PlacedClip, *CopyRefusal) {
 	switch {
 	case c.Kind != project.ClipMedia:
 		return nil, &CopyRefusal{CopyTracks, fmt.Sprintf("clip %s is a %s clip, not a video file", c.Name(), c.Kind)}
-	case !c.Effects.None() || len(c.Volume) > 0 || c.Transition != "":
+	case !c.None() || len(c.Volume) > 0 || c.Transition != "":
 		return nil, &CopyRefusal{CopyEffects, fmt.Sprintf("clip %s has an effect, volume or transition", c.Name())}
 	case len(tl.Steps) > 0 || tl.Captions != nil || t.Duck != nil || t.Compress != nil || t.Blend != "":
 		return nil, &CopyRefusal{CopyEffects, "the project has ops, captions or a track setting"}
