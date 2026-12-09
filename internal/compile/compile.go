@@ -154,6 +154,9 @@ type piece struct {
 	clip *project.PlacedClip // nil for a gap
 	// from and to are timeline frames; to is not included.
 	from, to int
+	// blends is set for a clip that takes part in a transition anywhere on its track, whether or not the window
+	// shows the blend.
+	blends bool
 }
 
 // run is a piece, or several clips blended one into the next.
@@ -166,6 +169,14 @@ type run struct {
 // runs cuts a track to the window. A blend is built from its first frame, so the pieces of a run may reach outside
 // the window; the run is trimmed afterwards. The result has no gap after the last clip.
 func runs(t *project.PlacedTrack, w Window) []run {
+	// A clip blends when it has a transition or the next clip on the track has one into it.
+	blending := map[*project.PlacedClip]struct{}{}
+	for i, c := range t.Clips {
+		if c.Transition != "" {
+			blending[c] = struct{}{}
+			blending[t.Clips[i-1]] = struct{}{}
+		}
+	}
 	var clips []*project.PlacedClip
 	for _, c := range t.Clips {
 		if c.Start < w.To && c.End() > w.From {
@@ -178,7 +189,8 @@ func runs(t *project.PlacedTrack, w Window) []run {
 	var out []run
 	at := w.From
 	for i, c := range clips {
-		p := piece{clip: c, from: max(w.From, c.Start), to: min(w.To, c.End())}
+		_, mixes := blending[c]
+		p := piece{clip: c, from: max(w.From, c.Start), to: min(w.To, c.End()), blends: mixes}
 		if blends(i) {
 			p.from, p.to = c.Start, max(p.to, clips[i-1].End())
 		}
@@ -330,7 +342,17 @@ func (g *graph) videoRun(r run, base bool, label string) string {
 	fps := g.tl.FPS
 	seconds := func(frames int) float64 { return float64(frames) / float64(fps) }
 	first := r.pieces[0]
-	if len(r.pieces) == 1 {
+	if len(r.pieces) == 1 && first.blends {
+		// In a render with the blend, xfade takes 4:4:4 pictures, so FFmpeg converts the clip's 4:2:0 frames to 4:4:4
+		// and back, which changes their chroma, also for the frames outside the blend. A window without the blend
+		// makes the same conversion, so its frames are those of the full render.
+		g.videoPiece(first, base, label+"_p")
+		pair := "format=yuv444p,format=yuv420p"
+		if !base {
+			pair = strings.TrimSuffix(premultiply+restore, ",")
+		}
+		g.chain("[%s_p]%s[%s]", label, pair, label)
+	} else if len(r.pieces) == 1 {
 		g.videoPiece(first, base, label)
 	} else {
 		under := ""
