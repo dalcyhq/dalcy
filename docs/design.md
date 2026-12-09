@@ -481,7 +481,7 @@ repeats the last frame into a slot with none, which is source frame floor(j × p
 the last frame to the end of the piece. A piece cut from a clip therefore shows the frames the whole clip does.
 
 The sound of exactly the clip's source range is read as if its sample rate were the output rate times the speed
-(`asetrate`) and resampled to the output rate (`aresample`), then padded and cut to the clip's exact sample count. Sound
+(`asetrate`) and resampled to the output rate (`aresample`), with silence after the range so that the resampler gives out its last stretch, cut to the range's length and then padded or cut to the clip's exact sample count. Sound
 plays like tape: its pitch follows the speed, and its length is the range's divided by the speed, whatever the length of
 the range. No sound from outside the range is read. Pitch-preserving time stretch (`atempo` loses the end of short
 inputs and fails some renders on the pinned FFmpeg) is a later task. The sound effects, fades and volume that follow
