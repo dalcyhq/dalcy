@@ -175,18 +175,22 @@ func schemaText() (string, error) {
 		project.DefaultSharpSize,
 		compile.FocusFilter(project.Grade{Sharpen: &project.Sharpen{Amount: 1, Size: project.DefaultSharpSize}}, 0))
 	fmt.Fprintf(&b, "\n`smooth: true` on a media clip fills the frames a slowed clip would repeat with frames the interpolator "+
-		"makes from the two source frames around them, so a slow motion moves instead of stepping. It needs one constant "+
-		"`speed` from %g up to, not including, 1 with at most 2 decimal places, a clip of a video file on a video track, no "+
-		"`seek`, and a pixel format in %s (not 10-bit, not alpha). The clip may last at most %d output frames, and a longer "+
-		"one is refused before any render starts. The filter is `%s`. Time grows with output frames, not with source "+
-		"length: one interpolated frame is made for every output frame, so a second of output is the timeline's `fps` frames. "+
-		"On a 960x540 test clip each took about %d ms with 2 CPUs; the cost scales with the picture's pixels. A render that "+
-		"starts inside the clip, as `--chunks` does, makes the same frames as the whole render. Interpolation guesses: in "+
-		"a frame of a test clip made this way, moving numerals were smeared and small fast squares showed double edges. "+
-		"Fast motion and anything that is covered or uncovered between two source frames give such artifacts, and a scene "+
-		"cut inside the clip is not detected, so cut there and smooth each shot. dalcy makes no promise of quality and "+
-		"`verify` does not measure it: look at a sheet or a still.\n",
-		project.MinSmoothSpeed, backticked(project.SmoothFormats), project.MaxSmoothFrames,
+		"makes from the two source frames around them, so a slow motion moves instead of stepping. `check` and the render "+
+		"refuse it unless every one of these holds:\n")
+	for _, rule := range project.SmoothRules {
+		fmt.Fprintf(&b, "- %s: %s\n", rule.Name, rule.Limit)
+	}
+	fmt.Fprintf(&b, "\nThe picture's fitted size is measured by one scale of the file's first frame with the render's own filter, so "+
+		"a source with a pixel aspect ratio or a rotation is measured as it is rendered. The filter is `%s`. It detects a cut "+
+		"between two source frames by frame difference, at the `scd_threshold` in that text. In a run on a clip with a hard "+
+		"cut at speed 0.5, the frame made between the last frame of one shot and the first of the next repeated the last "+
+		"frame of the first shot; with detection off it was a blend of the two shots. A cut under the threshold is blended. "+
+		"Time grows with output frames: one interpolated frame is made for every output frame, so a second of output is the "+
+		"timeline's `fps` frames. On a 960x540 test clip each took about %d ms with 2 CPUs, and the cost scales with the "+
+		"picture's pixels. A render that starts inside the clip, as `--chunks` does, makes the same frames as the whole "+
+		"render. Interpolation guesses: in a frame of a test clip made this way, moving numerals were smeared and small fast "+
+		"squares showed double edges. Fast motion and anything covered or uncovered between two source frames give such "+
+		"artifacts. dalcy makes no promise of quality and `verify` does not measure it: look at a sheet or a still.\n",
 		compile.SmoothFilter(24), smoothMeasuredMs)
 	b.WriteString("\nA `compress` value is a number in this range, in dB for `threshold` and `makeup` and in ms for `attack` and " +
 		"`release`. A clip's effect and a track's `compress` field take the same values:")

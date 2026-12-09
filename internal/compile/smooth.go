@@ -8,9 +8,10 @@ import (
 )
 
 // SmoothOptions is the interpolator's option table: motion-compensated interpolation with adaptive overlapped blocks,
-// bidirectional motion search and variable block sizes. Frames are the inputs' own where a source frame falls on an
-// output frame.
-var SmoothOptions = []string{"mi_mode=mci", "mc_mode=aobmc", "me_mode=bidir", "vsbmc=1"}
+// bidirectional motion search and variable block sizes, and scene detection by frame difference. Where the detector
+// finds a cut between two source frames, the frames made between them repeat the first, so shots are not blended. A
+// source frame that falls on an output frame comes out as it is.
+var SmoothOptions = []string{"mi_mode=mci", "mc_mode=aobmc", "me_mode=bidir", "vsbmc=1", "scd=fdiff", "scd_threshold=10"}
 
 const (
 	// smoothMargin is the source frames kept on each side of the ones a piece shows, so the interpolator sees both

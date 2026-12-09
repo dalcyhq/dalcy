@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/dalcyhq/dalcy/internal/ffmpeg"
 	"github.com/dalcyhq/dalcy/internal/project"
 )
 
@@ -193,6 +194,13 @@ func checkWindow(tl *project.Timeline, w Window) error {
 		for _, c := range t.Clips {
 			if c.Stabilize != nil && c.Analysis == nil {
 				return fmt.Errorf("clip %s is stabilized but has no analysis", c.Name())
+			}
+			if !c.Smooth {
+				continue
+			}
+			// The render asks the rules the check asked, so it never builds a graph the interpolator refuses.
+			if why := project.SmoothRefusal(c); why != "" {
+				return fmt.Errorf("clip %s: smooth %s", c.Name(), why)
 			}
 		}
 	}
@@ -559,8 +567,7 @@ func (g *graph) plainPiece(p piece, base bool, label string) {
 	if c.Kind == project.ClipImage {
 		pic = g.input(c)
 	}
-	scale := fmt.Sprintf("[%d:v:0]%sscale=%d:%d:force_original_aspect_ratio=decrease:force_divisible_by=2:reset_sar=1",
-		pic, head, tl.Width, tl.Height)
+	scale := fmt.Sprintf("[%d:v:0]%s%s", pic, head, ffmpeg.FitFilter(tl.Width, tl.Height))
 	if after != "" {
 		scale += "," + strings.TrimSuffix(after, ",")
 	}

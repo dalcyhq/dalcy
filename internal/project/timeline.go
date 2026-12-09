@@ -151,6 +151,9 @@ type PlacedClip struct {
 	Retime *Retime
 	// Smooth is the clip's `smooth: true`: its retimed frames are interpolated, and Retime is a constant speed.
 	Smooth bool
+	// FitW and FitH are the size of the clip's picture after it is fitted to the output size, measured by the render's
+	// own scale; they are 0 when it was not measured.
+	FitW, FitH int
 	// Audio reports whether the clip plays the sound of its media.
 	Audio bool
 	// Volume is the level of that sound in dB; empty leaves it as it is.
@@ -748,7 +751,7 @@ func (r *resolver) sourceRange(tl *Timeline, kind string, p fieldPath, c Clip, p
 	if c.Speed != nil && !r.speed(tl, p.child("speed"), c.Speed, pc) {
 		return false
 	}
-	if c.Smooth && !r.smooth(p.child("smooth"), kind, c, pc) {
+	if c.Smooth && !r.smooth(tl, p.child("smooth"), kind, pc) {
 		return false
 	}
 	switch {
