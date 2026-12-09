@@ -138,6 +138,30 @@ layers for a final pass over rearranged bare clips. An optimizer must preserve t
 repeats, insertions, moves and blends. `check`, plan, apply/reload, still, range, full render and replay all
 use this evaluator.
 
+### IDs when an edit divides an instance
+
+Every operation uses the same rule when it splits a placed clip, including implicit splits at an insert,
+cut, move source or destination, or retime boundary. Partition the affected input instance at the edit
+boundaries. Keep one placed instance per surviving piece, even if two pieces become adjacent again.
+Use the *input* timeline order to name pieces before placing them in output order. The earliest surviving
+piece keeps the input ID. A whole-instance move or retime keeps its ID. An identity operation creates no
+pieces. Skipped or repeated samples inside a retimed piece follow its sampling map and create no new IDs.
+
+Reserve all IDs already used in the project and all fresh IDs supplied by this operation first. Give
+each additional surviving piece the lowest unused positive `clip-N`, visiting input tracks in file order,
+then instances in placement order (file order breaks ties), then pieces in input-time order. An explicit
+`clip.split.right_id` supplies the right piece's reserved ID in place of an allocation. Never reuse a
+discarded ID. Layer wrappers keep their layer ID across all these pieces. Filter implementation details,
+such as cropping a patch or sampling transition arms, do not split placed instances.
+
+Each step reports the parent ID, input subrange, result ID and output placement for each piece. The next
+operation can target any result ID immediately. Record this mapping in the accepted replay step, recompute
+it on reload or replay and reject a replay mismatch. Batch boundaries never reset the allocator.
+
+For example, with only `A` on [0s,10s), inserting a two-second clip `X` at 4s gives `A` on [0s,4s),
+`X` on [4s,6s) and `clip-1` on [6s,12s). The next instruction
+`{"op":"clip.move","id":"clip-1","track":"main","before":"A"}` gives `clip-1, A, X`; only the tail of A moved.
+
 ### Edits to the whole program
 
 - **Range cut.** `range.cut {from,to}` ripple-deletes [a,b) on every track, including linked sound, independent
@@ -178,8 +202,7 @@ using the declared transition or reject it. Use these rules to carry the *curren
   must identify exactly one such boundary; a timeline `at` selects the current occurrence. The left keeps
   its ID, pin and incoming transition. The right gets a fresh ID and follows the left. Partition source ranges
   and layer fragments without changing any output sample or restarting an animation. B at [10,22), split at
-  16f, becomes [10,16) and [16,22). A global cut can split many instances; assign right-piece IDs in track/file
-  order using the same lowest-unused allocator and record them. The first surviving piece keeps the original ID.
+  16f, becomes [10,16) and [16,22). Use the same fragment ID rule as for implicit splits.
 - **Trim.** Shortening a head or tail discards its current samples, including their effects. Reposition
   survivors using the clip’s placement. Extending into unused source adds fresh samples with the clip’s
   source-local processing. An earlier time-range layer does not grow into the extension. Trim followed by
@@ -268,6 +291,7 @@ Additional cases exercise edits where a single saved interval would lose informa
 | Sequence | Required check |
 |---|---|
 | Insert fresh X between two graded frames B and C; move C away | Both B and C retain the grade, X stays fresh, and the gap between B and C stays clear. |
+| Insert X into A at 4s, then move only the generated right piece before A | Require the IDs, placement and source ranges in the example above, in one batch, after saving and reloading between steps, and on replay. |
 | Grade, split a pinned clip, trim, re-extend from source | Split preserves all pixels and the pin on the left. Trim removes coverage. Added handle frames are fresh. |
 | Grade then retime at 1/2 and 2/1 speed | Compare each sampled source frame and grade using the specified floor map. Test duplicate and skipped frames. |
 | Grade only an outgoing region then dissolve; swap the operation order | Compare each blended pixel with a reference processing the selected arm or the finished blend, respectively. |

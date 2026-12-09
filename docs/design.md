@@ -548,7 +548,8 @@ pass in CI.
    a grayscale layer over [28s,34s) and cut [30s,32s). Reverse the two operations in a second project.
    Both outputs must contain 912 frames with identical source identities. Require 96 versus 144 graded frames,
    and different pixels exactly on [768,816). Test batch boundaries and the [other edit cases](layering.md#acceptance-tests).
-   Compare a rectangle across clips, transition arms and upper titles, its inside/outside pixels and linked sound.
+   Insert X inside A, then move the generated right piece by ID. Require identical IDs, source frames and
+   placements in one batch, across save/reload and on replay. Compare a rectangle across clips, transition arms and upper titles, its inside/outside pixels and linked sound.
    Check a pinned split at 10f/16f/22f, layer input changes at unchanged bounds, and missing IDs assigned without
    changing rendered frames. Compare drafts to identically downscaled controls with rectangle edges inside draft
    pixels. Check empty coverage after deletion, video bounds with audio tails, isolated artifacts, stale and
