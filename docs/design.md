@@ -337,7 +337,7 @@ transition between them with `in_offset` 0 and `out_offset` `L`. The outgoing cl
 its handle. Every item then sits where dalcy places it, and the track keeps its length.
 
 OTIO has no field for color, curves, lookup tables and masks, `transform`, `opacity`, fades, keyframes, `volume`,
-`audio_eq`, `hum`, `denoise`, `stabilize`, `video_denoise`, `chroma_key` and `luma_key`. The export writes them under `metadata.dalcy` on the clip and prints one warning
+`audio_eq`, `hum`, `denoise`, `compress`, `stabilize`, `video_denoise`, `chroma_key` and `luma_key`. The export writes them under `metadata.dalcy` on the clip and prints one warning
 for each clip that has some, and for each transition that is not a dissolve, to stderr; `--json` lists them as `warnings`. It adds no OTIO effect. The settings are written as parsed,
 with every field, so two different masks never give the same metadata. A track's `duck` and `blend` are kept in the track's
 metadata and warned about the same way.
@@ -816,6 +816,16 @@ sound near it (a low voice has energy at 120 Hz; a lower `width` takes more of i
 Equalizing before the volume (and not after it, as a first reading of the task list had it) is what lets a keyed
 volume, which is applied after the cut, leave a cut piece the sound of the whole clip.
 
+`compress: {threshold, ratio, attack, release, makeup}` evens out the level with `acompressor`. It is an effect of a clip
+with sound and a field of a track. `threshold` is -60 to 0 dB, `ratio` 1.1 to 20, `attack` 1 to 2000 ms (default 20),
+`release` 10 to 9000 ms (default 250) and `makeup` 0 to 36 dB (default 0). On a clip it runs after `denoise` and before
+the fades and the volume, on the source's samples, so a cut piece or a chunk has the sound of the whole clip. On a track
+it runs on the joined sound before `duck`; a `--range` or `--draft` window starts it cold, as it does `duck`, while
+`--chunks` renders the sound in one pass and matches a single render. The filter keeps every sample in place, with no
+delay. Its detector reads a steady tone about 3 dB over its RMS level, so the threshold is the level the filter sees; a
+loud tone at -23 dBFS RMS with threshold -30 dB and ratio 4 came out at -29.9 dBFS. For an even voice at a set loudness
+use `compress` with `output.loudness`.
+
 ### Ducking and loudness
 
 `duck: {key: <track>, amount: <dB>}` on a track lowers that track's sound by about `amount` dB while the key track
@@ -997,6 +1007,7 @@ and writes JSON:
 | Grade effect | a `balance` or `vignette` on a media clip does not move the clip's middle frame: the corners do not fall by at least 2% of their share of the centre, or a colour of the zone moves the wrong way or by under 0.5 of 255 (warning). The effect is compared with the same frame without it, in the pixels of the zone. |
 | Window motion | a clip's keyed mask window has a compiled matte whose position (the middle of its box) or size, at the first, middle or last shown frame of the clip, is off the window its keys give by more than the raster step, or its keys all have one value (warning). Size is judged only where the window is at least 8 px on both sides; a thinner one reports "size not measured: window too thin" and only its position is judged. The matte is drawn from the expression the render uses, not read from the footage. |
 | Sharpness | a `blur` does not lower, or a `sharpen` does not raise, the sharpness of the shown clip frame where the effect is strongest, or that frame has no detail (warning). Sharpness is the mean difference between neighbouring pixels of the frame fitted to the output size at its own aspect ratio, without padding. The effect goes through `compile.GradeFrame`, the graph the render uses, mask included. An unmasked effect must move it by 2% or more; a masked one only in the right direction. An effect with no shown frame, or a picture under 16x16 px, is reported as not measured (warning). Only clips of a video file are measured, and only the effect itself, not the render. |
+| Compress | a clip with the `compress` effect (a track's `compress` is not checked) that plays alone for 1 s or more has a spread of 100 ms RMS levels (95th minus 10th percentile) that is less than 1 dB under the source's over the same span (warning). Only blocks where the source is above -50 dB are measured, in both files. A source with none passes as not measured, and a span where the render is silent is left out. Spans under other sound, retimed clips, keyed volumes, ducked tracks, fades and programs with cuts are not measured. |
 | Loudness | `output.loudness` is set and the result is more than 1 LU away, or true peak is above -1 dB |
 
 A full `render` always runs the checks and exits 3 when one fails. With `--report` it also writes `out.verify.json`

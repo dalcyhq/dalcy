@@ -128,6 +128,8 @@ type Effects struct {
 	// DenoiseFFT ("afftdn", which uses the floor) or DenoiseNLM ("anlmdn", which has none).
 	Denoise, DenoiseFloor float64
 	DenoiseMethod         string
+	// Compress evens out the clip's source sound after Denoise, or is nil.
+	Compress *Compress
 	// Stabilize removes camera shake from the clip's source picture, or is nil.
 	Stabilize *Stabilize
 	// Key clears part of the clip's source picture before the grades, or is nil.
@@ -196,6 +198,12 @@ var (
 // MaxHumHarmonics is the most notches a `hum` effect adds. Its highest, 480 Hz, is far under half the lowest sample
 // rate (8 kHz), so no notch can reach the rate's limit.
 const MaxHumHarmonics = 8
+
+// Compress holds the values of a `compress` effect or track field. Threshold is in dB (-60 to 0), Ratio is 1.1 to 20,
+// Attack and Release are in milliseconds and Makeup is in dB.
+type Compress struct {
+	Threshold, Ratio, Attack, Release, Makeup float64
+}
 
 // MinDenoise is the smallest denoise strength: 40 dB of reduction times it is afftdn's least, 0.4 dB.
 const MinDenoise = 0.01
@@ -344,7 +352,7 @@ func (r *resolver) effects(tl *Timeline, trackKind string, p fieldPath, c Clip, 
 				continue
 			}
 			seen[name] = struct{}{}
-			if trackKind == KindAudio && name != "fade_in" && name != "fade_out" && name != "audio_eq" && name != "hum" && name != "denoise" {
+			if trackKind == KindAudio && name != "fade_in" && name != "fade_out" && name != "audio_eq" && name != "hum" && name != "denoise" && name != "compress" {
 				r.d.errorf(CodeEffect, ep, "%s changes the picture; an audio track has none", name)
 				ok = false
 				continue
@@ -439,6 +447,8 @@ func (r *resolver) effect(tl *Timeline, p fieldPath, name string, body any, pc *
 		return r.hum(p, fields, pc)
 	case "denoise":
 		return r.denoise(p, fields, pc)
+	case "compress":
+		return r.clipCompress(p, fields, pc)
 	case "stabilize":
 		return r.stabilize(tl, p, fields, pc)
 	case "video_denoise":
@@ -807,4 +817,81 @@ func (r *resolver) denoise(p fieldPath, fields map[string]any, pc *PlacedClip) b
 	}
 	pc.Denoise, pc.DenoiseMethod = s, method
 	return true
+}
+
+// clipCompress reads `compress: {threshold, ratio, attack, release, makeup}` of a clip.
+func (r *resolver) clipCompress(p fieldPath, fields map[string]any, pc *PlacedClip) bool {
+	if !r.onlyFields(p, fields, fieldSets["compress"]...) {
+		return false
+	}
+	if !pc.Audio {
+		r.d.errorf(CodeEffect, p, "the clip plays no sound to compress")
+		return false
+	}
+	vals := map[string]*float64{}
+	for name, v := range fields {
+		n, good := number(v)
+		if !good {
+			r.d.errorf(CodeEffect, p.child(name), "write %s as a number", name)
+			return false
+		}
+		vals[name] = &n
+	}
+	pc.Compress = r.placeCompress(p, &CompressSpec{vals["threshold"], vals["ratio"], vals["attack"], vals["release"], vals["makeup"]})
+	return pc.Compress != nil
+}
+
+// CompressLimit is the accepted range of one compress value. Default is used when the value is left out.
+type CompressLimit struct {
+	Name     string
+	Lo, Hi   float64
+	Default  float64
+	Required bool
+}
+
+// CompressLimits lists the compress values in the order of Compress, so the loader and `dalcy guide` read one table.
+func CompressLimits() []CompressLimit {
+	return []CompressLimit{{"threshold", -60, 0, 0, true}, {"ratio", 1.1, 20, 0, true}, {"attack", 1, 2000, 20, false},
+		{"release", 10, 9000, 250, false}, {"makeup", 0, 36, 0, false}}
+}
+
+// placeCompress checks the values of a compress field and fills in the defaults; nil if a value is refused.
+func (r *resolver) placeCompress(p fieldPath, s *CompressSpec) *Compress {
+	c := &Compress{}
+	from := []*float64{s.Threshold, s.Ratio, s.Attack, s.Release, s.Makeup}
+	to := []*float64{&c.Threshold, &c.Ratio, &c.Attack, &c.Release, &c.Makeup}
+	ok := true
+	for i, f := range CompressLimits() {
+		*to[i] = f.Default
+		switch v := from[i]; {
+		case v == nil && f.Required:
+			r.d.errorf(CodeRequired, p.child(f.Name), "compress needs %s", f.Name)
+			ok = false
+		case v == nil:
+		case math.IsNaN(*v) || math.IsInf(*v, 0) || *v < f.Lo || *v > f.Hi:
+			r.d.errorf(CodeEffect, p.child(f.Name), "write %s from %g to %g", f.Name, f.Lo, f.Hi)
+			ok = false
+		default:
+			*to[i] = *v
+		}
+	}
+	if !ok {
+		return nil
+	}
+	return c
+}
+
+// trackCompress reads the `compress` of each track, once all tracks are placed.
+func (r *resolver) trackCompress(tp fieldPath, placed []*PlacedTrack) {
+	for i, t := range r.file.Tracks {
+		if t.Compress == nil || placed[i] == nil {
+			continue
+		}
+		p := tp.index(i).child("compress")
+		if !slices.ContainsFunc(placed[i].Clips, func(c *PlacedClip) bool { return c.Audio }) {
+			r.d.errorf(CodeEffect, p, "the track plays no sound to compress")
+			continue
+		}
+		placed[i].Compress = r.placeCompress(p, t.Compress)
+	}
 }

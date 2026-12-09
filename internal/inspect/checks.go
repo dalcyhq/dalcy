@@ -28,6 +28,7 @@ const (
 	CheckSharpness    CheckName = "sharpness"
 	CheckBlend        CheckName = "blend"
 	CheckWindowMotion CheckName = "window_motion"
+	CheckCompress     CheckName = "compress"
 	CheckTruePeak     CheckName = "true_peak"
 	CheckLoudness     CheckName = "loudness"
 )
@@ -68,6 +69,7 @@ func Catalog() []CheckInfo {
 		{CheckNoise, "a clip with video_denoise", StatusWarn, fmt.Sprintf("a denoised clip keeps more than %g%% of its grain or less than %g%% of its edges at its middle frame, or has less than %g levels of grain to remove", maxNoise*100, minEdge*100, minGrain)},
 		{CheckSharpness, "a clip of a video file with blur or sharpen", StatusWarn, fmt.Sprintf("a blur does not lower, or a sharpen does not raise, the mean step between neighbouring pixels of the shown clip frame where the effect is strongest, measured through the render's graph with its mask, or that frame has less than %g levels of detail; an unmasked effect must move it by %g%% or more, a masked one only the right way; an effect with no shown frame, or a fitted picture under %dx%d px, reports 'not measured'", flatDetail, minChange*100, minFocusSide, minFocusSide)},
 		{CheckBlend, "a track with blend", StatusWarn, fmt.Sprintf("a clip's middle shown frame differs from the same frame stacked normally by under %g of 255; a clip under %g%% opaque there, a frame it does not show, or a picture under %dx%d px reports 'not measured'", minBlendChange, minBlendOpacity*100, minBlendSide, minBlendSide)},
+		{CheckCompress, "a clip with compress", StatusWarn, fmt.Sprintf("a clip with compress that plays for %g s or more has a level spread in the render, over the source's blocks louder than %g dB, that is not %g dB narrower than the source's; a track's compress is not checked, and "+compressSkips, compressSpan, quietDB, narrowing)},
 		{CheckTruePeak, "output.limiter", StatusFail, fmt.Sprintf("the true peak is above %g dBTP", TruePeakLimit)},
 		{CheckLoudness, "output.loudness", StatusFail, fmt.Sprintf("the integrated loudness is more than %g LU from output.loudness; a render with no sound to measure only warns", LoudnessTolerance)},
 	}

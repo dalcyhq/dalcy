@@ -98,6 +98,17 @@ type Track struct {
 	Duck *Duck `yaml:"duck"`
 	// Blend is how an upper video track mixes its colors with the picture below: one of BlendModes, default normal.
 	Blend string `yaml:"blend"`
+	// Compress evens out the level of the track's sound.
+	Compress *CompressSpec `yaml:"compress"`
+}
+
+// CompressSpec is `compress: {threshold, ratio, attack, release, makeup}` as written; a nil Threshold or Ratio was left out.
+type CompressSpec struct {
+	Threshold *float64 `yaml:"threshold"`
+	Ratio     *float64 `yaml:"ratio"`
+	Attack    *float64 `yaml:"attack"`
+	Release   *float64 `yaml:"release"`
+	Makeup    *float64 `yaml:"makeup"`
 }
 
 // Duck is `duck: {key, amount, attack, release}` of a track as written.

@@ -160,6 +160,15 @@ func (b *builder) track(t *project.PlacedTrack, kind, name string, clips []*proj
 		out.Metadata[MetadataKey] = map[string]any{"blend": t.Blend}
 		b.warn("track %s: blend %s kept in metadata.dalcy, not as an OTIO effect", name, t.Blend)
 	}
+	if c := t.Compress; c != nil && p == sound {
+		dalcy, _ := out.Metadata[MetadataKey].(map[string]any)
+		if dalcy == nil {
+			dalcy = map[string]any{}
+			out.Metadata[MetadataKey] = dalcy
+		}
+		dalcy["compress"] = c
+		b.warn("track %s: compress kept in metadata.dalcy, not as an OTIO effect", name)
+	}
 	return out, nil
 }
 
