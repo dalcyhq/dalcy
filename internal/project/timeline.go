@@ -188,6 +188,16 @@ func Load(ctx context.Context, path string, prober Prober) (*Timeline, []Diagnos
 // LoadIn is Load for a project file that stands in for one in another directory: the media paths in it are
 // relative to dir.
 func LoadIn(ctx context.Context, path, dir string, prober Prober) (*Timeline, []Diagnostic, error) {
+	return load(ctx, path, dir, prober, true)
+}
+
+// LoadWithoutFonts is LoadIn for a command that writes caption text and draws nothing: it does not look for the font
+// that burned-in captions in a CJK language need.
+func LoadWithoutFonts(ctx context.Context, path, dir string, prober Prober) (*Timeline, []Diagnostic, error) {
+	return load(ctx, path, dir, prober, false)
+}
+
+func load(ctx context.Context, path, dir string, prober Prober, fonts bool) (*Timeline, []Diagnostic, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return nil, nil, err
@@ -197,7 +207,7 @@ func LoadIn(ctx context.Context, path, dir string, prober Prober) (*Timeline, []
 		return nil, ds, nil
 	}
 	r := &resolver{ctx: ctx, prober: prober, file: f, d: &diag{src: src}, dir: dir,
-		media: map[string]*ffmpeg.MediaInfo{}, reported: map[string]struct{}{}}
+		media: map[string]*ffmpeg.MediaInfo{}, reported: map[string]struct{}{}, fonts: fonts}
 	tl := r.resolve(path)
 	tl.Revision = Revision(data)
 	if HasErrors(r.d.out) {
@@ -215,6 +225,8 @@ type resolver struct {
 	media  map[string]*ffmpeg.MediaInfo
 	// reported holds the media entries already found unfit for a use, so that each is named once.
 	reported map[string]struct{}
+	// fonts is whether the captions need a font that is installed.
+	fonts bool
 }
 
 var sizeRe = regexp.MustCompile(`^(\d+)x(\d+)$`)

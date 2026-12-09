@@ -38,6 +38,10 @@ type Captions struct {
 	Size   int    `yaml:"size"`
 	Color  string `yaml:"color"`
 	Margin int    `yaml:"margin"`
+	// Language is the spoken language, a code such as en or ja; the default is en.
+	Language string `yaml:"language"`
+	// Font is the family that has the glyphs of a CJK Language, found by Resolve.
+	Font string `yaml:"-"`
 }
 
 // Op is one edit as written. `range.cut` takes From and To; `layer.add` takes the other fields too.
