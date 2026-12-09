@@ -494,7 +494,7 @@ Three commands read one raw file and print JSON, before any project exists:
   and 0.5 s). A silence that lasts to the end of the file ends at the file's sound length.
 - `dalcy transcribe <file> [--model FILE]` lists the words with start and end times in seconds. It runs ffmpeg's
   `whisper` filter on the CPU with `max_len=1` and the English model named by `--model` or `DALCY_WHISPER_MODEL`.
-  Transcription needs an ffmpeg built with `--enable-whisper`, which no prebuilt download ships; without the filter
+  Transcription needs an ffmpeg built with `--enable-whisper`, which the pinned CI archive lacks and some local builds lack; without the filter
   `transcribe` fails and names the missing build. The filter gives some words the same start and end; they are kept as given. The words are kept in
   `.dalcy/transcripts/`, keyed by the file and the model, so a second run costs nothing.
 
