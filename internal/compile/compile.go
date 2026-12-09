@@ -82,9 +82,16 @@ func Build(tl *project.Timeline, graphFile string, o Options) (*Plan, error) {
 	if picture != "outv" {
 		g.chain("[%s]scale=-2:%d[outv]", picture, DraftHeight)
 	}
+	var finish []string
 	if o.Loudness != nil && tl.Output.Loudness != nil && o.Window == (Window{}) && !o.Draft {
+		finish = append(finish, LoudnessFilter(tl, o.Loudness))
+	}
+	if tl.Output.Limiter {
+		finish = append(finish, LimiterFilter(tl))
+	}
+	if len(finish) > 0 {
 		g.programSound(sound, "mixa")
-		g.chain("[mixa]%s[outa]", LoudnessFilter(tl, o.Loudness))
+		g.chain("[mixa]%s[outa]", strings.Join(finish, ","))
 	} else {
 		g.programSound(sound, "outa")
 	}

@@ -48,7 +48,8 @@ func (a *app) measureLoudness(ctx context.Context, tools *ffmpeg.Tools, tl *proj
 	if err != nil {
 		return nil, a.fail(exitFFmpeg, "loudnorm", err)
 	}
-	if m != nil {
+	// A limiter takes the peaks that the gain would put over the ceiling.
+	if m != nil && !tl.Output.Limiter {
 		if why := compile.GainError(tl, m); why != "" {
 			return nil, a.fail(exitProject, "loudness", errors.New(why))
 		}

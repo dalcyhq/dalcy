@@ -72,6 +72,8 @@ type Output struct {
 	Audio     AudioOutput `yaml:"audio"`
 	// Loudness is the integrated loudness of the mix in LUFS; it turns on two-pass loudness normalization.
 	Loudness *float64 `yaml:"loudness"`
+	// Limiter holds the peaks of the mix under the true-peak limit.
+	Limiter bool `yaml:"limiter"`
 }
 
 // VideoOutput holds the video encoder settings.

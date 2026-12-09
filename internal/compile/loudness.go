@@ -60,12 +60,12 @@ func ParseLoudness(log string) (*Loudness, error) {
 }
 
 // GainError says why a constant gain cannot bring the mix to the project's target, or returns "" when it can: the gain
-// would take the true peak over the ceiling, and dalcy has no limiter to hold it there.
+// would take the true peak over the ceiling and the project has no limiter (output.limiter).
 func GainError(tl *project.Timeline, m *Loudness) string {
 	gain := *tl.Output.Loudness - m.Integrated
 	if m.TruePeak+gain > loudnessCeiling+1e-9 {
 		return fmt.Sprintf("the mix is %.1f LUFS with a true peak of %.1f dBTP, so a gain of %+.1f dB to reach %g LUFS "+
-			"would put the peak at %.1f dBTP, over the %g dBTP limit; lower output.loudness or tame the peaks",
+			"would put the peak at %.1f dBTP, over the %g dBTP limit; lower output.loudness, tame the peaks or set output.limiter",
 			m.Integrated, m.TruePeak, gain, *tl.Output.Loudness, m.TruePeak+gain, loudnessCeiling)
 	}
 	return ""
@@ -77,3 +77,15 @@ const (
 	loudnessCeiling = -1.5
 	loudnessRange   = 11.0
 )
+
+// limiterMargin is how far under loudnessCeiling the limiter holds the mix, in dB.
+const limiterMargin = 2.5
+
+// LimiterFilter returns the limiter that holds the mix under the ceiling, after any gain. alimiter limits the
+// samples it is given, and the peaks between the samples of a signal near half the sample rate can be higher, so the
+// mix is raised to four times the rate for it and brought back after. The limiter's ceiling is limiterMargin dB under the true-peak
+// ceiling, for the resampling's ripple and for what the AAC encoder adds (1.8 dB on a full-scale 12 kHz tone).
+func LimiterFilter(tl *project.Timeline) string {
+	return fmt.Sprintf("aresample=%d,alimiter=limit=%.4f:attack=5:release=50:level=0:latency=1,aresample=%d",
+		4*tl.AudioRate, math.Pow(10, (loudnessCeiling-limiterMargin)/20), tl.AudioRate)
+}
