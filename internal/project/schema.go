@@ -74,5 +74,18 @@ func NestedFields(name string) []string { return slices.Clone(fieldSets[name]) }
 // TransitionKinds lists the kinds a transition may have.
 func TransitionKinds() []string { return slices.Clone(transitionKinds) }
 
+// TransitionTable lists each kind with the xfade transition that renders it.
+func TransitionTable() []TransitionKind { return slices.Clone(transitionTable) }
+
+// TransitionXFade returns the xfade transition that renders kind, or "" for an unknown kind.
+func TransitionXFade(kind string) string {
+	for _, k := range transitionTable {
+		if k.Name == kind {
+			return k.XFade
+		}
+	}
+	return ""
+}
+
 // Easings lists the ease names of a keyframe.
 func Easings() []string { return slices.Clone(easings) }

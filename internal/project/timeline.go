@@ -270,11 +270,38 @@ var bitrateRe = regexp.MustCompile(`^\d+[kM]?$`)
 // maxTransitionSeconds is the longest blend ffmpeg's xfade renders.
 const maxTransitionSeconds = 60
 
-// transitionKinds are the supported blends. A wipe or slide is named for the way its edge moves.
-var transitionKinds = []string{
-	"dissolve", "wipeleft", "wiperight", "wipeup", "wipedown", "fadeblack", "fadewhite",
-	"slideleft", "slideright", "slideup", "slidedown", "circleopen", "circleclose",
+// TransitionKind is a kind of blend and the xfade transition that renders it.
+type TransitionKind struct {
+	Name  string
+	XFade string
 }
+
+// transitionTable lists the supported blends. A wipe or slide is named for the way its edge moves. An editor's
+// dissolve is xfade's `fade`, and xfade's own `dissolve`, which swaps scattered pixels, is `scatter`.
+var transitionTable = func() []TransitionKind {
+	t := []TransitionKind{{"dissolve", "fade"}}
+	for _, n := range strings.Fields(`wipeleft wiperight wipeup wipedown fadeblack fadewhite slideleft slideright
+		slideup slidedown circleopen circleclose`) {
+		t = append(t, TransitionKind{n, n})
+	}
+	t = append(t, TransitionKind{"scatter", "dissolve"})
+	for _, n := range strings.Fields(`circlecrop rectcrop distance radial smoothleft smoothright smoothup smoothdown
+		vertopen vertclose horzopen horzclose pixelize diagtl diagtr diagbl diagbr hlslice hrslice vuslice vdslice
+		hblur fadegrays wipetl wipetr wipebl wipebr squeezeh squeezev zoomin fadefast fadeslow hlwind hrwind vuwind
+		vdwind coverleft coverright coverup coverdown revealleft revealright revealup revealdown`) {
+		t = append(t, TransitionKind{n, n})
+	}
+	return t
+}()
+
+// transitionKinds are the names of the supported blends.
+var transitionKinds = func() []string {
+	names := make([]string, len(transitionTable))
+	for i, k := range transitionTable {
+		names[i] = k.Name
+	}
+	return names
+}()
 
 var colorRe = regexp.MustCompile(`^#[0-9a-fA-F]{6}$`)
 

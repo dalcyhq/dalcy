@@ -441,11 +441,7 @@ func (g *graph) videoRun(r run, base bool, pixfmt, label string) string {
 				under = next
 				continue
 			}
-			// An editor's dissolve is xfade's `fade`; its `dissolve` swaps scattered pixels.
-			kind := p.clip.Transition
-			if kind == "dissolve" {
-				kind = "fade"
-			}
+			kind := project.TransitionXFade(p.clip.Transition)
 			joined := fmt.Sprintf("%s_%dx", label, j)
 			g.chain("[%s][%s]xfade=transition=%s:duration=%.6f:offset=%.6f[%s]",
 				under, next, kind, seconds(p.clip.Overlap), seconds(p.clip.Start-first.from), joined)
