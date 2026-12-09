@@ -49,13 +49,15 @@ func (tl *Timeline) ProgramSpan(c *PlacedClip, from, to float64) (start, end, ro
 	fps := float64(tl.FPS)
 	base := func(file float64) float64 { return float64(c.Start) + (file-c.SoundOffset)*fps - float64(c.In) }
 	lo, hi := math.Max(base(from), float64(c.Start)), math.Min(base(to), float64(c.End()))
-	if hi < lo || lo >= float64(c.End()) {
+	// Spans with a length meet the kept parts in half-open intervals, so one that only touches a part's end is out.
+	point := to <= from
+	if hi < lo || lo >= float64(c.End()) || (!point && hi == lo) {
 		return 0, 0, 0, false
 	}
 	start, end = math.Inf(1), math.Inf(-1)
 	for _, s := range tl.Segments() {
 		a, b := math.Max(lo, float64(s.From)), math.Min(hi, float64(s.To))
-		if b < a || (a == b && (a < float64(s.From) || a >= float64(s.To))) {
+		if b < a || (a == b && (!point || a < float64(s.From) || a >= float64(s.To))) {
 			continue
 		}
 		at := float64(s.At) - float64(s.From)

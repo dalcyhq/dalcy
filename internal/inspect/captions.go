@@ -42,8 +42,9 @@ func CaptionLines(tl *project.Timeline, words map[string][]Word) []Line {
 			if strings.HasPrefix(w.Text, "[") || strings.HasSuffix(w.Text, "]") || strings.HasPrefix(w.Text, "(") {
 				continue
 			}
-			if from, to, room, ok := tl.ProgramSpan(c, w.From, w.To); ok {
-				all = append(all, timed{from, to, min(room, picture), w.Text})
+			// Speech in sound that runs past the picture has no caption.
+			if from, to, room, ok := tl.ProgramSpan(c, w.From, w.To); ok && from < picture {
+				all = append(all, timed{from, min(to, picture), min(room, picture), w.Text})
 			}
 		}
 	}
