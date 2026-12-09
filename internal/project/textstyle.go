@@ -26,11 +26,11 @@ type TextBox struct {
 }
 
 // TextBar is a rectangle of a set size that `position` and `margin` place, with the letters inside it, as written.
-// A zero Width means the picture's width, and a nil Padding means DefaultBarPadding.
+// A nil Width means the picture's width, and a nil Padding means DefaultBarPadding.
 type TextBar struct {
 	Color   string `yaml:"color"`
 	Height  int    `yaml:"height"`
-	Width   int    `yaml:"width"`
+	Width   *int   `yaml:"width"`
 	Padding *int   `yaml:"padding"`
 }
 
@@ -140,7 +140,10 @@ func (r *resolver) titleLook(tl *Timeline, sp fieldPath, s TextStyle, pc *Placed
 	}
 	if b := s.Bar; b != nil {
 		bp := sp.child("bar")
-		l.Bar = &TitleBar{Width: b.Width, Height: b.Height, Padding: DefaultBarPadding}
+		l.Bar = &TitleBar{Height: b.Height, Padding: DefaultBarPadding}
+		if b.Width != nil {
+			l.Bar.Width = *b.Width
+		}
 		if b.Padding != nil {
 			l.Bar.Padding = *b.Padding
 		}
@@ -151,7 +154,7 @@ func (r *resolver) titleLook(tl *Timeline, sp fieldPath, s TextStyle, pc *Placed
 			bad(bp, "a bar needs text; use a color clip for a bar with nothing written on it")
 		case b.Height < 1 || b.Height > tl.Height:
 			bad(bp.child("height"), "bar height is in pixels, from 1 to the picture height (%d)", tl.Height)
-		case b.Width < 0 || b.Width > tl.Width:
+		case b.Width != nil && (*b.Width < 1 || *b.Width > tl.Width):
 			bad(bp.child("width"), "bar width is in pixels, from 1 to the picture width (%d); leave it out for the full width", tl.Width)
 		case l.Bar.Padding < 0 || l.Bar.Padding > MaxBarPadding:
 			bad(bp.child("padding"), "bar padding is in pixels, from 0 to %d", MaxBarPadding)

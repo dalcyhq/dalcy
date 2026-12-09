@@ -212,7 +212,16 @@ style:
   box: {color: "#000000A0", padding: 16}     # padding in pixels, 0 to 200, 12 if unset
   position: bottom-left                      # top, middle or bottom; then left, center or right
   margin: 48                                 # pixels from the edge, 0 to 1000
-  bar: {color: "#101080C0", height: 150, width: 900, padding: 32}   # a lower third; see below
+```
+
+A lower third puts a bar behind the letters, as an alternative to `box`:
+
+```yaml
+style:
+  size: 48
+  position: bottom-left
+  margin: 60
+  bar: {color: "#101080C0", height: 150, width: 900, padding: 32}
 ```
 
 Their colors take `#RRGGBB`, `#RRGGBBAA` (alpha last), `white` or `black`. The shadow is a hard copy of the letters

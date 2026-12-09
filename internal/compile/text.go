@@ -15,12 +15,15 @@ func (g *graph) textPiece(p piece, base bool, label string) {
 	// The clear canvas has the color of what is drawn first at its edge, so soft edges and translucent boxes do not
 	// mix with another one.
 	canvas, format := titleCanvas(c.Look, letters)+"@0", "yuva420p"
+	// clear is whether the canvas is transparent. On black, a translucent bar must blend with it, since the
+	// alpha is dropped afterwards.
+	clear := true
 	// A grade must color only the letters, so graded text on the first track is drawn on nothing and then put on black.
 	flatten := ""
 	if base {
 		format = "yuv420p"
 		if len(c.Grades) == 0 {
-			canvas = "black"
+			canvas, clear = "black", false
 		} else {
 			flatten = "format=rgba,premultiply=inplace=1,"
 		}
@@ -30,7 +33,7 @@ func (g *graph) textPiece(p piece, base bool, label string) {
 	look := titleOptions(tl, c.Look, &x, &y, &align)
 	g.chain("color=c=%s:s=%dx%d:r=%d,format=rgba,trim=end_frame=%d,setpts=PTS-STARTPTS,setsar=1,"+
 		"%sdrawtext=fontfile=%s:fontsize=%d:fontcolor=%s:expansion=none:text=%s%s:text_align=%s:x=%s:y=%s[%s_t]",
-		canvas, tl.Width, tl.Height, tl.FPS, p.to-p.from, barFilter(tl, c.Look), escape(c.Font), c.Size, letters, escape(c.Text), look,
+		canvas, tl.Width, tl.Height, tl.FPS, p.to-p.from, barFilter(tl, c.Look, clear), escape(c.Font), c.Size, letters, escape(c.Text), look,
 		align, x, y, label)
 	from := label + "_t"
 	if len(c.Grades) > 0 {
@@ -85,14 +88,19 @@ func titleOptions(tl *project.Timeline, l project.TitleLook, x, y, align *string
 	return sb.String()
 }
 
-// barFilter returns the `drawbox` that fills the bar, with its trailing comma, or "" without a bar. The box replaces
-// the clear canvas pixels, alpha included, as a blended one would leave a translucent bar fully clear.
-func barFilter(tl *project.Timeline, l project.TitleLook) string {
+// barFilter returns the `drawbox` that fills the bar, with its trailing comma, or "" without a bar. On a clear canvas
+// the box replaces the pixels, alpha included, as a blended one would leave a translucent bar fully clear. On the
+// opaque black canvas it blends, so a translucent bar shows black through it.
+func barFilter(tl *project.Timeline, l project.TitleLook, clear bool) string {
 	if l.Bar == nil {
 		return ""
 	}
 	bx, by, bw, bh := l.BarRect(tl.Width, tl.Height)
-	return fmt.Sprintf("drawbox=x=%d:y=%d:w=%d:h=%d:color=%s:t=fill:replace=1,", bx, by, bw, bh, drawColor(l.Bar.Color))
+	replace := ""
+	if clear {
+		replace = ":replace=1"
+	}
+	return fmt.Sprintf("drawbox=x=%d:y=%d:w=%d:h=%d:color=%s:t=fill%s,", bx, by, bw, bh, drawColor(l.Bar.Color), replace)
 }
 
 // barLetters places the letters inside the bar: centred between its top and bottom, and aligned to its left,
