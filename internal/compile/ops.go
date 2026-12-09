@@ -16,7 +16,8 @@ func (g *graph) programPicture(w Window, label string) {
 		g.programBase(w, label)
 		return
 	}
-	// The captions are timed in the program, so the window's frames are shifted back to their program time first.
+	// The captions are timed in the program, so the window's frames are shifted back to their program time first, by
+	// whole ticks of the output frame grid: a time in seconds can round a frame onto its neighbour's timestamp.
 	g.programBase(w, label+"_c")
 	rgb := strings.TrimPrefix(c.Color, "#")
 	// libass sizes an SRT in a script that is 288 units high, whatever the picture is; pixels are converted to it.
@@ -25,8 +26,8 @@ func (g *graph) programPicture(w Window, label string) {
 	if c.Font != "" {
 		font = "FontName=" + c.Font + ","
 	}
-	g.chain("[%s_c]setpts=PTS+%d/%d/TB,subtitles=filename=%s:force_style='%sFontSize=%.2f,MarginV=%.2f,Outline=%.2f,"+
-		"PrimaryColour=&H%s%s%s&',setpts=PTS-STARTPTS[%s]", label, w.From, g.tl.FPS, escape(c.File), font,
+	g.chain("[%s_c]settb=1/%d,setpts=PTS+%d,subtitles=filename=%s:force_style='%sFontSize=%.2f,MarginV=%.2f,Outline=%.2f,"+
+		"PrimaryColour=&H%s%s%s&',setpts=PTS-STARTPTS[%s]", label, g.tl.FPS, w.From, escape(c.File), font,
 		unit(c.Size), unit(c.Margin), unit(c.Size)/16, rgb[4:], rgb[2:4], rgb[:2], label)
 }
 
