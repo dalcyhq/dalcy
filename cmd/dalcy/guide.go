@@ -184,8 +184,23 @@ func schemaText() (string, error) {
 		"title, and a title needs text to have a bar. On a 1920x1080 picture, `position: bottom-left`, `margin: 60`, "+
 		"width 900 and height 150 give the bar x %d, y %d, %d by %d.\n",
 		project.MaxBarPadding, project.DefaultBarPadding, bx, by, bw, bh)
-	fmt.Fprintf(&b, "\n## Transition kinds\n\n%s\n\n## Ops\n\n%s\n\n## Track kinds\n\n%s\n",
-		backticked(project.TransitionKinds()), backticked(project.OpNames),
+	var renamed, baseOnly, paints []string
+	for _, k := range project.TransitionTable() {
+		if k.PaintsClear {
+			paints = append(paints, k.Name)
+		}
+		if k.BaseOnly {
+			baseOnly = append(baseOnly, k.Name)
+		}
+		if k.Name != k.XFade {
+			renamed = append(renamed, fmt.Sprintf("`%s` is FFmpeg's `%s`", k.Name, k.XFade))
+		}
+	}
+	fmt.Fprintf(&b, "\n## Transition kinds\n\n%s\n\nEvery kind is the FFmpeg `xfade` transition of the same name, except that %s. "+
+		"A kind has no settings beyond its name and the `length`. %s paint opaque black where a clip is clear, so "+
+		"they are for the first video track only. %s paint their colour over a fully transparent base on a track above "+
+		"the first, so a clear clip there is not clear during the blend.\n\n## Ops\n\n%s\n\n## Track kinds\n\n%s\n",
+		backticked(project.TransitionKinds()), strings.Join(renamed, " and "), backticked(baseOnly), backticked(paints), backticked(project.OpNames),
 		backticked([]string{project.KindVideo, project.KindAudio}))
 	var modes []string
 	for _, m := range project.BlendModes[1:] {
