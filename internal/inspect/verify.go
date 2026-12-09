@@ -83,6 +83,7 @@ func Verify(ctx context.Context, tools *ffmpeg.Tools, tl *project.Timeline, file
 		return nil, err
 	}
 	r.checkCuts(tl, m)
+	r.checkLoudness(tl, m)
 	return r, nil
 }
 
@@ -316,4 +317,21 @@ func programJoin(tl *project.Timeline, n int) (int, bool) {
 		}
 	}
 	return 0, false
+}
+
+// LoudnessTolerance is how far in LU the mix of a render may be from output.loudness.
+const LoudnessTolerance = 1.0
+
+// checkLoudness compares the integrated loudness of the render with output.loudness, when the project sets it.
+func (r *Report) checkLoudness(tl *project.Timeline, m *Measurement) {
+	if tl.Output.Loudness == nil {
+		return
+	}
+	want := *tl.Output.Loudness
+	if m.Loudness == nil || m.Loudness.Integrated <= -70 {
+		r.add("loudness", StatusWarn, "the render has no sound to measure; output.loudness is %g LUFS", want)
+		return
+	}
+	r.expect(math.Abs(m.Loudness.Integrated-want) <= LoudnessTolerance, "loudness",
+		"integrated loudness is %.1f LUFS; output.loudness is %g, within %g LU", m.Loudness.Integrated, want, LoudnessTolerance)
 }

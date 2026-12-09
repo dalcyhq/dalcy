@@ -1,6 +1,7 @@
 package project
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -58,6 +59,8 @@ type ResolvedOutput struct {
 	Preset       string
 	AudioCodec   string
 	AudioBitrate string
+	// Loudness is the target loudness in LUFS of the mix, or nil to leave it as mixed.
+	Loudness *float64
 }
 
 // PlacedTrack is a track whose clips have timeline positions, in timeline order.
@@ -65,6 +68,16 @@ type PlacedTrack struct {
 	Name  string
 	Kind  string
 	Clips []*PlacedClip
+	// Duck lowers this track's sound under another's, or is nil.
+	Duck *PlacedDuck
+}
+
+// PlacedDuck says that a track's sound is lowered by Amount dB while the sound of the track at index Key plays, with
+// the lowering coming on over Attack and going off over Release milliseconds.
+type PlacedDuck struct {
+	Key             int
+	Amount          float64
+	Attack, Release float64
 }
 
 // Track kinds.
@@ -306,6 +319,12 @@ func (r *resolver) resolveOutput(tl *Timeline) {
 	default:
 		r.d.errorf(CodeUnsupported, ap.child("codec"), "audio codec %q is not supported; use aac", o.Audio.Codec)
 	}
+	if l := o.Loudness; l != nil {
+		if !(*l >= -70 && *l <= -5) {
+			r.d.errorf(CodeInvalid, op.child("loudness"), "loudness %g LUFS is outside -70 to -5", *l)
+		}
+		tl.Output.Loudness = l
+	}
 	tl.Output.AudioBitrate = "192k"
 	if o.Audio.Bitrate != "" {
 		if !bitrateRe.MatchString(o.Audio.Bitrate) {
@@ -331,6 +350,7 @@ func (r *resolver) resolveTracks(tl *Timeline) {
 	}
 	ids := map[string]fieldPath{}
 	clips := 0
+	placed := make([]*PlacedTrack, len(r.file.Tracks))
 	for i, t := range r.file.Tracks {
 		p := tp.index(i)
 		switch {
@@ -342,9 +362,11 @@ func (r *resolver) resolveTracks(tl *Timeline) {
 			r.d.errorf(CodeInvalid, p.child("kind"), "the first track is `kind: video`; it is the bottom of the picture")
 		default:
 			clips += len(t.Clips)
-			tl.Tracks = append(tl.Tracks, r.placeTrack(tl, p, t, ids))
+			placed[i] = r.placeTrack(tl, p, t, ids)
+			tl.Tracks = append(tl.Tracks, placed[i])
 		}
 	}
+	r.ducks(tl, tp, placed)
 	upper := -1
 	for _, t := range tl.Tracks {
 		if t.Kind == KindVideo {
@@ -751,4 +773,42 @@ func (r *resolver) abs(path string) string {
 func (tl *Timeline) String() string {
 	n := tl.Frames()
 	return fmt.Sprintf("%d clips, %d frames (%s) at %dx%d, %d fps", len(tl.Clips()), n, frameSeconds(n, tl.FPS), tl.Width, tl.Height, tl.FPS)
+}
+
+// ducks reads the `duck` of each track, once all tracks are placed. placed holds the placed track of each track of the
+// file, nil for one that was not placed. A key is the one track of that name, other than the ducked track, with no
+// `duck` of its own.
+func (r *resolver) ducks(tl *Timeline, tp fieldPath, placed []*PlacedTrack) {
+	for i, t := range r.file.Tracks {
+		d := t.Duck
+		if d == nil || placed[i] == nil {
+			continue
+		}
+		dp := tp.index(i).child("duck")
+		key := -1
+		for j, k := range r.file.Tracks {
+			if k.Name == d.Key && placed[j] != nil {
+				if key >= 0 {
+					key = -2
+					break
+				}
+				key = j
+			}
+		}
+		switch {
+		case key == -2:
+			r.d.errorf(CodeInvalid, dp.child("key"), "more than one track is named %q", d.Key)
+		case key < 0 || key == i:
+			r.d.errorf(CodeInvalid, dp.child("key"), "key %q must name another track", d.Key)
+		case r.file.Tracks[key].Duck != nil:
+			r.d.errorf(CodeInvalid, dp.child("key"), "track %q is itself ducked, so it cannot be a key", d.Key)
+		case !(d.Amount >= 1 && d.Amount <= 40):
+			r.d.errorf(CodeInvalid, dp.child("amount"), "write the amount in dB, from 1 to 40")
+		case d.Attack != 0 && !(d.Attack >= 1 && d.Attack <= 2000), d.Release != 0 && !(d.Release >= 10 && d.Release <= 9000):
+			r.d.errorf(CodeInvalid, dp, "attack is 1 to 2000 ms and release 10 to 9000 ms")
+		default:
+			placed[i].Duck = &PlacedDuck{Key: slices.Index(tl.Tracks, placed[key]), Amount: d.Amount,
+				Attack: cmp.Or(d.Attack, 20), Release: cmp.Or(d.Release, 400)}
+		}
+	}
 }
