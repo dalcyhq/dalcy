@@ -456,8 +456,8 @@ and its test. The first version has these:
 | `lut` | `file` | `lut3d` |
 | `fade_in`, `fade_out` | length | alpha as for `opacity`, `afade` |
 | `volume` (clip field) | **dB** | `volume` with `eval=frame` |
-| `audio_eq` | bands | `equalizer`, `highpass`, `lowpass` |
-| `denoise` | strength | `afftdn` |
+| `audio_eq` | `bands`: up to 8 of `type` (`highpass`, `lowpass`, `peak`), `freq` Hz, and for `peak` `gain` dB and `q` | `equalizer`, `highpass`, `lowpass` |
+| `denoise` | `strength` (0.01 to 1), `floor` dB (-80 to -20, default -50) | `afftdn` |
 | `duck` (track) | key track, amount | `sidechaincompress` |
 | `filter` | raw ffmpeg filter text | inserted as written with a validation warning |
 
@@ -465,6 +465,17 @@ and its test. The first version has these:
 added around it and before `transform`, `opacity` and fades.
 
 Qualifiers, power windows, keying, speed changes and stabilizing come after the first version (task list).
+
+### Sound effects
+
+`audio_eq` and `denoise` work on the clip's sound, on a video clip (its linked sound) or an audio clip, and are
+refused on a clip that plays none. They are applied to the source's samples from the start of the file, in the order
+`audio_eq` bands, `denoise`, fades, then `volume`, before the clip is cut to its range. A piece that a `range.cut`
+leaves therefore has the sound of the whole clip, with no start-up transient. `strength` 1 asks `afftdn` for 40 dB
+of reduction. `afftdn` removes only noise at about its `floor` level, so set `floor` to the measured noise level
+(`dalcy measure` on a quiet part); the default of -50 dB leaves louder noise alone. The filter delays the sound by 25 ms; dalcy pads the end and cuts the delay off.
+Equalizing before the volume (and not after it, as a first reading of the task list had it) is what lets a keyed
+volume, which is applied after the cut, leave a cut piece the sound of the whole clip.
 
 ### Filter constraints
 
