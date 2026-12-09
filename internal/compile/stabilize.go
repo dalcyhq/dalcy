@@ -48,6 +48,6 @@ func stabilize(tl *project.Timeline, c *project.PlacedClip, first, frames int) s
 	if s.AutoZoom {
 		zoom = "optzoom=1"
 	}
-	return fmt.Sprintf("vidstabtransform=input=%s:smoothing=%d:%s:crop=keep:interpol=bicubic,"+
-		"trim=start_frame=%d:end_frame=%d,setpts=PTS-STARTPTS", c.Analysis.File, s.Smoothing, zoom, first, first+frames)
+	return fmt.Sprintf("vidstabtransform=input=%s:smoothing=%d:%s:crop=keep:interpol=bicubic,%s",
+		c.Analysis.File, s.Smoothing, zoom, pieceFrames(first, frames))
 }

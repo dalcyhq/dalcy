@@ -73,6 +73,9 @@ func (b *builder) clipMetadata(c *project.PlacedClip, p part) (map[string]any, [
 		if s := c.Stabilize; s != nil {
 			add("stabilize", map[string]any{"settings": s})
 		}
+		if d := c.VideoDenoise; d != nil {
+			add("video_denoise", map[string]any{"settings": d})
+		}
 	}
 	if c.FadeIn > 0 {
 		add("fade_in", map[string]any{"frames": c.FadeIn})

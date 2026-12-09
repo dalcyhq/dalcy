@@ -519,9 +519,16 @@ func (g *graph) plainPiece(p piece, base bool, label string) {
 	}
 	scale := fmt.Sprintf("[%d:v:0]%sscale=%d:%d:force_original_aspect_ratio=decrease:force_divisible_by=2:reset_sar=1",
 		pic, head, tl.Width, tl.Height)
+	if c.VideoDenoise != nil {
+		// Denoise comes first: the grain would otherwise be moved by the stabilizing transform.
+		scale = fmt.Sprintf("[%d:v:0]%s", pic, DenoisedFrames(tl, c, skip, p.from-c.Start, frames, true, c.Stabilize != nil))
+	}
 	if c.Stabilize != nil {
 		// Stabilizing needs the clip's whole range, as analyzed, whatever part of it this piece shows.
-		scale = fmt.Sprintf("[%d:v:0]%s,%s", pic, stabSource(tl, c, skip), stabilize(tl, c, p.from-c.Start, frames))
+		if c.VideoDenoise == nil {
+			scale = fmt.Sprintf("[%d:v:0]%s", pic, stabSource(tl, c, skip))
+		}
+		scale += "," + stabilize(tl, c, p.from-c.Start, frames)
 	}
 	if c.Key != nil {
 		scale += "," + KeyFilters(c.Key)

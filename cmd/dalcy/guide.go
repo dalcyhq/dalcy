@@ -8,6 +8,7 @@ import (
 	"reflect"
 	"strings"
 
+	"github.com/dalcyhq/dalcy/internal/compile"
 	"github.com/dalcyhq/dalcy/internal/inspect"
 	"github.com/dalcyhq/dalcy/internal/project"
 )
@@ -107,6 +108,11 @@ func schemaText() (string, error) {
 	}
 	fmt.Fprintf(&b, "\n`hum` `freq` is one of %s. `denoise` `method` is one of %s; the first is the default.\n",
 		backticked(floatNames(project.HumFreqs)), backticked(project.DenoiseMethods))
+	var gives []string
+	for _, m := range project.VideoDenoiseMethods {
+		gives = append(gives, fmt.Sprintf("`%s` gives `%s`", m, compile.DenoiseChain(m, 0.5)))
+	}
+	fmt.Fprintf(&b, "\nThe `method` of `video_denoise` sets the filter. At `strength` 0.5, %s.\n", strings.Join(gives, " and "))
 	fmt.Fprintf(&b, "\nA keyframe's `ease` is one of %s.\n\n", backticked(project.Easings()))
 	for _, n := range []string{"keyframe", "audio_eq.band", "mask", "mask.qualifier", "mask.window", "balance.zone", "layer.color"} {
 		fmt.Fprintf(&b, "- `%s` takes %s\n", n, backticked(project.NestedFields(n)))
