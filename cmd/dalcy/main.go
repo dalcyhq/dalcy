@@ -16,6 +16,7 @@ import (
 	"strings"
 
 	"github.com/dalcyhq/dalcy/internal/ffmpeg"
+	"github.com/dalcyhq/dalcy/internal/inspect"
 	"github.com/dalcyhq/dalcy/internal/project"
 )
 
@@ -42,6 +43,7 @@ var commands = []command{
 	{"still", "dalcy still --at T [-p project] [--plan ID] [--full-decode] [--json]"},
 	{"sheet", "dalcy sheet [-p project] [--plan ID] [--full-decode] [--json] [<file>]"},
 	{"scope", "dalcy scope --at T [-p project] [--plan ID] [--json]"},
+	{"sound", "dalcy sound --range A-B [--top HZ] [--force] [-p project] [--plan ID] [--json] [<file>]"},
 	{"measure", "dalcy measure [-p project] [--json] <file>"},
 	{"verify", "dalcy verify [-p project] [--json] <file>"},
 	{"scenes", "dalcy scenes [--threshold N] [-p project] [--json] <file>"},
@@ -128,7 +130,9 @@ type app struct {
 	// textOnly makes load skip the font search, for a command that writes caption text and draws none.
 	textOnly bool
 	force    bool
-	size     string
+	// top is sound's --top.
+	top  int
+	size string
 	// base, ops and plan are edit's --base, --ops and --plan; plan also selects the candidate that check, graph,
 	// render, still, sheet and scope read.
 	base, ops, plan string
@@ -208,8 +212,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	if command == "guide" {
 		return a.guide(operands)
 	}
-	if command == "sheet" && len(operands) > 1 {
-		return a.fail(exitProject, "usage", errors.New("sheet takes at most one file"))
+	if (command == "sheet" || command == "sound") && len(operands) > 1 {
+		return a.fail(exitProject, "usage", fmt.Errorf("%s takes at most one file", command))
 	}
 	if (command == "measure" || command == "verify" || a.rawFile(command)) && len(operands) != 1 {
 		return a.fail(exitProject, "usage", fmt.Errorf("%s takes one file", command))
@@ -229,7 +233,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 			return a.fail(exitProject, "plan", err)
 		}
 	}
-	takesFiles := command == "probe" || command == "sheet" || command == "measure" || command == "verify" || a.rawFile(command) || command == "init"
+	takesFiles := command == "probe" || command == "sheet" || command == "sound" || command == "measure" || command == "verify" || a.rawFile(command) || command == "init"
 	if !takesFiles && command != "edit" && command != "export" && !importing && len(operands) > 0 {
 		return a.fail(exitProject, "usage", fmt.Errorf("%s takes no arguments; name the project with -p", command))
 	}
@@ -249,6 +253,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return a.sheet(ctx, operands)
 	case "scope":
 		return a.scope(ctx)
+	case "sound":
+		return a.sound(ctx, operands)
 	case "init":
 		return a.initProject(ctx, operands)
 	case "export":
@@ -314,6 +320,10 @@ func (a *app) newFlags(command string) *flag.FlagSet {
 		}
 	case "still", "scope":
 		fs.StringVar(&a.at, "at", "", "timeline time")
+	case "sound":
+		fs.StringVar(&a.span, "range", "", fmt.Sprintf("span of the sound in seconds, as START-END, %g to %g seconds long", inspect.SoundSpanMin, inspect.SoundSpanMax))
+		fs.IntVar(&a.top, "top", inspect.SoundTopDefault, fmt.Sprintf("highest frequency of the spectrum in Hz, %d to %d", inspect.SoundTopMin, inspect.SoundTopMax))
+		fs.BoolVar(&a.force, "force", false, "replace pictures that exist")
 	}
 	if command != "probe" && command != "measure" && command != "verify" && !a.rawFile(command) && command != "init" {
 		fs.StringVar(&a.plan, "plan", "", "read the candidate of a plan")

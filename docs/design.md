@@ -1,6 +1,6 @@
 # dalcy design
 
-The `probe`, `check`, `render`, `graph`, `still`, `sheet`, `scope`, `measure` and `verify` commands work for cuts, transitions, keyframes,
+The `probe`, `check`, `render`, `graph`, `still`, `sheet`, `scope`, `sound`, `measure` and `verify` commands work for cuts, transitions, keyframes,
 fades, color changes, text and the `range.cut` and `layer.add` ops on several video and audio tracks ([tasks 1 to 6](#11-tasks)).
 See [Project file](#3-project-file) for the timeline format,
 [Recording and replaying a delivery](#recording-and-replaying-a-delivery) for reproducibility, and
@@ -305,6 +305,7 @@ and frames, and the frames of the program.
 | `dalcy render --chunks N --jobs J` | Render the picture in N parts and join them | `out.mp4` and checks as for a full render | 16 |
 | `dalcy still --at T` | One frame; `--without <id>` bypasses a clip’s effects or a single layer | PNG | 2; layers in 7 |
 | `dalcy sheet` | Grid of stills of the timeline or a file, each labelled with its time | PNG | 2 |
+| `dalcy sound --range A-B [<file>]` | Waveform and spectrum pictures of a span of the timeline mix or of a file, and the peak and RMS of each channel in dBFS; for looking, not a check | 2 PNGs, text / JSON | - |
 | `dalcy measure <file>` | Loudness, true peak, silence, black frames, cuts, brightness per second | JSON | 3 |
 | `dalcy verify <file>` | Compare a render with the timeline: pass or fail per check | JSON, exit 3 on failure | 3 |
 | `dalcy scenes <file>` | Cut points in raw footage (`scdet`) | JSON | 8 |
@@ -1001,6 +1002,13 @@ names the file and the process so that it can be deleted once that process is go
   and sound.
 - `dalcy scope --at T` writes two images of one frame for color work: a waveform (brightness from left to right) and
   a vectorscope (which colors, and how strong).
+- `dalcy sound --range A-B` writes two images of a span of sound: a waveform with one band per channel and a
+  spectrum from 0 Hz to `--top`, which it resamples to twice `--top` because `showspectrumpic` draws `start` and
+  `stop` at the wrong frequencies. It prints each channel's peak and RMS over the span in dBFS and says "not
+  measured" for a silent span. Picture sizes are constants, the span is 0.5 to 120 seconds, and it ends by
+  3600 seconds. The timeline's mix is the sound before `output.loudness` and `output.limiter`. No check reads the
+  pictures, because an EQ result has no exact expected level to compare. The command refuses to replace a picture
+  without `--force`.
 
 ### Raw footage
 

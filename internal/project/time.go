@@ -101,3 +101,15 @@ func ParseSpan(s string) (Time, Time, error) {
 	}
 	return from, to, nil
 }
+
+// Seconds returns t in seconds. A time written in frames needs fps; with fps 0 ok is false for it.
+func (t Time) Seconds(fps int) (float64, bool) {
+	if t.seconds != nil {
+		f, _ := t.seconds.Float64()
+		return f, true
+	}
+	if fps <= 0 {
+		return 0, false
+	}
+	return float64(t.frames) / float64(fps), true
+}
