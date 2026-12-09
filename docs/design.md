@@ -768,8 +768,9 @@ The result has the frame count, duration and sound of a single pass. With a loss
 frame is equal too; at another CRF the encoder makes other choices at each window's start, so the bytes differ and the
 pictures stay close.
 
-`--chunks` refuses a project with transitions, because a clip inside a blend comes out with other chroma than the same
-frames in a window of their own, and a project with ops, because the ops count frames from the start of the program and
+`--chunks` refuses a project with transitions, because a part that starts inside a chain of transitions and ends in the
+clip after it can give that clip's first frames other chroma than the whole render (12 frames in the test), and a
+project with ops, because the ops count frames from the start of the program and
 every window would compose all of it. It cannot be used with `--range` or `--draft`.
 
 Each part is written under `.dalcy/chunks/` as a temporary file and renamed when ffmpeg finishes, and its name is a

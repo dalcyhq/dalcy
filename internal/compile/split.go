@@ -10,8 +10,8 @@ import (
 // Each cut is the frame nearest to an even share, so a part may start anywhere in a clip: every effect of a clip is
 // a function of its own frames, and a window renders them as the whole render does.
 //
-// A project with transitions is refused: the frames of a clip that a blend run contains come out with other chroma
-// than the same frames rendered in a window of their own, so parts would not match the whole render. A project with
+// A project with transitions is refused: a window that starts inside a chain of transitions and ends in the clip after
+// it gives that clip's first frames other chroma than the whole render, so parts would not match it. A project with
 // ops is refused too, because the ops count frames from the start of the program and every window would compose all
 // of it.
 func Splits(tl *project.Timeline, n int) ([]Window, error) {
