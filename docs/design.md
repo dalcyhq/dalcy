@@ -258,6 +258,7 @@ and frames, and the frames of the program.
 | `dalcy render` | Compile, run ffmpeg, save the graph and command; from task 3 also run `verify` and write a sheet | `out.mp4`; later `out.verify.json`, `out.sheet.png` | 1; checks in 3 |
 | `dalcy graph` | Print the ffmpeg command, the filter graph and the seek note of each clip without running it | text | 2 |
 | `dalcy render --range A-B --draft` | Render only part of the timeline, at 480p with a fast preset | file | 2 |
+| `dalcy render --chunks N --jobs J` | Render the picture in N parts and join them | `out.mp4` and checks as for a full render | 16 |
 | `dalcy still --at T` | One frame; `--without <id>` bypasses a clip’s effects or a single layer | PNG | 2; layers in 7 |
 | `dalcy sheet` | Grid of stills of the timeline or a file, each labelled with its time | PNG | 2 |
 | `dalcy measure <file>` | Loudness, true peak, silence, black frames, cuts, brightness per second | JSON | 3 |
@@ -748,12 +749,41 @@ Test each compiler rule with a short render and check pixel values or audio leve
 
 ### Size limits
 
-The first version renders the whole timeline in one FFmpeg run. At 1920×1080 a render takes about 0.8 GB, plus 40 MB per clip
+A render runs one FFmpeg process for the whole timeline. At 1920×1080 it takes about 0.8 GB, plus 40 MB per clip
 and 200 MB per video track above the first, so `check` warns above about 3 GB: more than 50 clips, counting each
 upper video track as 5. The video encoder is limited to 8 threads, because x264 otherwise starts more on machines
-with more cores and each holds frames. A later task renders video in chunks of at most
-that many clips, cut where no transition crosses, audio in one pass (audio inputs are small), then joined without
-re-encoding the video. That task starts only when a real project reaches the limit.
+with more cores and each holds frames. [Chunked rendering](#chunked-rendering) renders a long project in parts.
+
+### Chunked rendering
+
+`dalcy render --chunks N [--jobs J]` renders the picture in N windows of near-equal length and the sound of the whole
+timeline in one pass, then joins them with `ffmpeg -f concat -c copy`, so the picture is not encoded again. Each window
+is the picture a `--range` render of the same frames gives, encoded with the project's settings into an MPEG-TS file
+(its 90 kHz time base holds 24, 25 and 30000/1001 fps exactly; Matroska's millisecond base does not). The sound goes
+through the same loudness, ducking and limiter steps as in a single pass. At most J parts run at once (default 1), each
+costing the memory of a render of its window. The output file, `verify` report and contact sheet are the same as for a
+single pass, and `render.sh` still repeats the render in one pass.
+
+The result has the frame count, duration and sound of a single pass. With a lossless encode (`crf: 0`) every picture
+frame is equal too; at another CRF the encoder makes other choices at each window's start, so the bytes differ and the
+pictures stay close.
+
+`--chunks` refuses a project with transitions, because a part that starts inside a chain of transitions and ends in the
+clip after it can give that clip's first frames other chroma than the whole render (12 frames in the test), and a
+project with ops, because the ops count frames from the start of the program and
+every window would compose all of it. It cannot be used with `--range` or `--draft`, and it refuses a count that gives a
+part of less than 2 seconds of picture, because FFmpeg's concat reader estimates the length of a part from its
+packets and compresses the time of one of a few frames. The join is written beside the output and replaces it only after dalcy checks the picture's packet count
+and duration (to within one frame) against the sum of the parts; when they differ it stops with exit 2, naming the
+parts, and leaves the earlier output. The check does not compare each frame's time: the join can differ from the
+nominal frame grid by a few ticks of the 90 kHz clock.
+
+Each part is written under `.dalcy/chunks/` as a temporary file and renamed when ffmpeg finishes, and its name is a
+hash of the project, the size and time of every file it reads, its filter graph and its arguments. A run that stops
+leaves the finished parts, and the next run with the same project renders only the others. A successful run removes
+the parts. The name also holds the FFmpeg version, and a lock file `.dalcy/chunks.lock`, created only if it does not exist and holding the process ID, refuses a
+second chunked render in the same work directory. A run that ends without removing it leaves it, and the refusal
+names the file and the process so that it can be deleted once that process is gone. A media file or lookup table whose bytes change without its size or time changing leaves a stale part.
 
 ## 6. How the AI sees and checks results
 

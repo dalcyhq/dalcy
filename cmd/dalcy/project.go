@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -157,9 +158,32 @@ func (a *app) warn(ds []project.Diagnostic) {
 // render writes the project's output file, or a preview of it under .dalcy/ when --range or --draft is given. A
 // preview leaves the full render and its graph and script alone.
 func (a *app) render(ctx context.Context) int {
+	if a.chunks != 0 && (a.chunks < 1 || a.span != "" || a.draft) || a.jobs < 1 {
+		return a.fail(exitProject, "usage", errors.New("--chunks takes a count of 1 or more, with --jobs of 1 or more, "+
+			"and only a full render: it cannot be used with --range or --draft"))
+	}
 	tools, tl, ds, code := a.load(ctx)
 	if tl == nil {
 		return code
+	}
+	var windows []compile.Window
+	if a.chunks > 0 {
+		var err error
+		if windows, err = compile.Splits(tl, a.chunks); err != nil {
+			return a.fail(exitProject, "chunks", err)
+		}
+		if err := checkPartLength(tl, windows); err != nil {
+			return a.fail(exitProject, "chunks", err)
+		}
+		abs, err := filepath.Abs(tl.Dir)
+		if err != nil {
+			return a.fail(exitProject, "chunks", err)
+		}
+		release, err := chunkLock(resolve(abs, filepath.Join(a.workDir(), "chunks.lock")))
+		if err != nil {
+			return a.fail(exitProject, "chunks", err)
+		}
+		defer release()
 	}
 
 	if code := a.stabilize(ctx, tools, tl); code != exitOK {
@@ -237,7 +261,13 @@ func (a *app) render(ctx context.Context) int {
 		reporter = &percent{w: a.stderr, total: plan.Frames, last: -1}
 	}
 	start := time.Now()
-	if err := tools.Run(ctx, tl.Dir, plan.Args, res.Log, reporter); err != nil {
+	if windows != nil {
+		// The script repeats the render in one pass, which gives the same picture and sound.
+		err = a.chunkedRender(ctx, tools, tl, windows, opts.Loudness, plan.Output, res.Log)
+	} else {
+		err = tools.Run(ctx, tl.Dir, plan.Args, res.Log, reporter)
+	}
+	if err != nil {
 		return a.ffmpegFailed(err)
 	}
 	res.Seconds = time.Since(start).Seconds()

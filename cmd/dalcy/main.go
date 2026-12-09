@@ -29,7 +29,7 @@ const (
 const usage = `usage:
   dalcy probe [--json] <file>...
   dalcy check [-p project] [--plan ID] [--json]
-  dalcy render [-p project] [--plan ID] [--range A-B] [--draft] [--full-decode] [--json]
+  dalcy render [-p project] [--plan ID] [--range A-B] [--draft] [--chunks N [--jobs J]] [--full-decode] [--json]
   dalcy graph [-p project] [--plan ID] [--full-decode] [--json]
   dalcy still --at T [-p project] [--plan ID] [--full-decode] [--json]
   dalcy sheet [-p project] [--plan ID] [--full-decode] [--json] [<file>]
@@ -70,6 +70,8 @@ type app struct {
 	// span and draft are render's --range and --draft.
 	span  string
 	draft bool
+	// chunks and jobs are render's --chunks and --jobs.
+	chunks, jobs int
 	// prober reads media files; load sets it.
 	prober *ffmpeg.Prober
 	// fullDecode is --full-decode of render, graph, still and sheet.
@@ -168,6 +170,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	case "render":
 		fs.StringVar(&a.span, "range", "", "part of the timeline, as START-END")
 		fs.BoolVar(&a.draft, "draft", false, "480p with a fast preset")
+		fs.IntVar(&a.chunks, "chunks", 0, "render the picture in N parts and join them")
+		fs.IntVar(&a.jobs, "jobs", 1, "parts rendered at once with --chunks")
 	case "scenes":
 		fs.Float64Var(&a.threshold, "threshold", defaultSceneThreshold, "scdet score of a cut")
 	case "silence":
