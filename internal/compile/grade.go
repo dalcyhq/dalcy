@@ -45,7 +45,7 @@ func (g *graph) oneGrade(gr project.Grade, from, name, native string, first, fra
 	if keepAlpha {
 		format = "yuva420p"
 	}
-	return g.masked(gr.Mask, from, name, native, format, "", first, func(in string) string {
+	return g.masked(gr.Mask, from, name, native, format, "", first, frames, func(in string) string {
 		return g.change(gr, in, name+"_c", first, frames, keepAlpha)
 	}), format
 }

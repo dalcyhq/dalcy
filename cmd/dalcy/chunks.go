@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -222,7 +223,7 @@ func (a *app) chunkIdentity(tools *ffmpeg.Tools, tl *project.Timeline, loudness 
 			}
 		}
 	}
-	for _, f := range tl.TrackFiles {
+	for _, f := range slices.Concat(tl.TrackFiles, tl.MatteFiles) {
 		names[f] = struct{}{}
 	}
 	if tl.Captions != nil {

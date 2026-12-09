@@ -28,6 +28,7 @@ const (
 	CheckSharpness    CheckName = "sharpness"
 	CheckBlend        CheckName = "blend"
 	CheckWindowMotion CheckName = "window_motion"
+	CheckMatte        CheckName = "matte"
 	CheckCompress     CheckName = "compress"
 	CheckTruePeak     CheckName = "true_peak"
 	CheckLoudness     CheckName = "loudness"
@@ -66,6 +67,7 @@ func Catalog() []CheckInfo {
 		{CheckHum, "a clip with hum", StatusWarn, fmt.Sprintf("a stretch of %g s or more that plays alone shows the hum falling less than %g dB in the loudest notch band, or no hum in the source (under %g dB)", humSpan, humDrop, humAbsentDB)},
 		{CheckGradeEffect, "an unmasked balance or vignette on a media clip", StatusWarn, fmt.Sprintf("the clip's middle frame does not show the effect: a vignette lowers the corners' share of the centre by under %g%%, or a zone of a balance moves the mean of a color it offsets the wrong way or by under %g of 255", minVignetteDrop*100, minBalanceShift)},
 		{CheckWindowMotion, "a clip whose mask or shape_mask window has keys", StatusWarn, fmt.Sprintf("the matte of a keyed window is more than %g px (plus half its feather) from the position or size its keys give at the clip's first, middle or last frame, or the keys all have one value; size is judged only where the window is at least %g px on both sides and not for a feathered ellipse, and a thinner one reports 'size not measured: window too thin'", edgeTolerance, MinMeasuredSize)},
+		{CheckMatte, "a clip whose mask or shape_mask has a matte", StatusWarn, "the matte, read at its file's own size through the graph the render uses, is black in every frame of the clip that the program shows, so a shape_mask clears the whole picture and a grade's mask changes none of it; a matte with light in any shown frame passes, and where the light falls is not judged"},
 		{CheckNoise, "a clip with video_denoise", StatusWarn, fmt.Sprintf("a denoised clip keeps more than %g%% of its grain or less than %g%% of its edges at its middle frame, or has less than %g levels of grain to remove", maxNoise*100, minEdge*100, minGrain)},
 		{CheckSharpness, "a clip of a video file with blur or sharpen", StatusWarn, fmt.Sprintf("a blur does not lower, or a sharpen does not raise, the mean step between neighbouring pixels of the shown clip frame where the effect is strongest, measured through the render's graph with its mask, or that frame has less than %g levels of detail; an unmasked effect must move it by %g%% or more, a masked one only the right way; an effect with no shown frame, or a fitted picture under %dx%d px, reports 'not measured'", flatDetail, minChange*100, minFocusSide, minFocusSide)},
 		{CheckBlend, "a track with blend", StatusWarn, fmt.Sprintf("a clip's middle shown frame differs from the same frame stacked normally by under %g of 255; a clip under %g%% opaque there, a frame it does not show, a clip with a shape_mask, or a picture under %dx%d px reports 'not measured'", minBlendChange, minBlendOpacity*100, minBlendSide, minBlendSide)},

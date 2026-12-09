@@ -34,6 +34,8 @@ type Prober interface {
 type Timeline struct {
 	// TrackFiles are the tracker files that `follow` fields read, relative to Dir unless absolute.
 	TrackFiles []string `json:",omitempty"`
+	// MatteFiles are the matte files that `matte` fields read, relative to Dir unless absolute.
+	MatteFiles []string `json:",omitempty"`
 	// File is the project file path as given to Load, and Dir the directory media paths are relative to.
 	File string
 	Dir  string

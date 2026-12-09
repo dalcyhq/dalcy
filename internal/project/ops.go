@@ -210,7 +210,7 @@ func (r *resolver) layerEffects(tl *Timeline, p fieldPath, effects []map[string]
 			return false
 		}
 		ep := ip.child(name)
-		mask, rest, ok := r.splitMask(tl, ep, fields, 0)
+		mask, rest, ok := r.splitMask(tl, ep, fields, 0, nil)
 		if !ok {
 			return false
 		}
