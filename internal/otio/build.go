@@ -156,6 +156,10 @@ func (b *builder) track(t *project.PlacedTrack, kind, name string, clips []*proj
 		}}
 		b.warn("track %s: duck kept in metadata.dalcy, not as an OTIO effect", name)
 	}
+	if t.Blend != "" && p == picture {
+		out.Metadata[MetadataKey] = map[string]any{"blend": t.Blend}
+		b.warn("track %s: blend %s kept in metadata.dalcy, not as an OTIO effect", name, t.Blend)
+	}
 	return out, nil
 }
 

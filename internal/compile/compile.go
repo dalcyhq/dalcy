@@ -343,15 +343,16 @@ func (g *graph) inputArgs() []string {
 
 // picture builds one stream per video track and lays them over the first in file order.
 func (g *graph) picture(w Window, label string) {
-	var layers []string
+	var layers, modes []string
 	for i, t := range g.tl.Tracks {
 		if t.Kind != project.KindVideo {
 			continue
 		}
 		rs := runs(t, w)
 		base := i == 0
-		// The first track is the whole background; later tracks may end early and leave it showing.
-		if base {
+		// The first track is the whole background; later tracks may end early and leave it showing. A blended track
+		// is mixed frame by frame with the picture below, so it runs to the end of the window, clear where it has no clip.
+		if base || t.Blend != "" {
 			at := w.From
 			if len(rs) > 0 {
 				at = rs[len(rs)-1].to
@@ -382,11 +383,18 @@ func (g *graph) picture(w Window, label string) {
 		// concat rounds its timestamps; overlay pairs frames by time, so every track is put back on one frame grid.
 		g.chain("%sconcat=n=%d:v=1:a=0,settb=1/%d,setpts=N[%s]", pads.String(), len(rs), g.tl.FPS, layer)
 		layers = append(layers, layer)
+		modes = append(modes, t.Blend)
 	}
 	under := layers[0]
 	for i, over := range layers[1:] {
 		next := fmt.Sprintf("s%d", i)
-		g.chain("[%s][%s]overlay=eof_action=pass:format=auto[%s]", under, over, next)
+		if mode := modes[i+1]; mode != "" {
+			for _, c := range BlendChains(under, over, next, mode) {
+				g.chain("%s", c)
+			}
+		} else {
+			g.chain("[%s][%s]overlay=eof_action=pass:format=auto[%s]", under, over, next)
+		}
 		under = next
 	}
 	g.chain("[%s]format=yuv420p[%s]", under, label)

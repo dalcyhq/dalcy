@@ -137,6 +137,15 @@ func schemaText() (string, error) {
 	fmt.Fprintf(&b, "\n## Transition kinds\n\n%s\n\n## Ops\n\n%s\n\n## Track kinds\n\n%s\n",
 		backticked(project.TransitionKinds()), backticked(project.OpNames),
 		backticked([]string{project.KindVideo, project.KindAudio}))
+	var modes []string
+	for _, m := range project.BlendModes[1:] {
+		modes = append(modes, fmt.Sprintf("`%s` (`%s`)", m.Name, m.Filter))
+	}
+	fmt.Fprintf(&b, "\n## Blend modes\n\nA video track above the first takes `blend`, one of %s; `normal` is the default. "+
+		"The track's picture is mixed with everything below it in RGB by the FFmpeg `blend` mode in brackets, and the "+
+		"track's alpha says how much shows, so `opacity`, fades and gaps work as they do for a normal track. The formulas "+
+		"are FFmpeg's, not another editor's. The step is `%s`. `verify` runs the `%s` check.\n",
+		strings.Join(modes, ", "), strings.Join(compile.BlendChains("a", "b", "c", "screen"), "; "), inspect.CheckBlend)
 	return b.String(), nil
 }
 
