@@ -5,7 +5,7 @@
 #   shards.sh check       fail unless every test runs in exactly one shard
 #
 # Shards 1 to 3 run the tests whose names match a pattern. Shard 4 runs every other test, so a new test lands in
-# shard 4 and is never left out. The other packages run in shard 4 as well.
+# shard 4 and is never left out. Every other package runs in shard 4 as well.
 set -euo pipefail
 
 # Top-level test name patterns, balanced by measured run time (seconds on one core: about 160, 155, 105, 170).
@@ -28,12 +28,18 @@ filter() {
   esac
 }
 
+# shard4_packages prints every package except cmd/dalcy, so a package added later is tested too.
+shard4_packages() {
+  go list ./... | grep -vx 'github.com/dalcyhq/dalcy/cmd/dalcy' || true
+}
+
 case "${1:-}" in
 run)
   shard="${2:?usage: shards.sh run <1-4>}"
   flag="$(filter "$shard")"
   if [ "$shard" = 4 ]; then
-    go test -race -timeout "$timeout" ./internal/...
+    mapfile -t packages < <(shard4_packages)
+    go test -race -timeout "$timeout" "${packages[@]}"
   fi
   go test -race -timeout "$timeout" "$flag" "$pkg"
   ;;
@@ -56,6 +62,11 @@ check)
   [ -n "$others" ] || { echo "shard 4 runs no tests" >&2; exit 1; }
   echo "shard 4 (everything else): $(echo "$others" | wc -l) tests"
   echo "all $(echo "$all" | wc -l) tests are in exactly one shard"
+  # Every package is cmd/dalcy (split by test above) or run whole by shard 4.
+  covered="$(printf '%s\n' "github.com/dalcyhq/dalcy/cmd/dalcy" "$(shard4_packages)" | sort)"
+  missing="$(comm -23 <(go list ./... | sort) <(echo "$covered"))"
+  [ -z "$missing" ] || { echo "packages in no shard:" >&2; echo "$missing" >&2; exit 1; }
+  echo "all $(go list ./... | wc -l) packages are in a shard"
   ;;
 *)
   echo "usage: shards.sh run <1-4> | check" >&2
