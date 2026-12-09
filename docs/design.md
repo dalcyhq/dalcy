@@ -498,6 +498,13 @@ changes their chroma, for the frames outside the blend as well. A clip that take
 same `format=yuv444p,format=yuv420p` pair (above the first track, the premultiply and unpremultiply pair) when a window
 shows it without the blend, so a range or draft render has the frames of the full render.
 
+`concat` gives all the runs of the first track the format of its first run. In a whole render that is 4:4:4 when a
+transition comes first, and then every plain run after it is converted to 4:4:4 and back too; otherwise it is 4:2:0 and
+only the transitions are converted. A window does not start where the track does, so on a first track with a transition
+every run is put in the format the whole render gives it, by an explicit `format=`. This makes a window of such a
+project, as a part of `--chunks`, a `--range` or a still, show the frames of the whole render, also when it starts in
+the middle of a transition or in a plain clip after one.
+
 The graph then has one `overlay` per upper video track, not one per clip.
 
 Process each picture layer at its own stage, over the then-current picture and within that stage’s video end.
@@ -770,10 +777,8 @@ The result has the frame count, duration and sound of a single pass. With a loss
 frame is equal too; at another CRF the encoder makes other choices at each window's start, so the bytes differ and the
 pictures stay close.
 
-`--chunks` refuses a project with transitions, because a part that starts inside a chain of transitions and ends in the
-clip after it can give that clip's first frames other chroma than the whole render (12 frames in the test), and a
-project with ops, because the ops count frames from the start of the program and
-every window would compose all of it. It cannot be used with `--range` or `--draft`, and it refuses a count that gives a
+`--chunks` refuses a project with ops, because the ops count frames from the start of the program and every window
+would compose all of it. It cannot be used with `--range` or `--draft`, and it refuses a count that gives a
 part of less than 2 seconds of picture, because FFmpeg's concat reader estimates the length of a part from its
 packets and compresses the time of one of a few frames. The join is written beside the output and replaces it only after dalcy checks the picture's packet count
 and duration (to within one frame) against the sum of the parts; when they differ it stops with exit 2, naming the

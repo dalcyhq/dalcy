@@ -347,9 +347,20 @@ func (g *graph) picture(w Window, label string) {
 		if len(rs) == 0 {
 			continue
 		}
+		// concat gives all the runs of a track the format of the first one, and xfade yields 4:4:4. So in a whole render
+		// of the first track the runs are 4:4:4 if a blend comes first, and else 4:2:0 with the blends converted once.
+		// A window may start elsewhere, so it is given the format of the whole render, with or without a blend of
+		// its own; the runs are converted explicitly, which is what FFmpeg does by itself.
+		var pixfmt string
+		if base && slices.ContainsFunc(t.Clips, func(c *project.PlacedClip) bool { return c.Transition != "" }) {
+			pixfmt = "yuv420p"
+			if first := runs(t, Window{To: g.tl.Frames()}); len(first) > 0 && len(first[0].pieces) > 1 {
+				pixfmt = "yuv444p"
+			}
+		}
 		var pads strings.Builder
 		for k, r := range rs {
-			fmt.Fprintf(&pads, "[%s]", g.videoRun(r, base, fmt.Sprintf("v%d_%d", i, k)))
+			fmt.Fprintf(&pads, "[%s]", g.videoRun(r, base, pixfmt, fmt.Sprintf("v%d_%d", i, k)))
 		}
 		layer := fmt.Sprintf("t%dv", i)
 		// concat rounds its timestamps; overlay pairs frames by time, so every track is put back on one frame grid.
@@ -365,8 +376,9 @@ func (g *graph) picture(w Window, label string) {
 	g.chain("[%s]format=yuv420p[%s]", under, label)
 }
 
-// videoRun builds the frames of a run inside the window and returns the pad that carries them.
-func (g *graph) videoRun(r run, base bool, label string) string {
+// videoRun builds the frames of a run inside the window and returns the pad that carries them. A pixfmt sets the
+// format the run leaves in; it is empty when the track has no blend.
+func (g *graph) videoRun(r run, base bool, pixfmt, label string) string {
 	// Above the first track a blend must mix colour by how much of it is seen: the colour of a clear pixel would
 	// otherwise tint it. So the sides are premultiplied by alpha, and the result divided by it again.
 	premultiply, restore := "", ""
@@ -381,11 +393,17 @@ func (g *graph) videoRun(r run, base bool, label string) string {
 		// and back, which changes their chroma, also for the frames outside the blend. A window without the blend
 		// makes the same conversion, so its frames are those of the full render.
 		g.videoPiece(first, base, label+"_p")
-		pair := "format=yuv444p,format=yuv420p"
+		pair := "format=yuv444p"
+		if pixfmt != "yuv444p" {
+			pair += ",format=yuv420p"
+		}
 		if !base {
 			pair = strings.TrimSuffix(premultiply+restore, ",")
 		}
 		g.chain("[%s_p]%s[%s]", label, pair, label)
+	} else if len(r.pieces) == 1 && pixfmt != "" {
+		g.videoPiece(first, base, label+"_p")
+		g.chain("[%s_p]format=%s[%s]", label, pixfmt, label)
 	} else if len(r.pieces) == 1 {
 		g.videoPiece(first, base, label)
 	} else {
@@ -409,8 +427,12 @@ func (g *graph) videoRun(r run, base bool, label string) string {
 				under, next, kind, seconds(p.clip.Overlap), seconds(p.clip.Start-first.from), joined)
 			under = joined
 		}
-		g.chain("[%s]%strim=start_frame=%d:end_frame=%d,setpts=PTS-STARTPTS[%s]",
-			under, restore, r.from-first.from, r.to-first.from, label)
+		format := ""
+		if pixfmt != "" {
+			format = ",format=" + pixfmt
+		}
+		g.chain("[%s]%strim=start_frame=%d:end_frame=%d,setpts=PTS-STARTPTS%s[%s]",
+			under, restore, r.from-first.from, r.to-first.from, format, label)
 	}
 	return label
 }
