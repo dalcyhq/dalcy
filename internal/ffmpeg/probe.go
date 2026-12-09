@@ -21,6 +21,8 @@ import (
 // MediaInfo describes one media file as ffprobe reports it.
 type MediaInfo struct {
 	Path string `json:"path"`
+	// Format is ffprobe's format_name, such as `mov,mp4,m4a,3gp,3g2,mj2` or `matroska,webm`.
+	Format string `json:"format,omitempty"`
 	// Duration is the container duration in seconds.
 	Duration float64 `json:"duration_s"`
 	// StartTime is the earliest timestamp in the container, in seconds.
@@ -37,6 +39,9 @@ type VideoStream struct {
 	// RateNum/RateDen is the stream's frame rate (r_frame_rate).
 	RateNum int `json:"rate_num"`
 	RateDen int `json:"rate_den"`
+	// ConstantRate is set when ffprobe's average frame rate equals r_frame_rate, which a file of varying rate does
+	// not have.
+	ConstantRate bool `json:"constant_rate,omitempty"`
 	// Frames is the frame count stored in the container, or 0 when the container does not record one.
 	Frames int `json:"frames,omitempty"`
 	// Duration is the stream's own duration in seconds. Probe measures it from the packets when the file records
@@ -50,6 +55,10 @@ type VideoStream struct {
 	TickDen int64 `json:"tick_den,omitempty"`
 	// StartTime is the timestamp of the first frame, in seconds.
 	StartTime float64 `json:"start_s,omitempty"`
+	// FirstPTS is the timestamp of the first decoded frame in time base ticks, as ffprobe reads it from the first
+	// frame alone. FirstPTSKnown is false when ffprobe gave none.
+	FirstPTS      int64 `json:"first_pts,omitempty"`
+	FirstPTSKnown bool  `json:"first_pts_known,omitempty"`
 	// PixFmt is the pixel format, such as yuv420p.
 	PixFmt string `json:"pix_fmt,omitempty"`
 	// ColorSpace and ColorRange are the matrix and range the stream says it is coded in, as ffprobe names them (`bt709`,
@@ -115,7 +124,7 @@ func roundRatio(a, b int64) int {
 }
 
 // cacheVersion changes when Probe describes a file differently, so that older cache entries are not used.
-const cacheVersion = 8
+const cacheVersion = 9
 
 // Prober reads media files with ffprobe and keeps the results in an optional cache directory, keyed by absolute
 // path, size and modification time.
@@ -142,10 +151,7 @@ func (p *Prober) Probe(ctx context.Context, path string) (*MediaInfo, error) {
 		}
 	}
 
-	arg := path
-	if !filepath.IsAbs(arg) && (strings.HasPrefix(arg, "-") || strings.Contains(arg, ":")) {
-		arg = "." + string(filepath.Separator) + arg // not an option or a protocol; the packet scan reads it too
-	}
+	arg := fileArg(path) // not an option or a protocol; the packet scan reads it too
 	out, err := exec.CommandContext(ctx, p.tools.FFprobe, "-v", "error", "-of", "json",
 		"-show_format", "-show_streams", arg).Output()
 	if err != nil {
@@ -159,6 +165,9 @@ func (p *Prober) Probe(ctx context.Context, path string) (*MediaInfo, error) {
 	if err != nil {
 		return nil, err
 	}
+	if v := info.Video; v != nil {
+		v.FirstPTS, v.FirstPTSKnown = p.firstFramePTS(ctx, arg, "")
+	}
 	if v := info.Video; v != nil && v.Seconds() <= 0 {
 		if err := p.scanPicture(ctx, arg, v); err != nil {
 			return nil, err
@@ -168,6 +177,42 @@ func (p *Prober) Probe(ctx context.Context, path string) (*MediaInfo, error) {
 		writeCache(cacheFile, info)
 	}
 	return info, nil
+}
+
+func fileArg(path string) string {
+	if !filepath.IsAbs(path) && (strings.HasPrefix(path, "-") || strings.Contains(path, ":")) {
+		return "." + string(filepath.Separator) + path
+	}
+	return path
+}
+
+// FramePTS returns the timestamp in time base ticks of the first picture frame that ffmpeg decodes after seeking to at
+// seconds, with the timestamps left as the file has them. ffprobe cannot say: it starts its output at the keyframe
+// before the seek point.
+func (p *Prober) FramePTS(ctx context.Context, path string, at float64) (int64, bool) {
+	out, err := exec.CommandContext(ctx, p.tools.FFmpeg, "-hide_banner", "-nostdin", "-copyts",
+		"-ss", strconv.FormatFloat(at, 'f', 6, 64), "-i", fileArg(path), "-map", "0:v:0", "-frames:v", "1",
+		"-vf", "showinfo", "-f", "null", "-").CombinedOutput()
+	if err != nil {
+		return 0, false
+	}
+	_, rest, ok := strings.Cut(string(out), " pts:")
+	if !ok {
+		return 0, false
+	}
+	pts, err := strconv.ParseInt(strings.Fields(rest)[0], 10, 64)
+	return pts, err == nil
+}
+
+func (p *Prober) firstFramePTS(ctx context.Context, path, at string) (int64, bool) {
+	out, err := exec.CommandContext(ctx, p.tools.FFprobe, "-v", "error", "-select_streams", "v:0",
+		"-read_intervals", at+"%+#1", "-show_entries", "frame=pts", "-of", "csv=p=0", path).Output()
+	if err != nil {
+		return 0, false
+	}
+	line, _, _ := strings.Cut(strings.TrimSpace(string(out)), "\n")
+	pts, err := strconv.ParseInt(strings.TrimRight(line, ","), 10, 64)
+	return pts, err == nil
 }
 
 // scanPicture measures a picture whose length the file does not record, as is usual for Matroska and WebM: from
@@ -280,15 +325,16 @@ func writeCache(file string, info *MediaInfo) {
 
 type probeOutput struct {
 	Streams []struct {
-		CodecType  string `json:"codec_type"`
-		CodecName  string `json:"codec_name"`
-		Width      int    `json:"width"`
-		Height     int    `json:"height"`
-		RFrameRate string `json:"r_frame_rate"`
-		PixFmt     string `json:"pix_fmt"`
-		ColorSpace string `json:"color_space"`
-		ColorRange string `json:"color_range"`
-		Tags       struct {
+		CodecType    string `json:"codec_type"`
+		CodecName    string `json:"codec_name"`
+		Width        int    `json:"width"`
+		Height       int    `json:"height"`
+		RFrameRate   string `json:"r_frame_rate"`
+		AvgFrameRate string `json:"avg_frame_rate"`
+		PixFmt       string `json:"pix_fmt"`
+		ColorSpace   string `json:"color_space"`
+		ColorRange   string `json:"color_range"`
+		Tags         struct {
 			AlphaMode string `json:"alpha_mode"`
 		} `json:"tags"`
 		TimeBase    string `json:"time_base"`
@@ -303,6 +349,7 @@ type probeOutput struct {
 		ChannelLayout string `json:"channel_layout"`
 	} `json:"streams"`
 	Format struct {
+		Name      string `json:"format_name"`
 		Duration  string `json:"duration"`
 		StartTime string `json:"start_time"`
 	} `json:"format"`
@@ -313,7 +360,7 @@ func parseProbe(path string, b []byte) (*MediaInfo, error) {
 	if err := json.Unmarshal(b, &po); err != nil {
 		return nil, fmt.Errorf("failed to read ffprobe output for %s: %w", path, err)
 	}
-	info := &MediaInfo{Path: path, Duration: parseFloat(po.Format.Duration), StartTime: parseFloat(po.Format.StartTime)}
+	info := &MediaInfo{Path: path, Format: po.Format.Name, Duration: parseFloat(po.Format.Duration), StartTime: parseFloat(po.Format.StartTime)}
 	for _, s := range po.Streams {
 		switch s.CodecType {
 		case "video":
@@ -323,10 +370,12 @@ func parseProbe(path string, b []byte) (*MediaInfo, error) {
 			}
 			num, den := parseRate(s.RFrameRate)
 			frames, _ := strconv.Atoi(s.NbFrames)
+			avgNum, avgDen := parseRate(s.AvgFrameRate)
 			info.Video = &VideoStream{
 				Codec: s.CodecName, Width: s.Width, Height: s.Height,
 				RateNum: num, RateDen: den, Frames: frames, Duration: parseFloat(s.Duration),
 				StartTime: parseFloat(s.StartTime), PixFmt: s.PixFmt, ColorSpace: s.ColorSpace, ColorRange: s.ColorRange, AlphaMode: s.Tags.AlphaMode == "1",
+				ConstantRate: num > 0 && den > 0 && avgNum*den == num*avgDen,
 			}
 			tickNum, tickDen := parseRate(s.TimeBase)
 			info.Video.TickNum, info.Video.TickDen = int64(tickNum), int64(tickDen)

@@ -41,7 +41,9 @@ type Timeline struct {
 	Height    int
 	AudioRate int
 	Output    ResolvedOutput
-	Tracks    []*PlacedTrack
+	// FullDecode makes every source decode from its first frame. It is a run option, not part of the project.
+	FullDecode bool
+	Tracks     []*PlacedTrack
 	// Revision names the bytes of the project file this timeline was read from.
 	Revision string
 	// Steps are the project's ops, in order. Tracks describe the program before them.
@@ -108,6 +110,10 @@ type PlacedClip struct {
 	// File is the media path relative to Timeline.Dir unless absolute; it is empty for a color clip.
 	File string
 	Info *ffmpeg.MediaInfo
+	// Seek is the clip's `seek: true`. SeekOK is set by the caller that has checked that the seek keeps the clip's
+	// frames; SeekRefusal says why the check refused it, and is empty for a clip that was not checked.
+	Seek, SeekOK bool
+	SeekRefusal  string
 	// Color is the `#RRGGBB` of a color clip, or of a text clip's letters.
 	Color string
 	// Text is the writing of a text clip. Font is a fontconfig name such as `DejaVu Sans:bold`, or the path of a font
@@ -593,6 +599,7 @@ func (r *resolver) sourceRange(tl *Timeline, kind string, p fieldPath, c Clip, p
 		return false
 	}
 	pc.Audio = pc.Info.Audio != nil && (c.Audio == nil || *c.Audio)
+	pc.Seek = c.Seek
 	if c.Speed != nil && !r.speed(tl, p.child("speed"), c.Speed, pc) {
 		return false
 	}
@@ -629,8 +636,8 @@ func (r *resolver) fits(info *ffmpeg.MediaInfo, kind, name string) bool {
 // stillRange resolves an image, color or text clip, which has a `length` instead of a source range.
 func (r *resolver) stillRange(tl *Timeline, p fieldPath, c Clip, pc *PlacedClip) bool {
 	ok := true
-	if c.In != "" || c.Out != "" || c.Audio != nil || c.Speed != nil {
-		r.d.errorf(CodeInvalid, p, "an image, color or text clip takes `length`, without `in`, `out`, `audio` or `speed`")
+	if c.In != "" || c.Out != "" || c.Audio != nil || c.Speed != nil || c.Seek {
+		r.d.errorf(CodeInvalid, p, "an image, color or text clip takes `length`, without `in`, `out`, `audio`, `speed` or `seek`")
 		ok = false
 	}
 	switch {

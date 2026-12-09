@@ -23,10 +23,12 @@ The driving agent makes creative decisions. Speech-to-text runs in a separate wh
   Pass the graph to FFmpeg 9.1 with `-/filter_complex <file>`.
 - Snap source cuts and timeline times to the output frame grid. At 25 fps a 0.1 s cut falls between frames.
   Rounding 1,000 such cuts to three frames each gives 120 s of picture.
-- Decode from the beginning, convert to the output rate and trim by frame number. Seeking by seconds can
-  shift the grid or shorten the output. For a 25 fps source at 24 fps output, `in: 3.125s` starts at output
-  frame 75. A 12-frame cut must select the same source frames as `fps=24,trim=start_frame=75:end_frame=87`.
-- Use one input per clip and measure memory against clip count. Sharing a source with `split` can buffer decoded
+- Convert to the output rate and trim by frame number, counted from the first source frame, or from a seek frame that
+  starts on the output grid (see [Input seeking](#input-seeking)). Seeking by seconds anywhere else can shift the grid
+  or shorten the output. For a 25 fps source at 24 fps output, `in: 3.125s` starts at output frame 75. A 12-frame cut
+  must select the same source frames as `fps=24,trim=start_frame=75:end_frame=87`.
+- Use one input per clip, plus a second input of the same file for the sound of a clip whose picture seeks, and
+  measure memory against clip count. Sharing a source with `split` can buffer decoded
   frames until every branch reads them. The distance between source ranges affects the memory requirement.
 - Check the picture as well as the FFmpeg exit code. Test mask and blend colors, both blur axes and
   `showspectrumpic` frequency positions with `start` and `stop`. Tracking and AI masks come from external tools.
@@ -159,8 +161,9 @@ tracks:
   start and `ease` `linear` (default) or `hold`. The speed goes in a straight line from one key's value to the next, or
   stays at the earlier value until the next key for `hold`; before the first key and after the last it is that key's
   value. Output frame j shows the last source frame that has started by j, which is source frame floor(P(j)) where P is
-  the integral of the speed over the output frames. The clip lasts until the frame after the range would start. Keys may
-  lie past the clip's end; they are not used. A key list with one key is a constant speed.
+  the integral of the speed over the output frames. The clip lasts until the frame after the range would start. A key
+  past the clip's end still counts: the line toward it sets the speed over the part of the clip that plays, so a clip
+  that ends before the last key does not reach that key's speed. A key list with one key is a constant speed.
 - **Transitions.** `transition` on a clip blends it with the previous clip on the same track over `length`. The
   clip starts `length` earlier, so the track gets `length` shorter; later unpinned clips move earlier too. This is
   what ffmpeg's `xfade` and `acrossfade` do. `kind` is `dissolve` (a crossfade), `wipeleft`, `wiperight`,
@@ -183,7 +186,7 @@ tracks:
 
 | Kind | Fields | ffmpeg source |
 |---|---|---|
-| Media clip | `media`, `in`, `out` | the file, one input per clip |
+| Media clip | `media`, `in`, `out`, `seek` | the file, one input per clip |
 | Image clip | `media` (PNG/JPEG), `length` | the file with `-loop 1` |
 | Text clip | `text`, `length`, `style` | `drawtext` on a `color` source: black on the first track, clear above |
 | Color clip | `color: "#202020"`, `length` | `color` source |
@@ -253,7 +256,7 @@ and frames, and the frames of the program.
 | `dalcy probe <file>...` | Size, frame rate, length, sound channels of each file (`ffprobe`) | text / JSON | 1 |
 | `dalcy check` | Load and validate the project, print every problem with path and line | text / JSON, exit 1 on errors | 1 |
 | `dalcy render` | Compile, run ffmpeg, save the graph and command; from task 3 also run `verify` and write a sheet | `out.mp4`; later `out.verify.json`, `out.sheet.png` | 1; checks in 3 |
-| `dalcy graph` | Print the ffmpeg command and filter graph without running it | text | 2 |
+| `dalcy graph` | Print the ffmpeg command, the filter graph and the seek note of each clip without running it | text | 2 |
 | `dalcy render --range A-B --draft` | Render only part of the timeline, at 480p with a fast preset | file | 2 |
 | `dalcy still --at T` | One frame; `--without <id>` bypasses a clip’s effects or a single layer | PNG | 2; layers in 7 |
 | `dalcy sheet` | Grid of stills of the timeline or a file, each labelled with its time | PNG | 2 |
@@ -439,10 +442,41 @@ The picture length bounds `out`. Where a file records neither a picture duration
 for Matroska and WebM, the probe measures it from the picture's packet times, which reads the whole file once.
 The container duration is never used: it also covers sound that runs past the picture.
 
-`start_frame` is `in` times `output.fps`, counted from the first frame of the source. Decoding from the start
-costs time on long sources: a cut 30 minutes into a file decodes those 30 minutes first. Input seeking (`-ss`)
-can move the frame grid when the source and output rates differ. Enable seeking on long inputs only when a
-frame-by-frame barcode test matches the decode-from-start result (section 6).
+`start_frame` is `in` times `output.fps`, counted from the first frame of the source, or from the seek frame below.
+
+### Input seeking
+
+Decoding from the start costs time on long sources: a cut 30 minutes into a file would decode those 30 minutes first.
+A clip with `seek: true` opens its picture input with `-ss` instead, when the checks below pass. Without `seek: true`
+a clip always decodes from the start. Set it only for a source the author knows has one frame format and a constant
+rate from its first frame: no change of frame size, no lead-in that differs from the rest, no gaps in its timestamps.
+
+The sampling check is a safeguard, not proof: on a source whose format changes mid-file it can miss a short flash, so
+leave `seek` off for such a source.
+
+Checks, in order. A clip that fails one decodes from the start, with the reason in the note below, and is not an error.
+
+- The clip starts at least 12 s into its file, so the seek point is at least 10 s in. The seek point is 2 s before the
+  clip's first source frame.
+- The container is MP4 or Matroska, the two whose seeking is tested against decoding from the start.
+- The source has a constant frame rate, its first picture frame has timestamp 0, and its time base holds each frame
+  time exactly. 24 fps in Matroska's millisecond time base does not.
+- The clip is not stabilized (its analysis reads the whole range from the start).
+- The frame at the seek point has the timestamp that the rate gives (read with `ffmpeg -copyts` after the seek).
+- The seek check passes: five frames of the clip (its first, quarter, middle, three-quarter and last), made by the clip's
+  own filters, are decoded from the seek point and from the start and have the same hashes. The check decodes the file
+  up to the clip and through it once, 4 s for a clip 29 minutes into a 640x360 file, and keeps the result in
+  `.dalcy/probe` for the same file, project and clip. A failure is a full decode with the note `seek check failed`.
+
+Every command that reads the project runs these checks before a clip seeks.
+
+The seek point is the largest output frame `k` not after that margin for which `k` frames last a whole number of source
+frames, so the output frame grid does not move. `-ss` is half a source frame early, so that source frame is the first
+one read, and every frame number of the clip's picture chains is reduced by `k`. The sound stays on a second input
+without `-ss`. `render`, `graph`, `still` and `sheet` take `--full-decode` to turn seeking off.
+
+`graph` and `render` list one note per video clip, as `# ` lines in text output and in `notes` with `--json`:
+`clip c: seek to frame 3600 (150.000 s)` or `clip c: full decode (<reason>)`.
 
 ### Per-track assembly
 

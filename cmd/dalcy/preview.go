@@ -42,8 +42,10 @@ func window(tl *project.Timeline, span string) (compile.Window, []project.Diagno
 
 type graphResult struct {
 	// Command is the ffmpeg program followed by its arguments.
-	Command     []string             `json:"command"`
-	Graph       string               `json:"graph"`
+	Command []string `json:"command"`
+	Graph   string   `json:"graph"`
+	// Notes say, for each video clip, where its picture input starts, or why it is decoded from the first frame.
+	Notes       []string             `json:"notes"`
 	Diagnostics []project.Diagnostic `json:"diagnostics"`
 }
 
@@ -66,10 +68,14 @@ func (a *app) graph(ctx context.Context) int {
 		return a.fail(exitProject, "compile", err)
 	}
 	if a.json {
-		return a.emit(graphResult{Command: append([]string{tools.FFmpeg}, plan.Args...), Graph: plan.Graph, Diagnostics: ds})
+		return a.emit(graphResult{Command: append([]string{tools.FFmpeg}, plan.Args...), Graph: plan.Graph, Notes: notesOf(plan), Diagnostics: ds})
 	}
 	a.warn(ds)
-	fmt.Fprintf(a.stdout, "%s\n# %s\n%s", plan.Script(tools.FFmpeg, a.depth()), graphName, plan.Graph)
+	fmt.Fprintf(a.stdout, "%s\n# %s\n", plan.Script(tools.FFmpeg, a.depth()), graphName)
+	for _, n := range plan.Notes {
+		fmt.Fprintf(a.stdout, "# %s\n", n)
+	}
+	fmt.Fprint(a.stdout, plan.Graph)
 	return exitOK
 }
 

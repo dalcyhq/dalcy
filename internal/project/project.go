@@ -129,6 +129,9 @@ type Clip struct {
 	Audio *bool  `yaml:"audio"`
 	// Speed is how fast a media clip plays, such as 0.5 or 2; the default is 1.
 	Speed any `yaml:"speed"`
+	// Seek lets dalcy open the clip's file near the clip's start instead of decoding it from the first frame, when a
+	// check shows the same frames. It is for a source known to have one frame format and constant rate from its start.
+	Seek bool `yaml:"seek"`
 	// Length and Color describe image and color clips.
 	Length string `yaml:"length"`
 	Color  string `yaml:"color"`
