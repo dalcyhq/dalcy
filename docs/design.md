@@ -581,6 +581,8 @@ and its test. The first version has these:
 | `color` | **exposure** (stops), **contrast**, **saturation**, **gamma**, **temperature** (kelvin), `mask` | `exposure`, `colortemperature`, `eq` with `eval=frame` |
 | `curves` | `master`, `red`, `green`, `blue`: `[in, out]` points from 0 to 1, each `in` rising to a distinct 8-bit index (`in` × 255, cut to a whole number), `mask` | `curves` |
 | `lut` | `file`, `mask` | `lut3d` |
+| `balance` | `shadows`, `mids`, `highlights`: `red`, `green`, `blue` offsets from -1 to 1; `keep_lightness`; `mask` | `colorbalance` |
+| `vignette` | `strength` (0.05 to 1); `mask` | `vignette` with `dither=0` |
 | `fade_in`, `fade_out` | length | alpha as for `opacity`, `afade` |
 | `volume` (clip field) | **dB** | `volume` with `eval=frame` |
 | `audio_eq` | `bands`: up to 8 of `type` (`highpass`, `lowpass`, `peak`), `freq` Hz, and for `peak` `gain` dB and `q` | `equalizer`, `highpass`, `lowpass` |
@@ -592,12 +594,17 @@ and its test. The first version has these:
 | `duck` (track) | `key` track name, `amount` dB (1 to 40), `attack` ms (default 20), `release` ms (default 400) | `compand`, `sidechaincompress` |
 | `filter` | raw ffmpeg filter text | inserted as written with a validation warning |
 
-`color`, `curves` and `lut` change the clip's source picture, in the order the clip lists them, before bars are
-added around it and before `transform`, `opacity` and fades.
+`color`, `curves`, `lut`, `balance` and `vignette` change the clip's source picture, in the order the clip lists them,
+before bars are added around it and before `transform`, `opacity` and fades.
+
+`balance` and `vignette` are constants. `colorbalance` weighs an offset by the lightness of the whole pixel, not by the
+color's own level, and its zones overlap: shadows fade out at a quarter of the range, highlights are full from about
+0.4. It is not the lift, gamma and gain math of a grading suite. `vignette` has no feather, shape or centre, and its
+dither is off because its random numbers carry on from frame to frame, which would make parts of a chunked render differ.
 
 ### Masks
 
-`color`, `curves` and `lut` take a `mask` field that limits where the change shows. A mask has a `qualifier`, a
+`color`, `curves`, `lut`, `balance` and `vignette` take a `mask` field that limits where the change shows. A mask has a `qualifier`, a
 `window` or both, and `invert`:
 
 ```yaml
@@ -920,6 +927,7 @@ and writes JSON:
 | Cuts | no cut is detected within 1 frame of an uncovered hard cut between two different media files on the first track (warning) |
 | Key coverage | a keyed clip (`chroma_key` or `luma_key`) clears less than 2% or more than 98% of its picture at its first, middle or last frame (warning). The share is measured on the clip's source frames through the filters of the render. |
 | Hum | a clip with `hum` has a stretch of 1 s or more, outside its fades, not retimed, with no other clip's sound (stretches are what is left of the clip after every overlap) and starting after the notch has settled (twice `width`/(pi * `freq`) seconds into the source file), where the source's loudest notch band (Q 10) falls less than 10 dB in the render, or where the source has no hum (under -70 dB in every notch band), which means `freq` is wrong (warning). The clip's own `volume` is taken out of the fall. Without such a stretch the check passes and says so. Only projects with `hum` have this check. |
+| Grade effect | a `balance` or `vignette` on a media clip does not move the clip's middle frame: the corners do not fall by at least 2% of their share of the centre, or a colour of the zone moves the wrong way or by under 0.5 of 255 (warning). The effect is compared with the same frame without it, in the pixels of the zone. |
 | Loudness | `output.loudness` is set and the result is more than 1 LU away, or true peak is above -1 dB |
 
 A full `render` always writes `out.verify.json` and `out.sheet.png`, the sheet showing frames of the rendered

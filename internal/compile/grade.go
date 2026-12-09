@@ -2,6 +2,7 @@ package compile
 
 import (
 	"fmt"
+	"math"
 	"slices"
 	"strings"
 
@@ -51,6 +52,10 @@ func (g *graph) grade(c *project.PlacedClip, from, label string, first, frames i
 func (g *graph) change(gr project.Grade, from, name string, first, frames int, keepAlpha bool) string {
 	var chain strings.Builder
 	switch {
+	case gr.Balance != nil:
+		chain.WriteString(balanceFilter(gr.Balance, keepAlpha))
+	case gr.Vignette != 0:
+		return g.vignette(gr.Vignette, from, name, keepAlpha)
 	case gr.LUT != "":
 		fmt.Fprintf(&chain, "lut3d=file=%s", escape(gr.LUT))
 	case gr.Curves != nil:
@@ -70,6 +75,63 @@ func (g *graph) change(gr project.Grade, from, name string, first, frames int, k
 		return g.color(gr.Color, from, name, first, frames, keepAlpha)
 	}
 	g.chain("[%s]%s[%s]", from, chain.String(), name)
+	return name
+}
+
+// balanceFilter is the filter of a `balance` effect. colorbalance works on RGB, so the picture is converted as `curves`
+// is, and only the offsets that are set are written.
+func balanceFilter(b *project.Balance, keepAlpha bool) string {
+	format := "gbrp"
+	if keepAlpha {
+		format = "gbrap"
+	}
+	var opts []string
+	for i, zone := range project.BalanceZones {
+		for j, color := range project.BalanceColors {
+			if o := b.Offsets[i][j]; o != 0 {
+				opts = append(opts, fmt.Sprintf("%c%c=%g", color[0], zone[0], o))
+			}
+		}
+	}
+	return fmt.Sprintf("format=%s,colorbalance=%s:pl=%d", format, strings.Join(opts, ":"), btoi(b.KeepLightness))
+}
+
+func btoi(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
+}
+
+// VignetteFilter is the filter of a `vignette` effect. A wider lens angle darkens the corners more, and strength 1 is
+// 60 degrees, which leaves the corners near black. Dither is off because its random numbers carry on from frame to frame, and a chunked render
+// would then differ from a single pass.
+func VignetteFilter(strength float64) string {
+	return fmt.Sprintf("vignette=angle=%g:dither=0", math.Pi/3*strength)
+}
+
+// GradeFilters is the filter text of the balance or vignette of gr, for the checks, or "" for any other grade.
+func GradeFilters(gr project.Grade) string {
+	switch {
+	case gr.Balance != nil:
+		return balanceFilter(gr.Balance, false)
+	case gr.Vignette != 0:
+		return VignetteFilter(gr.Vignette)
+	}
+	return ""
+}
+
+// vignette darkens the corners of the pad `from`. vignette has no alpha plane, so the alpha is set aside and put back,
+// as `color` does for eq.
+func (g *graph) vignette(strength float64, from, name string, keepAlpha bool) string {
+	if !keepAlpha {
+		g.chain("[%s]format=yuv444p,%s[%s]", from, VignetteFilter(strength), name)
+		return name
+	}
+	g.chain("[%s]format=yuva444p,split[%s_c][%s_a]", from, name, name)
+	g.chain("[%s_a]alphaextract[%s_m]", name, name)
+	g.chain("[%s_c]%s[%s_e]", name, VignetteFilter(strength), name)
+	g.chain("[%s_e][%s_m]alphamerge[%s]", name, name, name)
 	return name
 }
 

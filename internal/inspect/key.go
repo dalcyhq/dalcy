@@ -94,26 +94,40 @@ func shown(tl *project.Timeline, c *project.PlacedClip) []int {
 // clearedShare returns how much of the picture the key of clip c clears at its frame j, from 0 to 1: the mean of the
 // alpha the key makes, taken from 1.
 func clearedShare(ctx context.Context, tools *ffmpeg.Tools, tl *project.Timeline, c *project.PlacedClip, j int) (float64, error) {
-	frame := c.In + j
-	if c.Retime != nil {
-		first, _ := c.Retime.SourceFrames(j, j+1)
-		frame = c.In + first
-	}
-	chain := fmt.Sprintf("setpts=PTS-STARTPTS,fps=%d,trim=start_frame=%d:end_frame=%d,setpts=PTS-STARTPTS,"+
-		"scale=%d:%d:force_original_aspect_ratio=decrease:force_divisible_by=2:reset_sar=1,%s,alphaextract,format=gray",
-		tl.FPS, frame, frame+1, tl.Width, tl.Height, compile.KeyFilters(c.Key))
-	file := c.File
-	if !filepath.IsAbs(file) {
-		file = filepath.Join(tl.Dir, file)
-	}
-	out, err := exec.CommandContext(ctx, tools.FFmpeg, "-hide_banner", "-v", "error", "-nostdin", "-i", file, "-an", "-map", "0:v:0", "-vf", chain,
-		"-frames:v", "1", "-f", "rawvideo", "-").Output()
-	if err != nil || len(out) == 0 {
-		return 0, fmt.Errorf("failed to measure the key of clip %s: %w", c.Name(), err)
+	out, err := sourceFrame(ctx, tools, tl, c, j, compile.KeyFilters(c.Key)+",alphaextract,format=gray")
+	if err != nil {
+		return 0, err
 	}
 	var sum int
 	for _, b := range out {
 		sum += int(b)
 	}
 	return 1 - float64(sum)/float64(255*len(out)), nil
+}
+
+// sourceFrame decodes frame j of clip c at the output size, through the filter text `then`, and returns its raw bytes.
+func sourceFrame(ctx context.Context, tools *ffmpeg.Tools, tl *project.Timeline, c *project.PlacedClip, j int, then string) ([]byte, error) {
+	return sourceOutput(ctx, tools, tl, c, j, then, "-f", "rawvideo")
+}
+
+// sourceOutput is sourceFrame written with the given output arguments, such as a picture format that carries its size.
+func sourceOutput(ctx context.Context, tools *ffmpeg.Tools, tl *project.Timeline, c *project.PlacedClip, j int, then string, format ...string) ([]byte, error) {
+	frame := c.In + j
+	if c.Retime != nil {
+		first, _ := c.Retime.SourceFrames(j, j+1)
+		frame = c.In + first
+	}
+	chain := fmt.Sprintf("setpts=PTS-STARTPTS,fps=%d,trim=start_frame=%d:end_frame=%d,setpts=PTS-STARTPTS,"+
+		"scale=%d:%d:force_original_aspect_ratio=decrease:force_divisible_by=2:reset_sar=1,%s",
+		tl.FPS, frame, frame+1, tl.Width, tl.Height, then)
+	file := c.File
+	if !filepath.IsAbs(file) {
+		file = filepath.Join(tl.Dir, file)
+	}
+	args := append([]string{"-hide_banner", "-v", "error", "-nostdin", "-i", file, "-an", "-map", "0:v:0", "-vf", chain, "-frames:v", "1"}, format...)
+	out, err := exec.CommandContext(ctx, tools.FFmpeg, append(args, "-")...).Output()
+	if err != nil || len(out) == 0 {
+		return nil, fmt.Errorf("failed to measure clip %s: %w", c.Name(), err)
+	}
+	return out, nil
 }
