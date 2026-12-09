@@ -260,8 +260,11 @@ var bitrateRe = regexp.MustCompile(`^\d+[kM]?$`)
 // maxTransitionSeconds is the longest blend ffmpeg's xfade renders.
 const maxTransitionSeconds = 60
 
-// transitionKinds are the supported blends. A wipe is named for the way its edge moves.
-var transitionKinds = []string{"dissolve", "wipeleft", "wiperight", "wipeup", "wipedown"}
+// transitionKinds are the supported blends. A wipe or slide is named for the way its edge moves.
+var transitionKinds = []string{
+	"dissolve", "wipeleft", "wiperight", "wipeup", "wipedown", "fadeblack", "fadewhite",
+	"slideleft", "slideright", "slideup", "slidedown", "circleopen", "circleclose",
+}
 
 var colorRe = regexp.MustCompile(`^#[0-9a-fA-F]{6}$`)
 

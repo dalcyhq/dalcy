@@ -126,7 +126,7 @@ func (b *builder) track(t *project.PlacedTrack, kind, name string, clips []*proj
 			}})
 		}
 		if c.Overlap > 0 {
-			spans = append(spans, span{start: c.Start, item: b.transition(c, p)})
+			spans = append(spans, span{start: c.Start, item: b.transition(c, t.Kind == project.KindVideo && p == sound)})
 		}
 		if c.Retime != nil && c.Retime.Frames != c.Out-c.In {
 			return nil, fmt.Errorf("clip %s has a speed that changes its length; the export does not carry speed yet", c.Name())
@@ -203,7 +203,9 @@ func (b *builder) slice(spans []span) ([]any, error) {
 	return out, nil
 }
 
-func (b *builder) transition(c *project.PlacedClip, p part) *Transition {
+// transition writes a blend. Every Custom_Transition warns here, so no track kind skips it. The linked sound of a
+// video track does not, because the picture's blend of the same clip already did.
+func (b *builder) transition(c *project.PlacedClip, linkedSound bool) *Transition {
 	tr := &Transition{
 		Schema: SchemaTransition, Name: c.Name() + " " + c.Transition, Metadata: Metadata{},
 		Type: TypeDissolve, Parameters: map[string]any{}, In: b.time(0), Out: b.time(c.Overlap),
@@ -211,8 +213,8 @@ func (b *builder) transition(c *project.PlacedClip, p part) *Transition {
 	if c.Transition != "dissolve" {
 		tr.Type = TypeCustom
 		tr.Metadata[MetadataKey] = map[string]any{"kind": c.Transition}
-		if p == picture {
-			b.warn("clip %s: %s is written as Custom_Transition with the kind in metadata.dalcy; OTIO has no standard wipe", c.Name(), c.Transition)
+		if !linkedSound {
+			b.warn("clip %s: %s is written as Custom_Transition with the kind in metadata.dalcy; OTIO has no standard transition of this kind", c.Name(), c.Transition)
 		}
 	}
 	return tr

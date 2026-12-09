@@ -167,7 +167,9 @@ tracks:
 - **Transitions.** `transition` on a clip blends it with the previous clip on the same track over `length`. The
   clip starts `length` earlier, so the track gets `length` shorter; later unpinned clips move earlier too. This is
   what ffmpeg's `xfade` and `acrossfade` do. `kind` is `dissolve` (a crossfade), `wipeleft`, `wiperight`,
-  `wipeup` or `wipedown`, named for the way the edge moves. A clip with a transition takes no `at`, neither clip may
+  `wipeup` or `wipedown`, `slideleft`, `slideright`, `slideup` or `slidedown`, `circleopen` or `circleclose`, named
+  for the way the edge moves, or `fadeblack` or `fadewhite`, which dip to that color and rise from it. The sound of
+  every kind crosses over the same length, as for a dissolve. A clip with a transition takes no `at`, neither clip may
   be shorter than `length`, `length` is at most 60 s, and the two transitions of one clip may not overlap.
 - **Keyframes.** Any parameter marked "animatable" in the effect catalog takes either a value or a list of
   `{at, value, ease}`. `at` is time from the clip's start, so moving a clip moves its animation. `ease` is
@@ -304,7 +306,7 @@ a `RationalTime.1` of whole frames at `output.fps`.
 | linked sound of a video track's clips | a `Track.1` of kind `Audio` named `<track> sound`, with the same clip, gap and transition layout over the clips that play sound |
 | empty time between clips | `Gap.1` |
 | `dissolve` | `Transition.1` of type `SMPTE_Dissolve` |
-| `wipeleft`, `wiperight`, `wipeup`, `wipedown` | `Transition.1` of type `Custom_Transition`, the kind in `metadata.dalcy.kind` |
+| any other kind | `Transition.1` of type `Custom_Transition`, the kind in `metadata.dalcy.kind` |
 | markers | none; dalcy has none |
 
 dalcy starts the clip after a transition early, so that both play during the overlap of `L` frames, while OTIO items
@@ -314,7 +316,7 @@ its handle. Every item then sits where dalcy places it, and the track keeps its 
 
 OTIO has no field for color, curves, lookup tables and masks, `transform`, `opacity`, fades, keyframes, `volume`,
 `audio_eq`, `denoise`, `stabilize`, `chroma_key` and `luma_key`. The export writes them under `metadata.dalcy` on the clip and prints one warning
-for each clip that has some, and for each wipe, to stderr; `--json` lists them as `warnings`. It adds no OTIO effect. The settings are written as parsed,
+for each clip that has some, and for each transition that is not a dissolve, to stderr; `--json` lists them as `warnings`. It adds no OTIO effect. The settings are written as parsed,
 with every field, so two different masks never give the same metadata. A track's `duck` is kept in the track's
 metadata and warned about the same way.
 
