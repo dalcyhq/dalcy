@@ -152,8 +152,8 @@ tracks:
   decimal from 0.1 to 16 with at most three places, so that it is an exact fraction p/q. Output frame j of the clip
   shows source frame floor(j × p/q) of the range, so slow motion repeats frames and fast motion skips them; nothing is
   blended. The clip lasts the fewest frames that reach the end of the range, ceil(F × q/p) for F source frames, and
-  placement, transitions, effects and keyframes use that length. Linked sound plays at the same speed and keeps its
-  pitch. A clip's speed is part of the program before any op, so a `layer.add` and a `range.cut` count the retimed
+  placement, transitions, effects and keyframes use that length. Linked sound plays at the same speed, and its pitch
+  follows the speed. A clip's speed is part of the program before any op, so a `layer.add` and a `range.cut` count the retimed
   frames and each frame keeps its source identity. An image, color or text clip takes no `speed`.
 - **Transitions.** `transition` on a clip blends it with the previous clip on the same track over `length`. The
   clip starts `length` earlier, so the track gets `length` shorter; later unpinned clips move earlier too. This is
@@ -508,6 +508,7 @@ repeats the last frame into a slot with none, which is source frame floor(j × p
 the last frame to the end of the piece. A piece cut from a clip therefore shows the frames the whole clip does.
 
 <<<<<<< HEAD
+<<<<<<< HEAD
 The sound of the clip's whole source range goes through `atempo` first (a chain of 0.5 steps below 0.5), then is padded
 and cut to the clip's exact sample count. The sound effects, fades and volume that follow count samples of the retimed
 clip. `verify` does not compare a retimed clip's sound with the source at equal times, so it gives no silence warning
@@ -523,6 +524,16 @@ takes, and names the minimum. `verify` does not compare a retimed clip's sound w
 gives no silence warning for it. A word that a caption takes from the clip's media is kept only where it starts before
 the source out point, even when the rounded-up last frame of the clip lasts past it.
 >>>>>>> 7eb2cf3 (play exact source span at speed)
+=======
+The sound of exactly the clip's source range is read as if its sample rate were the output rate times the speed
+(`asetrate`) and resampled to the output rate (`aresample`), then padded and cut to the clip's exact sample count. Sound
+plays like tape: its pitch follows the speed, and its length is the range's divided by the speed, whatever the length of
+the range. No sound from outside the range is read. Pitch-preserving time stretch (`atempo` loses the end of short
+inputs and fails some renders on the pinned FFmpeg) is a later task. The sound effects, fades and volume that follow
+count samples of the retimed clip. `verify` does not compare a retimed clip's sound with the source at equal times, so
+it gives no silence warning for it. A word that a caption takes from the clip's media is kept only where it starts
+before the source out point, even when the rounded-up last frame of the clip lasts past it.
+>>>>>>> d371648 (change speed of sound by resampling)
 
 ### Sound effects
 
