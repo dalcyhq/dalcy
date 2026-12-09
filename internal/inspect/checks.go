@@ -15,6 +15,7 @@ const (
 	CheckSilence     CheckName = "silence"
 	CheckCuts        CheckName = "cuts"
 	CheckKeyCoverage CheckName = "key_coverage"
+	CheckHum         CheckName = "hum"
 	CheckTruePeak    CheckName = "true_peak"
 	CheckLoudness    CheckName = "loudness"
 )
@@ -46,6 +47,7 @@ func Catalog() []CheckInfo {
 		{CheckSilence, "", StatusWarn, fmt.Sprintf("a silent range of %g s or more lies where a clip's source has sound at %g dB or louder", RangeSeconds, audibleDB)},
 		{CheckCuts, "", StatusWarn, "no cut is detected within " + frames + " of a hard cut between two media files on the first track"},
 		{CheckKeyCoverage, "a clip with chroma_key or luma_key", StatusWarn, fmt.Sprintf("a key clears less than %g%% or more than %g%% of the picture at the clip's first, middle or last frame", minCleared*100, maxCleared*100)},
+		{CheckHum, "a clip with hum", StatusWarn, fmt.Sprintf("a stretch of %g s or more that plays alone shows the hum falling less than %g dB in the loudest notch band, or no hum in the source (under %g dB)", humSpan, humDrop, humAbsentDB)},
 		{CheckTruePeak, "output.limiter", StatusFail, fmt.Sprintf("the true peak is above %g dBTP", TruePeakLimit)},
 		{CheckLoudness, "output.loudness", StatusFail, fmt.Sprintf("the integrated loudness is more than %g LU from output.loudness; a render with no sound to measure only warns", LoudnessTolerance)},
 	}

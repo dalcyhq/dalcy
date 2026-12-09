@@ -336,7 +336,7 @@ transition between them with `in_offset` 0 and `out_offset` `L`. The outgoing cl
 its handle. Every item then sits where dalcy places it, and the track keeps its length.
 
 OTIO has no field for color, curves, lookup tables and masks, `transform`, `opacity`, fades, keyframes, `volume`,
-`audio_eq`, `denoise`, `stabilize`, `chroma_key` and `luma_key`. The export writes them under `metadata.dalcy` on the clip and prints one warning
+`audio_eq`, `hum`, `denoise`, `stabilize`, `chroma_key` and `luma_key`. The export writes them under `metadata.dalcy` on the clip and prints one warning
 for each clip that has some, and for each transition that is not a dissolve, to stderr; `--json` lists them as `warnings`. It adds no OTIO effect. The settings are written as parsed,
 with every field, so two different masks never give the same metadata. A track's `duck` is kept in the track's
 metadata and warned about the same way.
@@ -587,7 +587,8 @@ and its test. The first version has these:
 | `chroma_key` | `color` (#RRGGBB), `similarity` (0.01 to 0.5, default 0.1), `softness` (0 to 0.5, default 0.05), `spill` (0 to 1, default 0) | `chromakey`, `despill` |
 | `luma_key` | `luma` (0 to 1), `tolerance` (0 to 1, default 0.1), `softness` (0 to 1, default 0.05) | `lumakey` |
 | `stabilize` | `smoothing` (time, default 0.5s, at most 5s and 1000 frames), `zoom` (`auto`, or percent from 0 to 50) | `vidstabdetect`, `vidstabtransform` |
-| `denoise` | `strength` (0.01 to 1), `floor` dB (-80 to -20, default -50) | `afftdn` |
+| `hum` | `freq` (50 or 60), `harmonics` (1 to 8, default 4), `width` Q (5 to 100, default 30) | `bandreject`, one per multiple |
+| `denoise` | `method` (`fft`, default, or `nlm`), `strength` (0.01 to 1), `floor` dB (-80 to -20, default -50; `fft` only) | `afftdn`, `anlmdn` |
 | `duck` (track) | `key` track name, `amount` dB (1 to 40), `attack` ms (default 20), `release` ms (default 400) | `compand`, `sidechaincompress` |
 | `filter` | raw ffmpeg filter text | inserted as written with a validation warning |
 
@@ -725,12 +726,22 @@ in range. Tracking, rolling-shutter repair and horizon lock are not done.
 
 ### Sound effects
 
-`audio_eq` and `denoise` work on the clip's sound, on a video clip (its linked sound) or an audio clip, and are
+`audio_eq`, `hum` and `denoise` work on the clip's sound, on a video clip (its linked sound) or an audio clip, and are
 refused on a clip that plays none. They are applied to the source's samples from the start of the file, in the order
-`audio_eq` bands, `denoise`, fades, then `volume`, before the clip is cut to its range. A piece that a `range.cut`
+`audio_eq` bands, `hum`, `denoise`, fades, then `volume`, before the clip is cut to its range. A piece that a `range.cut`
 leaves therefore has the sound of the whole clip, with no start-up transient. `strength` 1 asks `afftdn` for 40 dB
 of reduction. `afftdn` removes only noise at about its `floor` level, so set `floor` to the measured noise level
 (`dalcy measure` on a quiet part); the default of -50 dB leaves louder noise alone. The filter delays the sound by 25 ms; dalcy pads the end and cuts the delay off.
+
+`denoise: {method: nlm}` uses `anlmdn`, which has no noise level, so `floor` is refused with it. It only acts above a
+strength of 1, so dalcy sets it to `10^(4 * strength)`: 0.01 to 1 gives about 1.1 to 10,000. On steady white noise it
+removed about 6 dB at most, and it takes about 4 times as long as `afftdn`. It delays the sound by 8 ms (patch plus research), which
+dalcy pads and cuts off the same way.
+
+`hum: {freq: 60}` puts a two-pole `bandreject` notch (Q `width`, default 30) at `freq` and at each of the first
+`harmonics` multiples, 4 by default. `freq` is 50 or 60 only; any other tone is removed with `audio_eq`. The notches keep the sample
+count and add no delay. They are fixed, so hum that drifts is not followed, and a notch also takes a little of any real
+sound near it (a low voice has energy at 120 Hz; a lower `width` takes more of it).
 Equalizing before the volume (and not after it, as a first reading of the task list had it) is what lets a keyed
 volume, which is applied after the cut, leave a cut piece the sound of the whole clip.
 
@@ -908,6 +919,7 @@ and writes JSON:
 | Silence | a silent range of 0.5 s or more lies where the clip's source, at the same time, peaks at -30 dB or louder (warning) |
 | Cuts | no cut is detected within 1 frame of an uncovered hard cut between two different media files on the first track (warning) |
 | Key coverage | a keyed clip (`chroma_key` or `luma_key`) clears less than 2% or more than 98% of its picture at its first, middle or last frame (warning). The share is measured on the clip's source frames through the filters of the render. |
+| Hum | a clip with `hum` has a stretch of 1 s or more with no other clip's sound, outside its fades and not retimed, where the source's loudest notch band (the same Q) falls less than 12 dB in the render, or where the source has no hum (under -70 dB in every notch band), which means `freq` is wrong (warning). The clip's own `volume` is taken out of the fall. Without such a stretch the check passes and says so. Only projects with `hum` have this check. |
 | Loudness | `output.loudness` is set and the result is more than 1 LU away, or true peak is above -1 dB |
 
 A full `render` always writes `out.verify.json` and `out.sheet.png`, the sheet showing frames of the rendered

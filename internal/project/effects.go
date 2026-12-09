@@ -98,8 +98,12 @@ type Effects struct {
 	// EQ is applied to the clip's source sound in this order, then Denoise (0 for none, else MinDenoise to 1), before the fades and
 	// the volume.
 	EQ []Band
-	// Denoise is the strength, and DenoiseFloor the noise level in dB that it is set for.
+	// Hum is applied after EQ and before Denoise, or is nil.
+	Hum *Hum
+	// Denoise is the strength, and DenoiseFloor the noise level in dB that it is set for. DenoiseMethod is
+	// DenoiseFFT ("afftdn", which uses the floor) or DenoiseNLM ("anlmdn", which has none).
 	Denoise, DenoiseFloor float64
+	DenoiseMethod         string
 	// Stabilize removes camera shake from the clip's source picture, or is nil.
 	Stabilize *Stabilize
 	// Key clears part of the clip's source picture before the grades, or is nil.
@@ -130,6 +134,29 @@ type Band struct {
 	Type          string
 	Freq, Gain, Q float64
 }
+
+// Hum holds the values of a `hum` effect: notches at Freq Hz and its first Harmonics multiples (the base counts as
+// one), each Width in Q.
+type Hum struct {
+	Freq, Harmonics int
+	Width           float64
+}
+
+// The denoise methods. DenoiseFFT is the default, so a project that names none keeps its filter text.
+const (
+	DenoiseFFT = "fft"
+	DenoiseNLM = "nlm"
+)
+
+// DenoiseMethods lists the denoise methods, and HumFreqs the mains frequencies of `hum`, for `dalcy guide`.
+var (
+	DenoiseMethods = []string{DenoiseFFT, DenoiseNLM}
+	HumFreqs       = []float64{50, 60}
+)
+
+// MaxHumHarmonics is the most notches a `hum` effect adds. Its highest, 480 Hz, is far under half the lowest sample
+// rate (8 kHz), so no notch can reach the rate's limit.
+const MaxHumHarmonics = 8
 
 // MinDenoise is the smallest denoise strength: 40 dB of reduction times it is afftdn's least, 0.4 dB.
 const MinDenoise = 0.01
@@ -278,7 +305,7 @@ func (r *resolver) effects(tl *Timeline, trackKind string, p fieldPath, c Clip, 
 				continue
 			}
 			seen[name] = struct{}{}
-			if trackKind == KindAudio && name != "fade_in" && name != "fade_out" && name != "audio_eq" && name != "denoise" {
+			if trackKind == KindAudio && name != "fade_in" && name != "fade_out" && name != "audio_eq" && name != "hum" && name != "denoise" {
 				r.d.errorf(CodeEffect, ep, "%s changes the picture; an audio track has none", name)
 				ok = false
 				continue
@@ -361,27 +388,10 @@ func (r *resolver) effect(tl *Timeline, p fieldPath, name string, body any, pc *
 		}
 	case "audio_eq":
 		return r.audioEQ(tl, p, fields, pc)
+	case "hum":
+		return r.hum(p, fields, pc)
 	case "denoise":
-		if !r.onlyFields(p, fields, fieldSets["denoise"]...) {
-			return false
-		}
-		s, good := number(fields["strength"])
-		if !good || s < MinDenoise || s > 1 {
-			r.d.errorf(CodeEffect, p.child("strength"), "write a strength from %g to 1", MinDenoise)
-			return false
-		}
-		pc.DenoiseFloor = -50
-		if v, set := fields["floor"]; set {
-			if pc.DenoiseFloor, good = number(v); !good || pc.DenoiseFloor < -80 || pc.DenoiseFloor > -20 {
-				r.d.errorf(CodeEffect, p.child("floor"), "write the noise level in dB, from -80 to -20")
-				return false
-			}
-		}
-		if !pc.Audio {
-			r.d.errorf(CodeEffect, p, "the clip plays no sound to clean")
-			return false
-		}
-		pc.Denoise = s
+		return r.denoise(p, fields, pc)
 	case "stabilize":
 		return r.stabilize(tl, p, fields, pc)
 	case "chroma_key":
@@ -578,4 +588,74 @@ func (r *resolver) audioEQ(tl *Timeline, p fieldPath, fields map[string]any, pc 
 		pc.EQ = append(pc.EQ, b)
 	}
 	return ok
+}
+
+// hum reads a `hum` effect.
+func (r *resolver) hum(p fieldPath, fields map[string]any, pc *PlacedClip) bool {
+	if !r.onlyFields(p, fields, fieldSets["hum"]...) {
+		return false
+	}
+	h := &Hum{Harmonics: 4, Width: 30}
+	f, good := number(fields["freq"])
+	if !good || !slices.Contains(HumFreqs, f) {
+		r.d.errorf(CodeEffect, p.child("freq"), "write the mains frequency: 50 or 60")
+		return false
+	}
+	h.Freq = int(f)
+	if v, set := fields["harmonics"]; set {
+		n, good := number(v)
+		if !good || n != math.Trunc(n) || n < 1 || n > MaxHumHarmonics {
+			r.d.errorf(CodeEffect, p.child("harmonics"), "write a whole number from 1 to %d", MaxHumHarmonics)
+			return false
+		}
+		h.Harmonics = int(n)
+	}
+	if v, set := fields["width"]; set {
+		if h.Width, _ = number(v); !(h.Width >= 5 && h.Width <= 100) {
+			r.d.errorf(CodeEffect, p.child("width"), "write a Q from 5 to 100")
+			return false
+		}
+	}
+	if !pc.Audio {
+		r.d.errorf(CodeEffect, p, "the clip plays no sound to clean")
+		return false
+	}
+	pc.Hum = h
+	return true
+}
+
+// denoise reads a `denoise` effect. The fft method takes a floor; nlm has no noise level to set.
+func (r *resolver) denoise(p fieldPath, fields map[string]any, pc *PlacedClip) bool {
+	if !r.onlyFields(p, fields, fieldSets["denoise"]...) {
+		return false
+	}
+	method := DenoiseFFT
+	if v, set := fields["method"]; set {
+		if method, _ = v.(string); !slices.Contains(DenoiseMethods, method) {
+			r.d.errorf(CodeEffect, p.child("method"), "write fft or nlm")
+			return false
+		}
+	}
+	s, good := number(fields["strength"])
+	if !good || s < MinDenoise || s > 1 {
+		r.d.errorf(CodeEffect, p.child("strength"), "write a strength from %g to 1", MinDenoise)
+		return false
+	}
+	pc.DenoiseFloor = -50
+	if v, set := fields["floor"]; set {
+		if method == DenoiseNLM {
+			r.d.errorf(CodeEffect, p.child("floor"), "method nlm has no noise level; leave floor out")
+			return false
+		}
+		if pc.DenoiseFloor, good = number(v); !good || pc.DenoiseFloor < -80 || pc.DenoiseFloor > -20 {
+			r.d.errorf(CodeEffect, p.child("floor"), "write the noise level in dB, from -80 to -20")
+			return false
+		}
+	}
+	if !pc.Audio {
+		r.d.errorf(CodeEffect, p, "the clip plays no sound to clean")
+		return false
+	}
+	pc.Denoise, pc.DenoiseMethod = s, method
+	return true
 }
