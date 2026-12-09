@@ -158,12 +158,7 @@ func (a *app) sheet(ctx context.Context, files []string) int {
 		name = "sheet-" + filepath.Base(files[0])
 	}
 
-	// Labels are numbered, not named after their clips, because their paths are written into the filter graph.
-	sf := inspect.SheetFiles{
-		Graph:     filepath.Join(previewDir, "sheet.graph.txt"),
-		Output:    filepath.Join(previewDir, name+".png"),
-		LabelFile: func(i int) string { return filepath.ToSlash(filepath.Join(previewDir, fmt.Sprintf("label-%d.txt", i))) },
-	}
+	sf := sheetFiles(filepath.Join(previewDir, name+".png"))
 	var sheet *inspect.Sheet
 	var err error
 	if tl != nil {
@@ -177,15 +172,7 @@ func (a *app) sheet(ctx context.Context, files []string) int {
 	if err != nil {
 		return a.fail(exitProject, "sheet", err)
 	}
-	if err := os.MkdirAll(filepath.Join(dir, previewDir), 0o755); err != nil {
-		return a.fail(exitProject, "write", err)
-	}
-	for i, tile := range sheet.Tiles {
-		if err := os.WriteFile(filepath.Join(dir, sf.LabelFile(i)), []byte(tile.Label()), 0o644); err != nil {
-			return a.fail(exitProject, "write", err)
-		}
-	}
-	output, code := a.runPreview(ctx, tools, dir, "sheet", sf.Graph, sheet.Plan)
+	output, code := a.runSheet(ctx, tools, dir, sf, sheet)
 	if code != exitOK {
 		return code
 	}
@@ -195,6 +182,29 @@ func (a *app) sheet(ctx context.Context, files []string) int {
 	a.warn(ds)
 	fmt.Fprintln(a.stdout, output)
 	return exitOK
+}
+
+// sheetFiles names the working files of a sheet written to output. Labels are numbered, not named after their
+// clips, because their paths are written into the filter graph.
+func sheetFiles(output string) inspect.SheetFiles {
+	return inspect.SheetFiles{
+		Graph:     filepath.Join(previewDir, "sheet.graph.txt"),
+		Output:    output,
+		LabelFile: func(i int) string { return filepath.ToSlash(filepath.Join(previewDir, fmt.Sprintf("label-%d.txt", i))) },
+	}
+}
+
+// runSheet writes the labels of a planned sheet and runs it in dir. It returns the absolute path of the sheet.
+func (a *app) runSheet(ctx context.Context, tools *ffmpeg.Tools, dir string, sf inspect.SheetFiles, sheet *inspect.Sheet) (string, int) {
+	if err := os.MkdirAll(filepath.Join(dir, previewDir), 0o755); err != nil {
+		return "", a.fail(exitProject, "write", err)
+	}
+	for i, tile := range sheet.Tiles {
+		if err := os.WriteFile(filepath.Join(dir, sf.LabelFile(i)), []byte(tile.Label()), 0o644); err != nil {
+			return "", a.fail(exitProject, "write", err)
+		}
+	}
+	return a.runPreview(ctx, tools, dir, "sheet", sf.Graph, sheet.Plan)
 }
 
 // fileSheet plans a sheet of a file named relative to the current directory.

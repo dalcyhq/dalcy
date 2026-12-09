@@ -5,8 +5,8 @@ timeline, and dalcy renders it with ffmpeg.
 
 The name comes from Jeanne d'Alcy, actress and wife of Georges Méliès.
 
-`probe`, `check`, `render`, `graph`, `still` and `sheet` work for hard cuts on one video track, with each clip's
-own sound. `docs/design.md`
+`probe`, `check`, `render`, `graph`, `still`, `sheet`, `measure` and `verify` work for hard cuts on one video
+track, with each clip's own sound. `AGENTS.md` tells an agent how to edit with them. `docs/design.md`
 describes the project file and the whole editor.
 
 ## Requirements
@@ -26,7 +26,9 @@ go run ./cmd/dalcy render -p examples/tos/edit.dalcy.yaml
 ```
 
 The render is `examples/tos/out.mp4`. The FFmpeg command that made it is `examples/tos/.dalcy/render.sh`, and its
-filter graph is `graph.txt` beside it.
+filter graph is `graph.txt` beside it. The render also writes `out.verify.json`, which compares the file with the
+project, and `out.sheet.png`, a still of the file for every second. `dalcy verify <file>` repeats the comparison
+for any file and exits 3 when a check fails.
 
 To look at the edit without a full render (`--range`'s end is not included):
 
