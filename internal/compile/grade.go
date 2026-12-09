@@ -22,7 +22,14 @@ func (g *graph) grade(c *project.PlacedClip, from, label string, first, frames i
 		if keepAlpha {
 			format = "yuva420p"
 		}
-		from = g.masked(gr.Mask, from, name, format, "", func(in string) string {
+		native := "yuv420p"
+		switch {
+		case keepAlpha:
+			native = "yuva420p"
+		case c.Info != nil && c.Info.Video != nil && c.Info.Video.PixFmt != "":
+			native = c.Info.Video.PixFmt
+		}
+		from = g.masked(gr.Mask, from, name, native, format, "", func(in string) string {
 			return g.change(gr, in, name+"_c", first, frames, keepAlpha)
 		})
 	}

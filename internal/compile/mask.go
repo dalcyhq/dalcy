@@ -12,19 +12,21 @@ import (
 // matte is 1 and the picture as it was where it is 0. gate, if not empty, is a timeline expression that says when the
 // merge happens at all.
 //
-// The merge is done in format, the one the picture is kept in (4:2:0 for a clip, which is padded and encoded in it;
+// native is the format the picture has when it arrives. The merge is done in format, the one the picture is kept in (4:2:0 for a clip, which is padded and encoded in it;
 // 4:4:4 for a layer), so the samples the matte leaves out are not resampled and come out as they went in. A gray matte
 // holds one plane, and maskedmerge reads the chroma planes of a YUV matte as they are, so the matte is copied to every
 // plane, at half size for 4:2:0 chroma.
-func (g *graph) masked(m *project.Mask, from, name, format, gate string, apply func(from string) string) string {
+func (g *graph) masked(m *project.Mask, from, name, native, format, gate string, apply func(from string) string) string {
 	planes := 3
 	if strings.HasPrefix(format, "yuva") {
 		planes = 4
 	}
 	half := strings.HasSuffix(format, "420p")
-	// The format is set before the split, which hands every branch one format: left to FFmpeg it would pick the one
-	// the change wants, and the picture that is to stay as it is would be converted to it and back.
-	g.chain("[%s]format=%s,split=3[%s_a][%s_i][%s_s]", from, format, name, name, name)
+	// The picture's own format is set before the split, which hands every branch one format: left to FFmpeg it would pick
+	// the one a branch wants, and the picture that is to stay as it is would be converted to it and back. The branches
+	// then convert for themselves, and the qualifier reads the picture at its full resolution.
+	g.chain("[%s]format=%s,split=3[%s_o][%s_i][%s_s]", from, native, name, name, name)
+	g.chain("[%s_o]format=%s[%s_a]", name, format, name)
 	changed := apply(name + "_i")
 	g.chain("[%s]format=%s[%s_b]", changed, format, name)
 	var pads, merged strings.Builder

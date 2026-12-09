@@ -150,7 +150,7 @@ func number(v any) (float64, bool) {
 	case uint64:
 		return float64(n), true
 	case float64:
-		return n, true
+		return n, !math.IsNaN(n) && !math.IsInf(n, 0)
 	}
 	return 0, false
 }

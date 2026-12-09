@@ -479,8 +479,11 @@ added around it and before `transform`, `opacity` and fades.
 
 ```yaml
 effects:
-  - color: {saturation: 0.6, mask: {qualifier: {hue: [190, 250], sat: [0.2, 1], luma: [0.3, 1], soft: 0.05}}}
-  - color: {exposure: 0.5, mask: {window: {shape: ellipse, x: 560, y: 200, w: 800, h: 400, feather: 40}}}
+  - color:
+      exposure: 0.5
+      mask:
+        qualifier: {hue: [190, 250], sat: [0.2, 1], luma: [0.3, 1], soft: 0.05}
+        window: {shape: ellipse, x: 560, y: 200, w: 800, h: 400, feather: 40}
   - curves: {master: [[0, 0], [1, 0.8]], mask: {window: {shape: rect, x: 0, y: 0, w: 960, h: 1080}, invert: true}}
 ```
 
