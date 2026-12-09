@@ -15,16 +15,29 @@ env:
   FFMPEG_SHA256: 1baa4ab43583a6c9882e7c7e61ed3bf16f8f09254c9a4265d616c30fe1fdf173
 
 jobs:
-  # The cmd/dalcy tests are slow end-to-end tests, so they run in four parallel shards. .github/ci/shards.sh says
-  # which tests each shard runs. The job named "test" below is the single result to wait for.
-  shard:
-    name: test-${{ matrix.shard }}
+  # Runs every test against the fake ffmpeg in the private tests; -short skips the tests that need real ffmpeg, so this
+  # job installs none.
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Check out private tests
+        uses: ./.github/actions/private-tests
+        with:
+          app-id: ${{ vars.DALCY_TEST_APP_ID }}
+          private-key: ${{ secrets.DALCY_TEST_APP_PRIVATE_KEY }}
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - run: go build ./...
+      - run: go test -race -short ./...
+
+  # Runs the tests that need real ffmpeg (build tag ffmpeg) on the pinned FFmpeg. They spend their time in ffmpeg, not
+  # in Go code, so they run without -race.
+  test-ffmpeg:
     runs-on: ubuntu-latest
     timeout-minutes: 25
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Check out private tests
@@ -43,40 +56,7 @@ jobs:
           tar -xJf "$RUNNER_TEMP/ffmpeg.tar.xz" -C "$RUNNER_TEMP/ffmpeg" --strip-components=1
           echo "$RUNNER_TEMP/ffmpeg/bin" >> "$GITHUB_PATH"
       - run: ffmpeg -hide_banner -version
-      - run: go build ./...
-      - run: .github/ci/shards.sh run ${{ matrix.shard }}
-
-  # Fails when a cmd/dalcy test is in no shard or in two shards.
-  shard-coverage:
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Check out private tests
-        uses: ./.github/actions/private-tests
-        with:
-          app-id: ${{ vars.DALCY_TEST_APP_ID }}
-          private-key: ${{ secrets.DALCY_TEST_APP_PRIVATE_KEY }}
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: go.mod
-      - run: .github/ci/shards.sh check
-
-  # The one check to require: it passes only when every shard and the coverage check passed.
-  test:
-    needs: [shard, shard-coverage]
-    if: always()
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - name: Require every test job
-        env:
-          RESULTS: ${{ join(needs.*.result, ' ') }}
-        run: |
-          echo "results: $RESULTS"
-          for r in $RESULTS; do
-            [ "$r" = success ] || { echo "a test job did not succeed: $r" >&2; exit 1; }
-          done
+      - run: go test -tags ffmpeg -timeout 20m ./...
 
   lint:
     runs-on: ubuntu-latest
