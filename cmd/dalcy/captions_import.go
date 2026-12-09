@@ -43,12 +43,56 @@ func (a *app) importCaptions(ctx context.Context, file string) int {
 	if out == "" {
 		out = "captions.srt"
 	}
+	dest := resolve(tl.Dir, out)
+	if err := checkImportDestination(tl, dest, file); err != nil {
+		return a.fail(exitProject, "usage", err)
+	}
 	var srt bytes.Buffer
 	if err := captions.WriteSRT(&srt, cues); err != nil {
 		return a.fail(exitProject, "write", err)
 	}
-	if err := os.WriteFile(resolve(tl.Dir, out), srt.Bytes(), 0o644); err != nil {
+	if err := os.WriteFile(dest, srt.Bytes(), 0o644); err != nil {
 		return a.fail(exitProject, "write", err)
 	}
 	return a.emit(map[string]any{"file": out, "cues": len(cues), "from_s": float64(cues[0].From) / 1000, "to_s": float64(cues[len(cues)-1].To) / 1000})
+}
+
+// checkImportDestination refuses a destination that is not a new or existing plain .srt file inside the project's
+// directory, or that is the project file, the file being imported or a media file the project uses.
+func checkImportDestination(tl *project.Timeline, dest, input string) error {
+	if !strings.EqualFold(filepath.Ext(dest), ".srt") {
+		return fmt.Errorf("%s is not an .srt file; import writes SubRip", dest)
+	}
+	if st, err := os.Lstat(dest); err == nil && !st.Mode().IsRegular() {
+		return fmt.Errorf("%s is not a plain file", dest)
+	}
+	root, err := filepath.EvalSymlinks(tl.Dir)
+	if err == nil {
+		var parent string
+		if parent, err = filepath.EvalSymlinks(filepath.Dir(dest)); err == nil {
+			rel, rerr := filepath.Rel(root, filepath.Join(parent, filepath.Base(dest)))
+			if rerr != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+				return fmt.Errorf("%s is outside the project directory", dest)
+			}
+		}
+	}
+	if err != nil {
+		return err
+	}
+	st, err := os.Stat(dest)
+	if err != nil {
+		return nil // a new file cannot be one of the project's files
+	}
+	protected := []string{tl.File, input}
+	for _, c := range tl.Clips() {
+		if c.File != "" {
+			protected = append(protected, resolve(tl.Dir, c.File))
+		}
+	}
+	for _, f := range protected {
+		if other, err := os.Stat(f); err == nil && os.SameFile(st, other) {
+			return fmt.Errorf("%s is the project file, the imported file or a media file, so import will not replace it", dest)
+		}
+	}
+	return nil
 }

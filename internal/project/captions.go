@@ -12,6 +12,8 @@ import (
 	"github.com/dalcyhq/dalcy/internal/captions"
 )
 
+var fontRe = regexp.MustCompile(`^[A-Za-z0-9 ._/-]+$`)
+
 var languageRe = regexp.MustCompile(`^[a-z]{2,3}$`)
 
 // CheckLanguage reports whether lang is a language code for whisper: two or three lowercase letters. `auto` is not
@@ -93,6 +95,11 @@ func (r *resolver) resolveCaptions(tl *Timeline) {
 	}
 	var font string
 	var ferr error
+	// The family goes into an FFmpeg filter, so it is limited to characters that need no escaping.
+	if out.Font != "" && !fontRe.MatchString(out.Font) {
+		r.d.errorf(CodeInvalid, p.child("font"), "invalid font %q; use letters, digits, space, - . _ and /", out.Font)
+		return
+	}
 	if r.fonts {
 		font, ferr = cjkFont(out.Language, out.Font)
 	}
