@@ -70,6 +70,13 @@ func (tl *Timeline) SoundFrames() int {
 	return n
 }
 
+// FramesAfter returns the picture length of the program after the first n ops.
+func (tl *Timeline) FramesAfter(n int) int {
+	t := *tl
+	t.Steps = tl.Steps[:n]
+	return t.Frames()
+}
+
 // BaseFrame returns the frame of the composed base that program frame n shows.
 func (tl *Timeline) BaseFrame(n int) int {
 	for _, s := range tl.Segments() {

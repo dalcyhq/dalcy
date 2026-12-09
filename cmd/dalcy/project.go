@@ -35,11 +35,15 @@ type checkClip struct {
 }
 
 type checkResult struct {
-	Project     string               `json:"project"`
-	FPS         int                  `json:"fps"`
-	Width       int                  `json:"width"`
-	Height      int                  `json:"height"`
-	Frames      int                  `json:"frames"`
+	Project string `json:"project"`
+	FPS     int    `json:"fps"`
+	Width   int    `json:"width"`
+	Height  int    `json:"height"`
+	Frames  int    `json:"frames"`
+	// Revision names the project file's exact bytes; edit plan needs it as --base.
+	Revision string `json:"revision"`
+	// Steps are the ops, in order.
+	Steps       []planStep           `json:"steps"`
 	Clips       []checkClip          `json:"clips"`
 	Diagnostics []project.Diagnostic `json:"diagnostics"`
 }
@@ -66,8 +70,8 @@ func (a *app) load(ctx context.Context) (*ffmpeg.Tools, *project.Timeline, []pro
 	if err != nil {
 		return nil, nil, nil, a.fail(exitFFmpeg, "ffmpeg", err)
 	}
-	prober := ffmpeg.NewProber(tools, filepath.Join(filepath.Dir(a.project), workDir, "probe"))
-	tl, ds, err := project.Load(ctx, a.project, prober)
+	prober := ffmpeg.NewProber(tools, filepath.Join(a.dir(), a.workDir(), "probe"))
+	tl, ds, err := project.LoadIn(ctx, a.project, a.dir(), prober)
 	if err != nil {
 		return nil, nil, nil, a.fail(exitProject, "project_file", err)
 	}
@@ -91,6 +95,10 @@ func (a *app) check(ctx context.Context) int {
 	}
 	if a.json {
 		res := checkResult{Project: a.project, FPS: tl.FPS, Width: tl.Width, Height: tl.Height, Frames: tl.Frames(), Diagnostics: ds}
+		if data, err := os.ReadFile(a.project); err == nil {
+			res.Revision = project.Revision(data)
+		}
+		res.Steps = planSteps(tl, 0)
 		for i, t := range tl.Tracks {
 			for _, c := range t.Clips {
 				var volume float64
@@ -127,9 +135,13 @@ func (a *app) render(ctx context.Context) int {
 
 	var opts compile.Options
 	// ffmpeg runs in the project directory, so these names are relative to it.
-	graphName := filepath.Join(workDir, "graph.txt")
-	logName := filepath.Join(workDir, "ffmpeg.log")
-	scriptName := filepath.Join(workDir, "render.sh")
+	graphName := filepath.Join(a.workDir(), "graph.txt")
+	logName := filepath.Join(a.workDir(), "ffmpeg.log")
+	scriptName := filepath.Join(a.workDir(), "render.sh")
+	if a.plan != "" {
+		// A plan's full render goes beside its candidate, not over the project's own output.
+		opts.Output = filepath.Join(a.workDir(), filepath.Base(tl.Output.File))
+	}
 	if a.span != "" || a.draft {
 		name := "draft"
 		if a.span != "" {
@@ -146,9 +158,9 @@ func (a *app) render(ctx context.Context) int {
 		}
 		opts.Draft = a.draft
 		ext := filepath.Ext(tl.Output.File)
-		opts.Output = filepath.Join(previewDir, name+ext)
-		graphName = filepath.Join(previewDir, name+".graph.txt")
-		logName = filepath.Join(previewDir, name+".log")
+		opts.Output = filepath.Join(a.previewDir(), name+ext)
+		graphName = filepath.Join(a.previewDir(), name+".graph.txt")
+		logName = filepath.Join(a.previewDir(), name+".log")
 		scriptName = ""
 	}
 	if !a.json {

@@ -24,7 +24,7 @@ func (a *app) measureFile(ctx context.Context, tools *ffmpeg.Tools, dir, file st
 	if err != nil {
 		return nil, a.fail(exitProject, project.CodeMediaFile, err)
 	}
-	work, err := filepath.Abs(filepath.Join(dir, workDir))
+	work, err := filepath.Abs(filepath.Join(dir, a.workDir()))
 	if err != nil {
 		return nil, a.fail(exitProject, "write", err)
 	}
@@ -107,7 +107,7 @@ func (a *app) inspectRender(ctx context.Context, tools *ffmpeg.Tools, tl *projec
 		return nil, a.fail(exitProject, "write", fmt.Errorf("failed to write the verify report: %w", err))
 	}
 	// A file with the wrong frame count still gets a sheet, which shows what it holds.
-	sf := sheetFiles(res.Sheet)
+	sf := a.sheetFiles(res.Sheet)
 	if _, code := a.runSheet(ctx, tools, tl.Dir, sf, inspect.RenderSheet(tl, res.Output, sf)); code != exitOK {
 		return nil, code
 	}

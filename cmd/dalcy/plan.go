@@ -1,0 +1,261 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
+
+	"github.com/dalcyhq/dalcy/internal/project"
+)
+
+// plansDir holds the plans, relative to the working directory.
+const plansDir = "plans"
+
+var planIDRe = regexp.MustCompile(`^[0-9a-f]{16}$`)
+
+// planFile is what a plan records beside its candidate project.
+type planFile struct {
+	ID        string `json:"id"`
+	Base      string `json:"base_revision"`
+	Candidate string `json:"candidate_revision"`
+}
+
+type planStep struct {
+	Index int    `json:"index"`
+	Op    string `json:"op"`
+	ID    string `json:"id,omitempty"`
+	// From and To are frames of the program as it was before this step.
+	From int `json:"from_frame"`
+	To   int `json:"to_frame"`
+	// FramesBefore and FramesAfter are the picture length around the step.
+	FramesBefore int `json:"frames_before"`
+	FramesAfter  int `json:"frames_after"`
+}
+
+type planResult struct {
+	Plan        string               `json:"plan"`
+	Base        string               `json:"base_revision"`
+	Candidate   string               `json:"candidate_revision"`
+	Frames      int                  `json:"frames"`
+	Steps       []planStep           `json:"steps"`
+	Diagnostics []project.Diagnostic `json:"diagnostics"`
+}
+
+type applyResult struct {
+	Status   string `json:"status"`
+	Plan     string `json:"plan"`
+	Revision string `json:"revision"`
+}
+
+// planPath returns the directory of plan id beside the project file.
+func (a *app) planPath(id string) (string, error) {
+	if !planIDRe.MatchString(id) {
+		return "", fmt.Errorf("%q is not a plan id", id)
+	}
+	return filepath.Join(filepath.Dir(a.project), workDir, plansDir, id), nil
+}
+
+// readPlan reads a plan and checks that its candidate is the one that was planned.
+func (a *app) readPlan(id string) (planFile, string, error) {
+	var meta planFile
+	dir, err := a.planPath(id)
+	if err != nil {
+		return meta, "", err
+	}
+	data, err := os.ReadFile(filepath.Join(dir, "plan.json"))
+	if err != nil {
+		return meta, "", fmt.Errorf("there is no plan %s: %w", id, err)
+	}
+	if err := json.Unmarshal(data, &meta); err != nil {
+		return meta, "", fmt.Errorf("plan %s is unreadable: %w", id, err)
+	}
+	file := filepath.Join(dir, "edit.dalcy.yaml")
+	candidate, err := os.ReadFile(file)
+	if err != nil || project.Revision(candidate) != meta.Candidate {
+		return meta, "", fmt.Errorf("the candidate of plan %s has changed since it was planned", id)
+	}
+	return meta, file, nil
+}
+
+// usePlan points the commands at the candidate of plan a.plan. Its media are read beside the original project, and
+// everything written goes into the plan's directory.
+func (a *app) usePlan() error {
+	_, file, err := a.readPlan(a.plan)
+	if err != nil {
+		return err
+	}
+	a.origin, a.project = filepath.Dir(a.project), file
+	return nil
+}
+
+// editCommand runs `edit plan` or `edit apply`.
+func (a *app) editCommand(ctx context.Context, sub string) int {
+	switch sub {
+	case "plan":
+		return a.editPlan(ctx)
+	case "apply":
+		return a.editApply()
+	}
+	return a.fail(exitProject, "usage", fmt.Errorf("edit takes plan or apply, not %q", sub))
+}
+
+func (a *app) editPlan(ctx context.Context) int {
+	if a.base == "" || a.ops == "" {
+		return a.fail(exitProject, "usage", errors.New("edit plan needs --base REVISION and --ops FILE"))
+	}
+	src, err := os.ReadFile(a.project)
+	if err != nil {
+		return a.fail(exitProject, "project_file", err)
+	}
+	base := project.Revision(src)
+	if base != a.base {
+		return a.fail(exitProject, "stale_base", fmt.Errorf("the project is at revision %s, not %s", base, a.base))
+	}
+	raw, err := os.ReadFile(a.ops)
+	if err != nil {
+		return a.fail(exitProject, "usage", err)
+	}
+	var add []project.Op
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&add); err != nil || len(add) == 0 {
+		return a.fail(exitProject, "usage", fmt.Errorf("--ops is a JSON array of one or more operations, with the fields op, id, from, to, effects and rect: %v", err))
+	}
+	candidate, err := project.AppendOps(src, add)
+	if err != nil {
+		return a.fail(exitProject, "project_file", err)
+	}
+	rev := project.Revision(candidate)
+	id := project.PlanID(base, rev)
+	dir, _ := a.planPath(id)
+	if err := writeAll(dir, map[string][]byte{"edit.dalcy.yaml": candidate}); err != nil {
+		return a.fail(exitProject, "write", err)
+	}
+	a.origin, a.project = filepath.Dir(a.project), filepath.Join(dir, "edit.dalcy.yaml")
+	_, tl, ds, code := a.load(ctx)
+	if tl == nil {
+		// A plan with a wrong step is not kept.
+		_ = os.RemoveAll(dir)
+		return code
+	}
+	meta, _ := json.Marshal(planFile{ID: id, Base: base, Candidate: rev})
+	if err := writeAll(dir, map[string][]byte{"plan.json": meta}); err != nil {
+		return a.fail(exitProject, "write", err)
+	}
+	res := planResult{Plan: id, Base: base, Candidate: rev, Frames: tl.Frames(), Diagnostics: ds}
+	res.Steps = planSteps(tl, len(tl.Steps)-len(add))
+	if a.json {
+		return a.emit(res)
+	}
+	a.warn(ds)
+	fmt.Fprintf(a.stdout, "plan %s: %d frames\n", id, res.Frames)
+	for _, s := range res.Steps {
+		fmt.Fprintf(a.stdout, "  op %d %s frames %d-%d: %d -> %d frames\n", s.Index, s.Op, s.From, s.To, s.FramesBefore, s.FramesAfter)
+	}
+	return exitOK
+}
+
+func (a *app) editApply() int {
+	meta, file, err := a.readPlan(a.plan)
+	if err != nil {
+		return a.fail(exitProject, "plan", err)
+	}
+	// Only one apply changes the project at a time.
+	lock := filepath.Join(filepath.Dir(a.project), workDir, "apply.lock")
+	if err := os.MkdirAll(filepath.Dir(lock), 0o755); err != nil {
+		return a.fail(exitProject, "write", err)
+	}
+	held, err := os.OpenFile(lock, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644)
+	if err != nil {
+		return a.fail(exitProject, "locked", fmt.Errorf("another apply holds %s; remove it if none is running: %w", lock, err))
+	}
+	_ = held.Close()
+	defer func() { _ = os.Remove(lock) }()
+
+	live, err := os.ReadFile(a.project)
+	if err != nil {
+		return a.fail(exitProject, "project_file", err)
+	}
+	status := "applied"
+	switch rev := project.Revision(live); rev {
+	case meta.Candidate:
+		status = "already_applied"
+	case meta.Base:
+		candidate, err := os.ReadFile(file)
+		if err != nil {
+			return a.fail(exitProject, "write", err)
+		}
+		if err := replaceFile(a.project, candidate); err != nil {
+			return a.fail(exitProject, "write", err)
+		}
+	default:
+		return a.fail(exitProject, "stale_base", fmt.Errorf("the project is at revision %s; plan %s was made at %s", rev, meta.ID, meta.Base))
+	}
+	if a.json {
+		return a.emit(applyResult{Status: status, Plan: meta.ID, Revision: meta.Candidate})
+	}
+	fmt.Fprintf(a.stdout, "%s: revision %s\n", status, meta.Candidate)
+	return exitOK
+}
+
+// writeAll writes files into dir, creating it.
+func writeAll(dir string, files map[string][]byte) error {
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	for name, data := range files {
+		if err := os.WriteFile(filepath.Join(dir, name), data, 0o644); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// replaceFile replaces path with data in one step, so a reader sees the old file or the new one.
+func replaceFile(path string, data []byte) error {
+	info, err := os.Stat(path)
+	if err != nil {
+		return err
+	}
+	tmp, err := os.CreateTemp(filepath.Dir(path), ".dalcy-apply-*")
+	if err != nil {
+		return err
+	}
+	defer func() { _ = os.Remove(tmp.Name()) }()
+	if _, err := tmp.Write(data); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Chmod(info.Mode().Perm()); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Sync(); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	return os.Rename(tmp.Name(), path)
+}
+
+// planSteps describes the ops of tl from index first on.
+func planSteps(tl *project.Timeline, first int) []planStep {
+	steps := []planStep{}
+	for i := first; i < len(tl.Steps); i++ {
+		s := tl.Steps[i]
+		step := planStep{Index: i, Op: "range.cut", From: s.From, To: s.To,
+			FramesBefore: tl.FramesAfter(i), FramesAfter: tl.FramesAfter(i + 1)}
+		if s.Layer != nil {
+			step.Op, step.ID = "layer.add", s.Layer.ID
+		}
+		steps = append(steps, step)
+	}
+	return steps
+}

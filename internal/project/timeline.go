@@ -165,6 +165,12 @@ func (tl *Timeline) Clips() []*PlacedClip {
 // only when the file cannot be read; problems in the project are returned as diagnostics, and the timeline is nil
 // when any of them is an error. prober must not be nil.
 func Load(ctx context.Context, path string, prober Prober) (*Timeline, []Diagnostic, error) {
+	return LoadIn(ctx, path, filepath.Dir(path), prober)
+}
+
+// LoadIn is Load for a project file that stands in for one in another directory: the media paths in it are
+// relative to dir.
+func LoadIn(ctx context.Context, path, dir string, prober Prober) (*Timeline, []Diagnostic, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return nil, nil, err
@@ -173,7 +179,7 @@ func Load(ctx context.Context, path string, prober Prober) (*Timeline, []Diagnos
 	if f == nil {
 		return nil, ds, nil
 	}
-	r := &resolver{ctx: ctx, prober: prober, file: f, d: &diag{src: src}, dir: filepath.Dir(path),
+	r := &resolver{ctx: ctx, prober: prober, file: f, d: &diag{src: src}, dir: dir,
 		media: map[string]*ffmpeg.MediaInfo{}, reported: map[string]struct{}{}}
 	tl := r.resolve(path)
 	if HasErrors(r.d.out) {

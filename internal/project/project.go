@@ -31,20 +31,20 @@ type File struct {
 
 // Op is one edit as written. `range.cut` takes From and To; `layer.add` takes the other fields too.
 type Op struct {
-	Op      string           `yaml:"op"`
-	ID      string           `yaml:"id"`
-	From    string           `yaml:"from"`
-	To      string           `yaml:"to"`
-	Effects []map[string]any `yaml:"effects"`
-	Rect    *Rect            `yaml:"rect"`
+	Op      string           `yaml:"op" json:"op"`
+	ID      string           `yaml:"id,omitempty" json:"id"`
+	From    string           `yaml:"from,omitempty" json:"from"`
+	To      string           `yaml:"to,omitempty" json:"to"`
+	Effects []map[string]any `yaml:"effects,omitempty" json:"effects"`
+	Rect    *Rect            `yaml:"rect,omitempty" json:"rect"`
 }
 
 // Rect is a part of the picture in output pixels, from the upper left.
 type Rect struct {
-	X int `yaml:"x"`
-	Y int `yaml:"y"`
-	W int `yaml:"w"`
-	H int `yaml:"h"`
+	X int `yaml:"x" json:"x"`
+	Y int `yaml:"y" json:"y"`
+	W int `yaml:"w" json:"w"`
+	H int `yaml:"h" json:"h"`
 }
 
 // Output holds the render settings.

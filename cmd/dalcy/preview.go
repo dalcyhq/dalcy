@@ -13,9 +13,6 @@ import (
 	"github.com/dalcyhq/dalcy/internal/project"
 )
 
-// previewDir holds stills, sheets and partial or draft renders, relative to the project directory.
-var previewDir = filepath.Join(workDir, "preview")
-
 // frameAt converts a time given on the command line to a timeline frame, with a warning when it falls between
 // frames.
 func frameAt(tl *project.Timeline, t project.Time) (int, []project.Diagnostic) {
@@ -56,7 +53,7 @@ func (a *app) graph(ctx context.Context) int {
 	if tl == nil {
 		return code
 	}
-	graphName := filepath.Join(workDir, "graph.txt")
+	graphName := filepath.Join(a.workDir(), "graph.txt")
 	plan, err := compile.Build(tl, graphName, compile.Options{})
 	if err != nil {
 		return a.fail(exitProject, "compile", err)
@@ -81,8 +78,8 @@ func (a *app) still(ctx context.Context) int {
 		return code
 	}
 	name := fmt.Sprintf("still-%d", frame)
-	graphName := filepath.Join(previewDir, name+".graph.txt")
-	plan, err := inspect.Still(tl, frame, graphName, filepath.Join(previewDir, name+".png"))
+	graphName := filepath.Join(a.previewDir(), name+".graph.txt")
+	plan, err := inspect.Still(tl, frame, graphName, filepath.Join(a.previewDir(), name+".png"))
 	if err != nil {
 		return a.fail(exitProject, "compile", err)
 	}
@@ -111,9 +108,9 @@ func (a *app) scope(ctx context.Context) int {
 		return code
 	}
 	name := fmt.Sprintf("scope-%d", frame)
-	graphName := filepath.Join(previewDir, name+".graph.txt")
-	vector := filepath.Join(previewDir, name+"-vectorscope.png")
-	plan, err := inspect.Scope(tl, frame, graphName, filepath.Join(previewDir, name+"-waveform.png"), vector)
+	graphName := filepath.Join(a.previewDir(), name+".graph.txt")
+	vector := filepath.Join(a.previewDir(), name+"-vectorscope.png")
+	plan, err := inspect.Scope(tl, frame, graphName, filepath.Join(a.previewDir(), name+"-waveform.png"), vector)
 	if err != nil {
 		return a.fail(exitProject, "compile", err)
 	}
@@ -163,7 +160,7 @@ func (a *app) runPreview(ctx context.Context, tools *ffmpeg.Tools, dir, name, gr
 	if err := writePlan(plan, filepath.Join(abs, graphName), output); err != nil {
 		return "", a.fail(exitProject, "write", err)
 	}
-	if err := tools.Run(ctx, abs, plan.Args, filepath.Join(abs, previewDir, name+".log"), nil); err != nil {
+	if err := tools.Run(ctx, abs, plan.Args, filepath.Join(abs, a.previewDir(), name+".log"), nil); err != nil {
 		return "", a.ffmpegFailed(err)
 	}
 	return output, exitOK
@@ -197,11 +194,11 @@ func (a *app) sheet(ctx context.Context, files []string) int {
 		if tools, err = ffmpeg.Find(ctx); err != nil {
 			return a.fail(exitFFmpeg, "ffmpeg", err)
 		}
-		dir = filepath.Dir(a.project)
+		dir = a.dir()
 		name = "sheet-" + filepath.Base(files[0])
 	}
 
-	sf := sheetFiles(filepath.Join(previewDir, name+".png"))
+	sf := a.sheetFiles(filepath.Join(a.previewDir(), name+".png"))
 	var sheet *inspect.Sheet
 	var err error
 	if tl != nil {
@@ -229,17 +226,19 @@ func (a *app) sheet(ctx context.Context, files []string) int {
 
 // sheetFiles names the working files of a sheet written to output. Labels are numbered, not named after their
 // clips, because their paths are written into the filter graph.
-func sheetFiles(output string) inspect.SheetFiles {
+func (a *app) sheetFiles(output string) inspect.SheetFiles {
 	return inspect.SheetFiles{
-		Graph:     filepath.Join(previewDir, "sheet.graph.txt"),
-		Output:    output,
-		LabelFile: func(i int) string { return filepath.ToSlash(filepath.Join(previewDir, fmt.Sprintf("label-%d.txt", i))) },
+		Graph:  filepath.Join(a.previewDir(), "sheet.graph.txt"),
+		Output: output,
+		LabelFile: func(i int) string {
+			return filepath.ToSlash(filepath.Join(a.previewDir(), fmt.Sprintf("label-%d.txt", i)))
+		},
 	}
 }
 
 // runSheet writes the labels of a planned sheet and runs it in dir. It returns the absolute path of the sheet.
 func (a *app) runSheet(ctx context.Context, tools *ffmpeg.Tools, dir string, sf inspect.SheetFiles, sheet *inspect.Sheet) (string, int) {
-	if err := os.MkdirAll(filepath.Join(dir, previewDir), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(dir, a.previewDir()), 0o755); err != nil {
 		return "", a.fail(exitProject, "write", err)
 	}
 	for i, tile := range sheet.Tiles {
