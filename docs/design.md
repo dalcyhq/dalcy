@@ -456,6 +456,9 @@ frames and sound as one that decodes from the start:
 - The frame at the seek point has the timestamp that the rate gives (read with `ffmpeg -copyts` after the seek). A
   file whose frame times are shifted there keeps its rates and length but would move the output frame grid.
 - The clip is not stabilized (its analysis reads the whole range from the start).
+- The seek check passes: the first three frames of the clip, decoded from the seek point and from the start through the
+  same filters, have the same hashes. The check decodes the file up to the clip once, 4 s for a clip 29 minutes into a
+  640x360 file, and keeps the result in `.dalcy/probe`. A failure is a full decode with the note `seek check failed`.
 
 The seek point is the largest output frame `k` not after that margin for which `k` frames last a whole number of source
 frames, so the output frame grid does not move. `-ss` is half a source frame early, so that source frame is the first

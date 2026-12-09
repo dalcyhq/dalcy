@@ -2,6 +2,7 @@ package compile
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 
 	"github.com/dalcyhq/dalcy/internal/ffmpeg"
@@ -102,4 +103,26 @@ func seekNote(c *project.PlacedClip, s *seek, reason string, fps int) string {
 		return fmt.Sprintf("clip %s: full decode (%s)", c.Name(), reason)
 	}
 	return fmt.Sprintf("clip %s: seek to frame %d (%.3f s)", c.Name(), s.frame, float64(s.frame)/float64(fps))
+}
+
+// seekCheckFrames is how many frames SeekCheckArgs compares.
+const seekCheckFrames = 3
+
+// SeekCheckArgs returns the ffmpeg arguments, run in the project directory, that print the hashes of the first
+// seekCheckFrames frames c shows, through the filters that precede the clip's first cut, with the input opened at the
+// seek point or, when seeked is false, from the start. SeekStart must have chosen a seek for c. The two outputs are equal
+// when the seek keeps the clip's frames.
+func SeekCheckArgs(tl *project.Timeline, c *project.PlacedClip, seeked bool) []string {
+	frame, ss, _ := SeekStart(tl, c)
+	args := []string{"-hide_banner", "-nostdin", "-v", "error"}
+	if seeked {
+		args = append(args, "-ss", strconv.FormatFloat(ss, 'f', 6, 64))
+	} else {
+		frame = 0
+	}
+	in := c.In - frame
+	filters := fmt.Sprintf("setpts=PTS-STARTPTS,fps=%d,trim=start_frame=%d:end_frame=%d,setpts=PTS-STARTPTS,"+
+		"scale=%d:%d:force_original_aspect_ratio=decrease:force_divisible_by=2:reset_sar=1", tl.FPS, in, in+seekCheckFrames, tl.Width, tl.Height)
+	return append(args, "-i", FileArg(c.File), "-map", "0:v:0", "-vf", filters, "-frames:v", strconv.Itoa(seekCheckFrames),
+		"-f", "framemd5", "-")
 }

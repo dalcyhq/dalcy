@@ -97,25 +97,10 @@ func (a *app) load(ctx context.Context) (*ffmpeg.Tools, *project.Timeline, []pro
 		ds = []project.Diagnostic{}
 	}
 	tl.FullDecode = a.fullDecode
-	checkSeeks(ctx, prober, tl)
-	return tools, tl, ds, exitOK
-}
-
-// checkSeeks reads the timestamp of the frame at each clip's seek point, and refuses the seek of a clip whose file
-// does not put that frame exactly where its rate says. Constant rate and time base do not show such a shift.
-func checkSeeks(ctx context.Context, prober *ffmpeg.Prober, tl *project.Timeline) {
-	for _, t := range tl.Tracks {
-		for _, c := range t.Clips {
-			frame, ss, reason := compile.SeekStart(tl, c)
-			if reason != "" {
-				continue
-			}
-			got, ok := prober.FramePTS(ctx, c.Info.Path, ss)
-			if want := compile.SourceFrameTicks(tl, c.Info.Video, frame); !ok || got != c.Info.Video.FirstPTS+want {
-				c.SeekRefusal = "the frame times at the seek point are not those of a constant rate"
-			}
-		}
+	if a.seeking && !tl.FullDecode {
+		a.checkSeeks(ctx, tools, prober, tl)
 	}
+	return tools, tl, ds, exitOK
 }
 
 // notesOf returns the plan's notes, never nil, so that JSON shows an empty list.
