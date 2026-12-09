@@ -11,3 +11,5 @@
    - Compare each still with the requested shot. Passing checks do not show the right shot is on screen.
 
 Add `--json` to read results. Exit codes and commands: `docs/design.md`, "Commands".
+
+Tests live in the private `dalcyhq/dalcy-test` repository. See `docs/testing.md` before running or changing them.
