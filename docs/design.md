@@ -2,9 +2,10 @@
 
 Status: proposal, 2026-12-09. No product code exists yet.
 
-The owner has chosen agents as the sole operators. The owner describes an edit and views the result.
-To catch changes that pass validation but alter the wrong frames, the proposal now ships edit planning,
-visual inspection and guarded application with the first shared video layers.
+The owner wants agents to operate Dalcy and the edit to be repeatable while the original materials exist.
+The agent plans and previews an edit before applying it. Each delivered cut should also carry a replay
+bundle. The original footage supplies the pictures and sound. The bundle supplies the choices, generated
+assets, tool identities and expected hashes that the footage cannot supply.
 
 ## Summary
 
@@ -219,6 +220,8 @@ tracks:
 | `dalcy captions` | SRT from the transcripts of the clips on the timeline | SRT | 8 |
 | `dalcy edit plan --base REV --ops FILE` | Build an isolated candidate and report changes to clips and layers | plan ID, revisions, resolved changes | 7 |
 | `dalcy edit apply --plan PLAN` | Replace the matching base with the inspected candidate | revision and application status | 7 |
+| `dalcy deliver --plan PLAN --out DIR` | Publish the applied cut’s inspected render and its replay bundle together | delivery paths and digests | 7 |
+| `dalcy replay BUNDLE --media-dir DIR --out DIR --json` | Rebuild a delivered cut in a fresh directory and compare it with the recorded result | stage and hash comparisons | 7 |
 | `dalcy init [dir]` | Write a starter `edit.dalcy.yaml` listing the media files found in `dir` | file | 9 |
 
 The project file is `edit.dalcy.yaml` in the current directory unless `-p <file>` says otherwise. Exit codes:
@@ -229,6 +232,80 @@ dalcy writes its working files next to the project in `.dalcy/`: the last graph 
 `render.sh`), ffmpeg logs, stills, and later transcripts. From task 7, this directory also holds unaccepted
 plans and their previews. Deleting a plan discards its ID. The agent can generate a new plan from the
 operation list and current project.
+
+### Recording and replaying a delivery
+
+Make two things portable: the exact accepted project and a recipe for rebuilding it from the first saved
+project. From task 7 the agent publishes the approved render with `dalcy deliver --plan PLAN --out DIR --json`.
+Deliver requires an applied candidate, a successful full render of that candidate, and matching media hashes.
+It copies the inspected output and exports its replay bundle beside it. Publish the delivery directory only
+when all referenced records and files are present. An unaccepted preview never replaces a delivery.
+
+| Save in the versioned bundle | What replay uses |
+|---|---|
+| Starting project bytes and accepted project bytes at each revision | Reconstruct the exact baseline, compare each replayed edit, or render the final snapshot directly. A project imported halfway through a job starts a new recorded history. |
+| Ordered JSON operation batches, schema versions, assigned IDs, parent records and pre/post digests | Apply the same decisions in the same order, including repairs, anchor rewrites and reordered layers. |
+| Brief, clarifications, chosen edits and observable run trace | Record command arguments, input and result references, diagnostics, preview selections, rejections and approvals. |
+| Asset inventory with logical ID, role, size and SHA-256 of actual bytes | Bind originals by content after relocation. Include all streams and sidecars used. A pathname, mtime or media title can only help locate a candidate file. |
+| Generated or external dependencies | Archive actual timed transcripts, captions, model/tool inputs and outputs, masks, tracks, LUTs, images and generated audio. Record model/weights identity, settings and seeds where available. |
+| Resolved font files and face indices, including fallbacks, plus text and shaping settings | Bind each font to the recorded bytes on replay. A family name can resolve to different glyphs on another machine. |
+| Dalcy, FFmpeg, ffprobe and auxiliary tool versions, binaries, libraries and build hashes | Locate the exact tools in a retained runtime or image verified by digest. |
+| Platform and execution settings | Record codec, device/driver, threads, pixel/sample formats, scaler, time bases, seeds and relevant environment. |
+| Exact graph and argument vector, encoder/mux settings, verification results and expected media hashes | Compare compilation, frame timing, decoded picture, decoded sound and final container separately. |
+
+Persist accepted records in a project-side `replay/` store, outside disposable `.dalcy/`. Name immutable
+objects by SHA-256. Keep originals separately if their exact bytes are available; bundle small dependencies
+and generated outputs directly. Keep a retrievable copy of the pinned runtime and any external dependencies
+with the project archive. A recorded hash can identify a missing tool, font or asset, but cannot restore it.
+Record render-time input hashes from the files actually used. A plan uses those same asset identities throughout
+inspection and delivery. Recheck or render from immutable copies if the source files can change during a run.
+A raw filter or external command with unknown file, clock, randomness or network dependencies may still
+render. Mark its run as incomplete for exact replay unless those dependencies can be bound and verified.
+Report the specific step and unresolved dependency to the agent.
+
+Give an accepted project one managed field, `replay_head`, linking to its edit record. A legacy project without
+the field supplies its exact bytes as the initial checkpoint. Compute the edit-record ID from the parent,
+base revision, operation payload, format/tool identity and candidate YAML serialized with `replay_head` omitted.
+Insert that ID, then compute the revision of the complete candidate for planning and inspection. This order
+avoids hashing a record that contains its own hash. Store complete accepted snapshots by their separate
+revision hashes. An edit plan prepares its records privately. Under the apply lock, durably install the
+immutable records, snapshots and parent chain before atomically replacing the project. A crash can leave an
+unreferenced record; a retry follows the head in the live project. Render and trace receipts refer to that
+head and are sealed into the delivery manifest after rendering. They do not alter the inspected candidate.
+Append observable attempts and their outputs to a durable run trace as they happen, including failed plans.
+Start recording when the agent receives the brief. The agent supplies owner requests, external tool calls,
+model identities/settings and the returned decisions or artifacts. Dalcy cannot capture an exchange it never
+sees. Mark omitted or unavailable steps in the bundle and report the boundary of the reproducible history.
+Rejected candidates belong to that trace and never advance the accepted head. A manually modified live file
+whose revision disagrees with its recorded snapshot must be explicitly imported as a new checkpoint.
+
+Replay into an empty output directory. Verify the bundle’s object hashes, bind originals by hash and report
+missing or changed dependencies before rendering. Preserve the logical project paths when resolving relocated
+media. Restore the baseline and replay batches with the recorded implementation. Check the project revision
+at each step. Recompile the final graph and compare arguments using logical paths for relocatable inputs
+and scratch outputs. Replay consumes the **saved** transcript, model response or generated asset at its
+recorded step. The driving agent may call a model again to make a new edit, but that creates a different run.
+
+Report the earliest divergent stage in JSON with the record, expected and actual digest, and first differing
+revision, frame or audio block when available. Record per-frame hashes with timestamps/time bases and
+per-block PCM hashes with format, rate, layout, start sample and sample count. Use a declared decode format
+and fixed block boundaries for both comparisons. Compare the completed file’s SHA-256 separately. Report
+whether project bytes, graph, decoded media/timing and container bytes each match. A metadata-only mux change
+can leave every decoded sample equal. Save the original delivery even if the replay differs.
+
+The footage alone cannot reconstruct which take the owner preferred or what an external model returned.
+A complete bundle and matching originals can replay the recorded decisions without another model call.
+Steps before recording began, unrecorded external actions, missing dependencies, nondeterministic hardware
+filters and a different font shaper or codec build can prevent exact repetition. Prefer pinned software
+filters and encoders for deliveries that require identical bytes. Treat an unavailable exact runtime as a
+reported dependency failure. An explicitly requested comparison on another runtime records the difference.
+
+**Measured on FFmpeg n9.1-15.** A scratch runner rendered the five-edit cut twice from the same verified
+source files and saved graph. Both fresh capped processes used one software encoder thread, H.264, AAC stereo
+and stripped input metadata. Both produced 36 frames and the same MP4 SHA-256,
+`2c4d52c33fad5441372bae7af229b313c4fd4d4d8becd1930781d49c61bae95c`.
+Independent decodes also matched on YUV frames, PCM samples and frame timing. This checks one local runtime
+and one edit. Cross-machine identity and the proposed Dalcy replay command still need implementation tests.
 
 ## 5. Compiling a render
 
@@ -541,8 +618,11 @@ pass in CI.
    and a still at frame 24. Ship the first [agent edit operations](layering.md#plan-five-edits-in-one-request)
    here. Test the five-edit batch through plan, candidate stills and render, apply and reload. Verify the
    changed inputs under a fixed layer, reported end-anchor rewrite, unchanged project on rejection,
-   isolated artifacts, stale-base detection and apply retries. Verify that a plan assigning IDs to an older
-   project preserves its rendered frames.
+   isolated artifacts, stale-base detection and apply retries. Split a clip pinned at 10f into [10,16) and
+   [16,22) and keep its layer end at 22f. Verify that assigning IDs preserves rendered frames. Deliver the cut
+   and [replay it](#recording-and-replaying-a-delivery) from a clean directory with relocated originals.
+   Compare each revision, decoded video/audio/timing and file bytes. Test a changed input, missing font,
+   unavailable tool build, saved model output with the model offline, and a retry after an interrupted apply.
 8. **Footage understanding.** `scenes`, `silence`, `transcribe` (whisper.cpp), `captions`. *Owner sees:* an
    agent-made cut of an interview clip that removes the pauses, with burned-in captions.
 9. **Project setup.** Add `init` with stable clip IDs. *Owner sees:* the task 1 cut rebuilt by the agent from

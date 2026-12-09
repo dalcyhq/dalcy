@@ -1,13 +1,14 @@
 # Layered effects through timeline edits
 
-**Revised for an agent as the sole operator.** The owner describes the result and watches it. The agent
-should submit edits by ID, inspect what they would change, and apply the exact project it previewed. A split
-can leave perfectly valid YAML that ends a grade six frames early. Syntax validation alone misses that mistake.
+**Revised for agent operation and repeatable delivery.** The owner describes the result and watches it. The agent
+submits edits by ID, inspects what they would change, and applies the exact project it previewed. Save the edit
+history and render inputs alongside the delivered cut so a later agent can rebuild it from the original materials.
 
 Keep a declarative project with clip effects and ordered picture layers. Store clip edges and clock times
-because a fresh agent can recover why a layer follows a shot or stays fixed. Change the editing interface:
-one batch of named operations, a resolved before/after report, and an inspectable candidate. Ship that path
-with the first shared layer. YAML is storage; JSON carries commands and results. Only the agent operates either.
+because a fresh agent can recover why a layer follows a shot or stays fixed. Give the agent a resolved
+before/after report: a split can leave valid YAML that ends a grade six frames early. YAML stores the current
+project. JSON carries operations and results. Footage alone cannot say which edits the owner accepted.
+The [replay contract](design.md#recording-and-replaying-a-delivery) defines what else must survive.
 
 **Proposal for review.** The three file formats below are alternatives. Only the first is proposed for implementation.
 For the operator contract, see [How an agent makes the edit](#how-an-agent-makes-the-edit).
@@ -55,7 +56,7 @@ Consider the agent’s next session, starting with only the saved project and th
 | Representation | What the agent can discover | What can go wrong on this edit |
 |---|---|---|
 | Clip edges and clock times | The scene ends with B. The corner’s end is a clock cue. | A split can leave a valid reference on the wrong half. The split operation must transfer that reference and report it. |
-| Timed adjustment tracks | Track height says which titles escape the grade. A ripple operation can maintain all numeric ranges. | A saved end at frame 24 gives no reason why the end coincided with B. An independent agent cannot infer where to retarget it after a move. |
+| Timed adjustment tracks | Track height can spare titles. A ripple command can update numeric ranges. | A saved end at 24f loses the reason it coincided with B. An agent cannot infer where to retarget it after a move. |
 | Compound clip | Group membership says exactly which shots to move and grade together. | Inserting X beside the group or inside it can give the same timeline and different pixels. Crossing spans need additional scopes. |
 
 An operation log is also a plausible project format for an agent. It records that B was split, but a new
@@ -301,7 +302,9 @@ projects. Report added, removed and changed IDs, source cuts, track/list order, 
 effect parameters, rectangles, transitions and video end. For each affected layer, report the before/after
 intersections of its span with placed video clips, including track and interval. These are scheduled inputs;
 an opaque upper track can hide one. Include a layer when those inputs change even if its own YAML and bounds
-are identical. A move or order change can affect overlapping objects with unchanged bounds. Preserve both
+are identical. Also include an overlapping clip edited in place, even when its ID and placed interval are
+identical. Name the changed source range, media binding or clip effects on that input in the layer entry.
+A move or order change can affect overlapping objects with unchanged bounds. Preserve both
 orders in the report. All diagnostics have stable codes and object IDs where available.
 
 For this batch the agent should see `scene.to` move from B’s end to B2’s end, the scene change from [4,24)
@@ -355,9 +358,10 @@ the wrong shot, grade order or region. If the picture is wrong, discard the plan
 live project bytes with the plan’s base digest under the same exclusive writer lock used by every Dalcy edit.
 Atomically replace the project with the inspected candidate only on a base match. If the live bytes already
 match the candidate, return success with `already_applied`; otherwise a base mismatch returns `stale_base`
-without a write. Apply promotes the YAML only. The agent can present the inspected candidate render to the
-owner or render the accepted project to its configured output. This assumes the same input media across
-preview and delivery. The operation list, revisions, reports and previews are outside the project schema.
+without a write. Install the accepted replay records before replacing the YAML. The one managed field,
+`replay_head`, ties the inspected project to its accepted history. The agent then delivers the inspected
+render with its bundle. The rules for input hashes, record ordering and digest verification are in
+[Recording and replaying a delivery](design.md#recording-and-replaying-a-delivery).
 
 Task 7 should exercise this path with real commands: start from the original project, feed the plan ID into
 still and render, inspect their outputs, apply, reload and compare to the edited project above. Test a valid
@@ -397,10 +401,12 @@ original frame numbers even when a preview starts at a later frame.
 |---|---|
 | Insert / ripple delete / change a transition | Re-run placement, respecting pinned starts; resolve each edge again. A fixed endpoint keeps its number. |
 | Trim | The referenced edge follows the new head or tail. A reference cannot pick out an interior source frame. |
-| Split | The left piece keeps its ID and incoming transition. The right gets a unique ID. Rewrite every reference to the old end to the right ID; start references still name the left. |
+| Split | The left keeps its ID, start pin and incoming transition. The right gets a new ID, omits `at` and `transition`, and follows the left. Transfer old end references to the right. Start references keep the left ID. |
 | Move | The ID travels with its clip. The interval covers whatever now lies between its ends. Reversed ends are an edit error. |
 | Change speed (later) | Resolve clip duration from the retime before resolving edges. Doubling the speed of a 12-frame hard-cut shot makes its end six frames after its start. Absolute times keep their values. |
 
+For example, B at `10f` with source [0,12) occupies [10,22). After a split at source `6f`, B occupies
+[10,16) and the unpinned B2 occupies [16,22). A layer from B.start to B.end now ends at B2.end, still 22f.
 The split command copies static clip corrections to both pieces. Existing animated clip effects need an
 animation-preserving split (interpolate at the cut, carry the curve on each side). Until that exists for a given
 effect, refuse the split with the clip ID and effect path. Likewise refuse a split that would leave the incoming
@@ -486,6 +492,10 @@ A separate scratch reader consumed the documented JSON batch and reached the exp
 each of the five edits. Its resulting project matched the edited YAML snapshot and fed the capped renderer.
 All 331,776 samples matched again. Changing only the scene end from B2 back to B preserved the 36-frame
 duration and changed exactly frames 22–27. This is the visual failure the agent’s split check needs to catch.
+The same scratch split placed the two halves of the pinned example at [10,16) and [16,22), with the grade
+spanning [10,22). Two independent video-and-audio renders of the five-edit cut also produced identical
+container, frame, timing and PCM hashes. The [repeatability check](design.md#recording-and-replaying-a-delivery)
+records its settings and file digest.
 
 Two capped FFmpeg checks cover the preview and duration boundaries:
 
