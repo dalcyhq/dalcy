@@ -89,21 +89,5 @@ go run ./cmd/dalcy render -p examples/ja/edit.dalcy.yaml
 
 ## License
 
-This software, including its source code, is **source-available** and is licensed under the
-[PolyForm Noncommercial License 1.0.0](LICENSE).
-
-* **The license terms control.** The [license](LICENSE) lists the permitted purposes and the conditions.
-  Noncommercial uses it permits, such as personal, research, educational and nonprofit use, cost nothing.
-* **Commercial use requires a separate license.** Commercial use, including internal business use, needs a separate
-  commercial license from the copyright holder, unless the noncommercial license permits it.
-* **A free copy grants no commercial permission.** Downloading, installing, or copying the software at no charge does
-  not permit commercial use.
-* **To obtain a commercial license,** contact the author on Bluesky
-  at [@lestrrat.bsky.social](https://bsky.app/profile/lestrrat.bsky.social).
-* **The example clips keep their own license.** The *Tears of Steel* shots that `examples/tos/fetch.sh` downloads are
-  © Blender Foundation and stay under [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/).
-* **The interview clip keeps its own license.** The excerpt that `examples/interview/fetch.sh` downloads is © The Royal
-  Society and stays under [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/).
-* **The Japanese recording keeps its own license.** The excerpt that `examples/ja/fetch.sh` downloads, and the
-  `examples/ja/captions.srt` made from it, are by 麦茶亭しげちー under
-  [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).
+dalcy is source-available under the [PolyForm Noncommercial License 1.0.0](https://dalcyhq.github.io/credits.html#license).
+Commercial use that the license does not permit needs a separate license from the author.
