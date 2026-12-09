@@ -1,6 +1,7 @@
 package project
 
 import (
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -92,37 +93,29 @@ func (r *resolver) chromaKey(p fieldPath, fields map[string]any, pc *PlacedClip)
 	return ok
 }
 
+// keyMatrices and keyRanges are the codings a key renders on the pinned FFmpeg, by the names ffprobe gives them; each is
+// tested. Any other value, including every BT.2020 variant and an unspecified one, is refused.
+var (
+	keyMatrices = map[string]string{"smpte170m": "bt601", "bt470bg": "bt601", "bt709": "bt709"}
+	keyRanges   = []string{"tv", "pc"}
+)
+
 // keyCoding sets the matrix and range of the key from the source's probed coding, and refuses a source whose coding is not
-// plain YUV in BT.601, BT.709 or BT.2020, limited or full: the key color means the color it names only when the picture
-// is read with the matrix and range it was made with.
+// plain YUV in an accepted matrix and range: the key color means the color it names only when the picture is read with the
+// matrix and range it was made with.
 func (r *resolver) keyCoding(p fieldPath, k *ClipKey, pc *PlacedClip) bool {
 	v := pc.Info.Video
 	if !strings.HasPrefix(v.PixFmt, "yuv") {
 		r.d.errorf(CodeEffect, p, "clip %s plays %s, coded as %s; a key works on YUV video", pc.Name(), pc.Media, v.PixFmt)
 		return false
 	}
-	switch v.ColorSpace {
-	case "bt709":
-		k.Matrix = "bt709"
-	case "smpte170m", "bt470bg":
-		k.Matrix = "bt601"
-	case "bt2020nc", "bt2020c":
-		k.Matrix = "bt2020"
-	default:
-		r.d.errorf(CodeEffect, p, "clip %s plays %s, whose color matrix is %q; a key needs BT.601, BT.709 or BT.2020 (tag the file, for example `-colorspace bt709`)",
-			pc.Name(), pc.Media, v.ColorSpace)
+	matrix, ok := keyMatrices[v.ColorSpace]
+	if !ok || !slices.Contains(keyRanges, v.ColorRange) {
+		r.d.errorf(CodeEffect, p, "clip %s plays %s, whose color matrix is %q and range %q; a key accepts the matrices smpte170m, bt470bg and bt709 "+
+			"with the range tv or pc (tag the file, for example `-colorspace bt709 -color_range tv`)", pc.Name(), pc.Media, v.ColorSpace, v.ColorRange)
 		return false
 	}
-	switch {
-	case v.ColorRange == "pc" || strings.HasPrefix(v.PixFmt, "yuvj"):
-		k.Range = "pc"
-	case v.ColorRange == "tv":
-		k.Range = "tv"
-	default:
-		r.d.errorf(CodeEffect, p, "clip %s plays %s, whose color range is %q; a key needs limited (tv) or full (pc) range (tag the file, for example `-color_range tv`)",
-			pc.Name(), pc.Media, v.ColorRange)
-		return false
-	}
+	k.Matrix, k.Range = matrix, v.ColorRange
 	return true
 }
 

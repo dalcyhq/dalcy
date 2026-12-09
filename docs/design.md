@@ -571,8 +571,9 @@ converted back to the source's matrix and range, in the 4:2:0 that an upper trac
 the keyed clip blends its transparency as it does any upper-track clip's.
 
 `check` refuses a key on a clip on the first video track (nothing is below it to show through); on an image, text or color
-clip, which has no picture from a file; on a source that is not YUV, or whose color matrix is not tagged BT.601, BT.709 or
-BT.2020 or whose range is not tagged limited or full (`probe` shows the tags; tag the file when it is encoded); on a file with an alpha channel (by pixel format or the `alpha_mode` tag), whose
+clip, which has no picture from a file; on a source that is not YUV, or whose color matrix is not tagged `smpte170m`,
+`bt470bg` (both BT.601) or `bt709`, or whose range is not tagged `tv` or `pc` (these are the codings rendered and tested; BT.2020
+and an untagged file are refused; `probe` shows the tags, and a file is tagged when it is encoded); on a file with an alpha channel (by pixel format or the `alpha_mode` tag), whose
 own transparency the key would mix with its own; together with `stabilize`, which works on the first track only; and
 together with a masked grade, which merges in 4:2:0 and is not defined on transparency. A clip takes one key. `spill` is
 refused when the key color is neither mainly green nor mainly blue, and a list of keyframes for a key value is refused.
