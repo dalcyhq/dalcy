@@ -91,7 +91,17 @@ func (a *app) chunkedRender(ctx context.Context, tools *ffmpeg.Tools, tl *projec
 	args := []string{"-hide_banner", "-nostdin", "-y", "-f", "concat", "-i", listFile, "-i", jobs[0].final,
 		"-map", "0:v:0", "-map", "1:a:0", "-c", "copy", "-movflags", "+faststart", "-progress", "pipe:1", "-nostats", output}
 	// The join is made beside the output and published only when it checks out, so a failure leaves an earlier output.
-	staged := strings.TrimSuffix(output, filepath.Ext(output)) + ".part" + filepath.Ext(output)
+	// The name is reserved with a unique suffix, so no file that exists is overwritten or removed.
+	ext := filepath.Ext(output)
+	reserved, err := os.CreateTemp(filepath.Dir(resolve(dir, output)), strings.TrimSuffix(filepath.Base(output), ext)+".part-*"+ext)
+	if err != nil {
+		return fmt.Errorf("failed to reserve a file beside %s: %w", output, err)
+	}
+	if err := reserved.Close(); err != nil {
+		_ = os.Remove(reserved.Name())
+		return fmt.Errorf("failed to reserve a file beside %s: %w", output, err)
+	}
+	staged := filepath.Join(filepath.Dir(output), filepath.Base(reserved.Name()))
 	args[len(args)-1] = staged
 	if err := tools.Run(ctx, tl.Dir, args, log, nil); err != nil {
 		_ = os.Remove(resolve(dir, staged))
@@ -101,7 +111,13 @@ func (a *app) chunkedRender(ctx context.Context, tools *ffmpeg.Tools, tl *projec
 		_ = os.Remove(resolve(dir, staged))
 		return err
 	}
+	// The reserved file is private; the output gets the mode of a file ffmpeg writes.
+	if err := os.Chmod(resolve(dir, staged), 0o644); err != nil {
+		_ = os.Remove(resolve(dir, staged))
+		return fmt.Errorf("failed to publish %s: %w", output, err)
+	}
 	if err := os.Rename(resolve(dir, staged), resolve(dir, output)); err != nil {
+		_ = os.Remove(resolve(dir, staged))
 		return fmt.Errorf("failed to publish %s: %w", output, err)
 	}
 	for _, j := range jobs {
