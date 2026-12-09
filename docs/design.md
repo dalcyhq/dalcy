@@ -451,9 +451,9 @@ and its test. The first version has these:
 | `transform` | **x**, **y**, **scale**, **rotate**, anchor | `scale` with `eval=frame`, `rotate`, `overlay` x/y onto a transparent canvas |
 | `opacity` | **value** | `format=yuva420p`, `colorchannelmixer` `aa` |
 | `crop` | w, h, **x**, **y** | `crop` |
-| `color` | **exposure** (stops), **contrast**, **saturation**, **gamma**, **temperature** (kelvin) | `exposure`, `colortemperature`, `eq` with `eval=frame` |
-| `curves` | `master`, `red`, `green`, `blue`: `[in, out]` points from 0 to 1, each `in` rising to a distinct 8-bit index (`in` × 255, cut to a whole number) | `curves` |
-| `lut` | `file` | `lut3d` |
+| `color` | **exposure** (stops), **contrast**, **saturation**, **gamma**, **temperature** (kelvin), `mask` | `exposure`, `colortemperature`, `eq` with `eval=frame` |
+| `curves` | `master`, `red`, `green`, `blue`: `[in, out]` points from 0 to 1, each `in` rising to a distinct 8-bit index (`in` × 255, cut to a whole number), `mask` | `curves` |
+| `lut` | `file`, `mask` | `lut3d` |
 | `fade_in`, `fade_out` | length | alpha as for `opacity`, `afade` |
 | `volume` (clip field) | **dB** | `volume` with `eval=frame` |
 | `audio_eq` | `bands`: up to 8 of `type` (`highpass`, `lowpass`, `peak`), `freq` Hz, and for `peak` `gain` dB and `q` | `equalizer`, `highpass`, `lowpass` |
@@ -464,7 +464,31 @@ and its test. The first version has these:
 `color`, `curves` and `lut` change the clip's source picture, in the order the clip lists them, before bars are
 added around it and before `transform`, `opacity` and fades.
 
-Qualifiers, power windows, keying, speed changes and stabilizing come after the first version (task list).
+### Masks
+
+`color`, `curves` and `lut` take a `mask` field that limits where the change shows:
+
+```yaml
+effects:
+  - color: {exposure: 0.5, mask: {window: {shape: ellipse, x: 560, y: 200, w: 800, h: 400, feather: 40}}}
+  - curves: {master: [[0, 0], [1, 0.8]], mask: {window: {shape: rect, x: 0, y: 0, w: 960, h: 1080}, invert: true}}
+```
+
+`window` is a power window: `shape` is `rect`, or `ellipse` filling the same box, in whole pixels of the output picture
+from the upper left (`x`, `y`, `w`, `h`), inside the picture. `feather` (pixels, 0 to half the smaller side, default 0)
+is how far inside the edge the matte takes to rise from 0 to 1. A hard rectangle covers exactly the pixels from `x` to
+`x+w` and from `y` to `y+h`, not including the far edges. `invert: true` swaps inside and outside. A window is placed
+in the output picture, whatever the size of the clip's own picture, so bars from fitting do not move it.
+
+The matte is made for each frame with `geq` on a copy of the picture, and each masked change is merged with the picture
+as it was by `maskedmerge`. The merge is done in 4:2:0, the format the picture is padded and encoded in, and the matte
+is copied to every plane, at half size for chroma. The samples the matte leaves out are not converted, so they come out
+as they went in, whatever their chroma. Merging in `gbrp` or `yuv444p` would resample them. A chroma sample covers
+2×2 pixels, so a pixel beside a hard edge on an odd pixel can show its neighbour's color: put an edge on an even pixel
+to keep it exact. A clip with a mask is kept in 4:2:0 after its last grade, so that the pad places its picture on an even pixel, which the
+matte follows. A mask works on video and color clips; an image or text clip has transparency that the 4:2:0 merge would
+convert, and `check` refuses it. `feather` is a distance in pixels from the edge, found to first order for an ellipse. A draft scales
+the finished picture, so its edges are the full picture's edges scaled.
 
 ### Sound effects
 
@@ -509,6 +533,7 @@ to measure (-70 LUFS).
 |---|---|
 | `maskedmerge` with a gray matte on YUV mixes colour wrongly | Convert both inputs and the matte to `gbrp` first |
 | `blend` modes on YUV give wrong colours | Convert to `gbrp` first |
+| `maskedmerge` on YUV reads a gray matte's chroma planes as they are | Build the matte in the picture's own format with `mergeplanes`, chroma at half size ([masks](#masks)) |
 | `gblur` animated through `sigma` alone keeps the vertical blur | Animate `sigma` and `sigmaV` together |
 | `pad` after an animated `scale` stops the render | Never `pad` after animated scaling; place the frame with `overlay` |
 | `scale`, `eq`, `volume` evaluate once by default | Always set `eval=frame` when a value is animated |
@@ -728,7 +753,7 @@ pass in CI.
 10. **Audio finishing.** `audio_eq`, `denoise`, `duck`, two-pass loudness. *Owner sees:* the edit with music
     that dips under speech and a measured -16 LUFS.
 
-After task 10, in order of expected use: qualifiers and power windows (in `gbrp`), keying, speed and speed
+After task 10, in order of expected use: qualifiers, keying, speed and speed
 ramps, stabilizing, input seeking for long sources (checked frame by frame against decoding from the start),
 chunked rendering for long timelines, `dalcy ask` (if chosen), OTIO export, external
 tracking and mattes.

@@ -67,6 +67,8 @@ type Grade struct {
 	Curves []Channel
 	// LUT is a 3D lookup table file, relative to Timeline.Dir unless absolute.
 	LUT string
+	// Mask limits where the change shows; nil for the whole picture.
+	Mask *Mask
 }
 
 // Color holds the values of a `color` effect; an empty curve leaves that property as it is. Exposure is in stops,
@@ -288,12 +290,27 @@ func (r *resolver) effect(tl *Timeline, p fieldPath, name string, body any, pc *
 		}
 	case "opacity":
 		pc.Opacity, ok = r.curve(tl, p, body, opacity, pc.Length())
-	case "color":
-		return r.color(tl, p, fields, pc)
-	case "curves":
-		return r.toneCurves(p, fields, pc)
-	case "lut":
-		return r.lut(p, fields, pc)
+	case "color", "curves", "lut":
+		mask, rest, good := r.splitMask(tl, p, fields)
+		if !good {
+			return false
+		}
+		if mask != nil && (pc.Kind == ClipImage || pc.Kind == ClipText) {
+			r.d.errorf(CodeEffect, p.child("mask"), "a mask works on video and color clips; an image or text clip has transparency")
+			return false
+		}
+		switch name {
+		case "color":
+			good = r.color(tl, p, rest, pc)
+		case "curves":
+			good = r.toneCurves(p, rest, pc)
+		default:
+			good = r.lut(p, rest, pc)
+		}
+		if good {
+			pc.Grades[len(pc.Grades)-1].Mask = mask
+		}
+		return good
 	case "fade_in", "fade_out":
 		if !r.onlyFields(p, fields, "length") {
 			return false
