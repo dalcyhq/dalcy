@@ -198,7 +198,7 @@ func schemaText() (string, error) {
 	}
 	fmt.Fprintf(&b, "\n## Transition kinds\n\n%s\n\nEvery kind is the FFmpeg `xfade` transition of the same name, except that %s. "+
 		"A kind has no settings beyond its name and the `length`. %s paint opaque black where a clip is clear, so "+
-		"they are for the first video track only. %s paint their colour over a fully transparent base on a track above "+
+		"they are refused on a video track above the first, and an audio track takes any kind. %s paint their colour over a fully transparent base on a track above "+
 		"the first, so a clear clip there is not clear during the blend.\n\n## Ops\n\n%s\n\n## Track kinds\n\n%s\n",
 		backticked(project.TransitionKinds()), strings.Join(renamed, " and "), backticked(baseOnly), backticked(paints), backticked(project.OpNames),
 		backticked([]string{project.KindVideo, project.KindAudio}))

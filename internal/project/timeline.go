@@ -544,8 +544,8 @@ func (r *resolver) join(tl *Timeline, p fieldPath, c Clip, pc, prev *PlacedClip,
 		r.d.errorf(CodeTransition, tp.child("kind"), "unknown transition %q; use %s", kind, strings.Join(transitionKinds, ", "))
 		return false
 	case upper && TransitionBaseOnly(kind):
-		r.d.errorf(CodeTransition, tp.child("kind"), "%s paints opaque black where a clip is clear, so it is for the first track only; "+
-			"use another kind above it", kind)
+		r.d.errorf(CodeTransition, tp.child("kind"), "%s paints opaque black where a clip is clear, so it is refused on a video track above the first; "+
+			"use another kind there", kind)
 		return false
 	}
 	length, ok := r.frame(tl, tp.child("length"), c.Transition.Length, true)
