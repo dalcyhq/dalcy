@@ -133,12 +133,33 @@ func (r *resolver) titleLook(tl *Timeline, sp fieldPath, s TextStyle, pc *Placed
 	if s.Margin < 0 || s.Margin > MaxMargin {
 		bad(sp.child("margin"), "margin is in pixels, from 0 to %d", MaxMargin)
 	}
+	l = l.visible()
 	if ok && l.Margin+l.reach() > min(tl.Width, tl.Height)/3 {
 		r.d.warnf(CodeInvalid, sp.child("margin"), "margin and decoration take %d pixels from the edge; the title may be pushed off the picture",
 			l.Margin+l.reach())
 	}
 	pc.Look = l
 	return ok
+}
+
+// visible drops every decoration that draws nothing, as if the user had not written it, so layout and color are
+// worked out from what shows: a layer whose color has alpha 0 goes with its width, offset and padding.
+func (l TitleLook) visible() TitleLook {
+	if invisible(l.OutlineColor) {
+		l.OutlineWidth, l.OutlineColor = 0, ""
+	}
+	if invisible(l.ShadowColor) {
+		l.ShadowX, l.ShadowY, l.ShadowColor = 0, 0, ""
+	}
+	if invisible(l.BoxColor) {
+		l.Box, l.BoxColor, l.BoxPadding = false, "", 0
+	}
+	return l
+}
+
+// invisible reports whether a `#RRGGBBAA` color has alpha 0.
+func invisible(c string) bool {
+	return len(c) == 9 && c[7:] == "00"
 }
 
 // reach is how far the outline, box and shadow draw past the letters, at most, on any side.
