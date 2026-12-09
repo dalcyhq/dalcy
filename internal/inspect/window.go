@@ -29,8 +29,12 @@ func (r *Report) checkWindows(ctx context.Context, tools *ffmpeg.Tools, tl *proj
 	keyed, odd, notes := 0, []string{}, []string{}
 	for _, t := range tl.Tracks {
 		for _, c := range t.Clips {
+			masks := []*project.Mask{c.ShapeMask}
 			for _, gr := range c.Grades {
-				if gr.Mask == nil || gr.Mask.Window == nil || !gr.Mask.Window.Keyed() {
+				masks = append(masks, gr.Mask)
+			}
+			for _, mk := range masks {
+				if mk == nil || mk.Window == nil || !mk.Window.Keyed() {
 					continue
 				}
 				frames := shown(tl, c)
@@ -38,7 +42,7 @@ func (r *Report) checkWindows(ctx context.Context, tools *ffmpeg.Tools, tl *proj
 					continue
 				}
 				keyed++
-				w := gr.Mask.Window
+				w := mk.Window
 				if !w.Moves() {
 					odd = append(odd, fmt.Sprintf("clip %s: the keys of its window all have the same value, so the window does not change", c.Name()))
 				}
@@ -63,9 +67,9 @@ func (r *Report) checkWindows(ctx context.Context, tools *ffmpeg.Tools, tl *proj
 	case len(odd) > 0:
 		r.add(CheckWindowMotion, StatusWarn, "%s", strings.Join(odd, "; "))
 	default:
-		msg := "every keyed window's matte has the position and size its keys give"
+		msg := "All measured positions and sizes match the keys."
 		if len(notes) > 0 {
-			msg += "; " + strings.Join(notes, "; ")
+			msg += " " + strings.Join(notes, "; ")
 		}
 		r.add(CheckWindowMotion, StatusPass, "%s", msg)
 	}
@@ -89,6 +93,11 @@ func JudgeWindow(w *project.Window, frame int, got [4]float64) (problems, notes 
 	}
 	if min(bw, bh) < MinMeasuredSize {
 		return problems, append(notes, fmt.Sprintf("size not measured at frame %d: window too thin", frame))
+	}
+	// A feathered ellipse is half covered at a depth that is not the same distance from its edge all round, so the size of
+	// the half-covered part is not the size the keys give; only a hard ellipse and a rectangle have a size to compare.
+	if w.Ellipse && w.Feather > 0 {
+		return problems, append(notes, fmt.Sprintf("size not measured at frame %d: feathered ellipse", frame))
 	}
 	// The tolerance is the raster step: an edge is found to within a pixel on each side, and the row or column of pixel
 	// centres nearest the middle of an ellipse can lie half a pixel off it, which shortens its chord.

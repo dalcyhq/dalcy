@@ -136,6 +136,8 @@ type Effects struct {
 	Stabilize *Stabilize
 	// Key clears part of the clip's source picture before the grades, or is nil.
 	Key *ClipKey
+	// ShapeMask clears the clip's picture outside its window (inside, with Invert) after the grades, or is nil.
+	ShapeMask *Mask `json:",omitempty"`
 	// VideoDenoise removes grain from the clip's source picture before the key and the grades, or is nil.
 	VideoDenoise *VideoDenoise
 }
@@ -478,6 +480,8 @@ func (r *resolver) effect(tl *Timeline, p fieldPath, name string, body any, pc *
 		return r.chromaKey(tl, p, fields, pc)
 	case "luma_key":
 		return r.lumaKey(tl, p, fields, pc)
+	case "shape_mask":
+		return r.shapeMask(tl, p, fields, pc)
 	default:
 		r.d.errorf(CodeEffect, p, "unknown effect %q; use %s", name, strings.Join(EffectNames, ", "))
 		return false
