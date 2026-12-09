@@ -75,6 +75,7 @@ func (a *app) load(ctx context.Context) (*ffmpeg.Tools, *project.Timeline, []pro
 		return nil, nil, nil, a.fail(exitFFmpeg, "ffmpeg", err)
 	}
 	prober := ffmpeg.NewProber(tools, filepath.Join(a.dir(), a.workDir(), "probe"))
+	a.prober = prober
 	load := project.LoadIn
 	if a.textOnly {
 		load = project.LoadWithoutFonts

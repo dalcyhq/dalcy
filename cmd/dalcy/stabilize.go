@@ -43,6 +43,10 @@ func (a *app) stabilize(ctx context.Context, tools *ffmpeg.Tools, tl *project.Ti
 			}
 		}
 	}
+	// A stabilized clip's seek is checked once its analysis exists.
+	if !tl.FullDecode {
+		a.checkSeeks(ctx, tools, a.prober, tl)
+	}
 	return exitOK
 }
 

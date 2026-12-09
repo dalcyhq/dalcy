@@ -461,7 +461,8 @@ Checks, in order. A clip that fails one decodes from the start, with the reason 
 - The container is MP4 or Matroska, the two whose seeking is tested against decoding from the start.
 - The source has a constant frame rate, its first picture frame has timestamp 0, and its time base holds each frame
   time exactly. 24 fps in Matroska's millisecond time base does not.
-- The clip is not stabilized (its analysis reads the whole range from the start).
+- A stabilized clip has its analysis already: the analysis pass always decodes the clip's range from the start, once,
+  and is kept; only the second pass seeks, and the seek check runs it.
 - The frame at the seek point has the timestamp that the rate gives (read with `ffmpeg -copyts` after the seek).
 - The seek check passes: five frames of the clip (its first, quarter, middle, three-quarter and last), made by the clip's
   own filters, are decoded from the seek point and from the start and have the same hashes. The check decodes the file

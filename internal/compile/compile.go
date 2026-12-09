@@ -443,7 +443,7 @@ func (g *graph) plainPiece(p piece, base bool, label string) {
 		pic, head, tl.Width, tl.Height)
 	if c.Stabilize != nil {
 		// Stabilizing needs the clip's whole range, as analyzed, whatever part of it this piece shows.
-		scale = fmt.Sprintf("[%d:v:0]%s,%s", g.input(c), stabSource(tl, c), stabilize(tl, c, p.from-c.Start, frames))
+		scale = fmt.Sprintf("[%d:v:0]%s,%s", pic, stabSource(tl, c, skip), stabilize(tl, c, p.from-c.Start, frames))
 	}
 	if c.Key != nil {
 		scale += "," + KeyFilters(c.Key)

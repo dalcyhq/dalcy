@@ -26,7 +26,7 @@ func (a *app) checkSeeks(ctx context.Context, tools *ffmpeg.Tools, prober *ffmpe
 	for _, t := range tl.Tracks {
 		for _, c := range t.Clips {
 			frame, ss, reason := compile.SeekStart(tl, c)
-			if reason != "" {
+			if reason != "" || c.SeekOK || c.SeekRefusal != "" {
 				continue
 			}
 			got, ok := prober.FramePTS(ctx, c.Info.Path, ss)
@@ -80,8 +80,12 @@ func (a *app) seekCheckCache(tl *project.Timeline, c *project.PlacedClip, frame 
 		return ""
 	}
 	abs, _ := filepath.Abs(path)
-	// The revision names the project's bytes, which decide the clip's filters.
-	h := sha256.Sum256(fmt.Appendf(nil, "%d\x00%s\x00%d\x00%d\x00%s\x00%s\x00%d", seekCheckVersion, abs, st.Size(),
-		st.ModTime().UnixNano(), tl.Revision, c.Path, frame))
+	// The revision names the project's bytes, which decide the clip's filters; the analysis is one of their inputs.
+	analysis := ""
+	if c.Analysis != nil {
+		analysis = c.Analysis.SHA256
+	}
+	h := sha256.Sum256(fmt.Appendf(nil, "%d\x00%s\x00%d\x00%d\x00%s\x00%s\x00%d\x00%s", seekCheckVersion, abs, st.Size(),
+		st.ModTime().UnixNano(), tl.Revision, c.Path, frame, analysis))
 	return filepath.Join(a.dir(), a.workDir(), "probe", "seek-"+hex.EncodeToString(h[:16]))
 }

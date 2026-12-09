@@ -23,10 +23,11 @@ func StabilizeKey(tl *project.Timeline, c *project.PlacedClip) string {
 
 // stabSource gives the filters that make the clip's whole picture range, at the size it is fitted to and before any
 // bars: both passes see these frames, so the transforms found by the first line up with the frames of the second.
-func stabSource(tl *project.Timeline, c *project.PlacedClip) string {
+// skip is the frames before the start of the input, which a seek leaves out; the first pass has none.
+func stabSource(tl *project.Timeline, c *project.PlacedClip, skip int) string {
 	return fmt.Sprintf("setpts=PTS-STARTPTS,fps=%d,trim=start_frame=%d:end_frame=%d,setpts=PTS-STARTPTS,"+
 		"scale=%d:%d:force_original_aspect_ratio=decrease:force_divisible_by=2:reset_sar=1,format=yuv420p",
-		tl.FPS, c.In, c.Out, tl.Width, tl.Height)
+		tl.FPS, c.In-skip, c.Out-skip, tl.Width, tl.Height)
 }
 
 // Analysis plans the first pass of stabilizing c: its picture through vidstabdetect, to nowhere, writing the motion
@@ -34,7 +35,7 @@ func stabSource(tl *project.Timeline, c *project.PlacedClip) string {
 func Analysis(tl *project.Timeline, c *project.PlacedClip, graphFile, result string) *Plan {
 	g := &graph{tl: tl}
 	g.chain("[%d:v:0]%s,vidstabdetect=shakiness=%d:accuracy=%d:result=%s[stab]",
-		g.input(c), stabSource(tl, c), stabShakiness, stabAccuracy, result)
+		g.input(c), stabSource(tl, c, 0), stabShakiness, stabAccuracy, result)
 	args := append(g.inputArgs(), "-/filter_complex", graphFile, "-map", "[stab]", "-f", "null", "-")
 	return &Plan{Graph: g.String(), Args: args}
 }
