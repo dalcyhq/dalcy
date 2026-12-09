@@ -50,7 +50,8 @@ func (g *graph) matte(m *project.Mask, align int) string {
 	w := m.Window
 	x, y, bw, bh := float64(w.X), float64(w.Y), float64(w.W), float64(w.H)
 	// ld(0) and ld(1) are the pixel's centre in the output picture.
-	at := fmt.Sprintf("st(0,X+0.5+trunc((%d-W)/2));st(1,Y+0.5+trunc((%d-H)/2));", g.tl.Width, g.tl.Height)
+	at := fmt.Sprintf("st(0,X+0.5+%[3]d*trunc((%[1]d-W)/%[4]d));st(1,Y+0.5+%[3]d*trunc((%[2]d-H)/%[4]d));",
+		g.tl.Width, g.tl.Height, align, 2*align)
 	var depth string // how many pixels inside the edge the pixel lies
 	if w.Ellipse {
 		// The distance to the edge, in pixels, is about (1 - r) / |grad r| for the normalized radius r.
