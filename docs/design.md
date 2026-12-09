@@ -643,8 +643,11 @@ the codec table). The picture graph is the same; only the encoder arguments chan
 
 The size edges come from a sweep of one-frame encodes at even sizes with `-pix_fmt yuv420p` on an RTX 4070 SUPER
 (driver 610.88 under WSL2): `h264_nvenc` opens from 146 wide and 50 high and fails at 4098; `hevc_nvenc` opens from 130
-wide and 34 high and fails at 8194. `av1_nvenc` is listed by `ffmpeg -encoders` but fails to open on that GPU with
-"No capable devices found", so its row holds no limit and no default measured there. The loader refuses what the table
+wide and 34 high and fails at 8194. The `av1_nvenc` row holds no size limit and its default is not measured. Whether
+an encoder opens depends on the machine, driver and ffmpeg build, so dalcy decides at run time with a real one-frame
+encode and refuses with the reason when it cannot open. On that GPU on 2026-12-10, `av1_nvenc` first failed with "No
+capable devices found", then opened later the same day with ffmpeg n9.1-16-gc287508: a one-frame encode and `check`
+exited 0, and a 96-frame render passed `verify` in 5 of 5 runs. The loader refuses what the table
 refuses without a mode: a codec with no NVENC row, a `crf` or `preset` outside the ranges, and `output.copy`.
 `--chunks` is refused too (parts that separate encoder sessions write are not shown to join exactly).
 

@@ -403,7 +403,8 @@ func nvencText() string {
 			h.DefaultPreset, h.DraftPreset, size)
 	}
 	b.WriteString("\n`check` and `render` first encode one picture at the size the render encodes (`--draft` scales to 480 lines, so a tall, narrow picture can be refused for its draft size only: `check --draft` and `render --draft` say so, and a full render is not affected), and refuse with the reason when the " +
-		"machine cannot, because ffmpeg lists encoders the GPU cannot open. Nothing falls back to software: remove `hardware` " +
+		"encoder cannot open. Whether an encoder opens depends on the machine, driver and ffmpeg build, so " +
+		"listing in `ffmpeg -encoders` proves nothing. Nothing falls back to software: remove `hardware` " +
 		"to encode in software. `--chunks` and `output.copy` are refused with `hardware`, and so is a codec with no NVENC " +
 		"encoder. `verify` cannot tell hardware from software output.\n")
 	fmt.Fprintf(&b, "\nThe same `crf` gives a different size on NVENC, so the defaults were picked from measured renders of the %s "+
@@ -411,7 +412,9 @@ func nvencText() string {
 	for _, r := range nvencRuns {
 		fmt.Fprintf(&b, "- %s: %.2f MB, SSIM %.4f.\n", r.label, float64(r.bytes)/1e6, r.ssim)
 	}
-	b.WriteString("\nThe `av1` default is not measured: that GPU lists `av1_nvenc` but cannot open it.\n")
+	b.WriteString("\nThe `av1` default is not measured. On that GPU (driver 610.88, WSL2) on 2026-12-10, `av1_nvenc` " +
+		"first failed to open (\"No capable devices found\"), then opened later the same day with ffmpeg " +
+		"n9.1-16-gc287508: a 96-frame render passed `verify`.\n")
 	return b.String()
 }
 
