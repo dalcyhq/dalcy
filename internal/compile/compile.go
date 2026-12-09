@@ -361,6 +361,9 @@ func (g *graph) plainPiece(p piece, base bool, label string) {
 		in := c.In + p.from - c.Start
 		// The first setpts puts the first picture frame at zero before fps rounds timestamps to the output grid.
 		head = fmt.Sprintf("setpts=PTS-STARTPTS,fps=%d,trim=start_frame=%d:end_frame=%d,setpts=PTS-STARTPTS,", tl.FPS, in, in+frames)
+		if c.Retime != nil {
+			head = retimeHead(c, p.from-c.Start, p.to-c.Start, tl.FPS)
+		}
 		if !base {
 			head += "format=yuva420p,"
 		}
@@ -509,8 +512,17 @@ func (g *graph) audioPiece(p piece, label string) {
 	// aresample pads or trims the sound to start at the clip's source time zero.
 	firstPTS := int64(math.Round(c.SoundOffset * float64(tl.AudioRate)))
 	// A piece that starts inside its clip takes the same samples there as a render of the whole timeline.
-	start := at(c.In) + at(p.from) - at(c.Start)
+	base := at(c.In)
+	start := base + at(p.from) - at(c.Start)
 	g.chain("[%d:a:0]aresample=%d:async=1:first_pts=%d,aformat=sample_fmts=fltp:channel_layouts=stereo,", g.input(c), tl.AudioRate, firstPTS)
+	if c.Retime != nil {
+		// The clip's whole source range is played at its speed first, and what follows counts samples of the clip.
+		total := at(c.End()) - at(c.Start)
+		fmt.Fprintf(g, "apad=whole_len=%d,atrim=start_sample=%d:end_sample=%d,asetpts=PTS-STARTPTS,%s,"+
+			"apad=whole_len=%d,atrim=end_sample=%d,asetpts=PTS-STARTPTS,", at(c.Out), base, at(c.Out), tempo(c.Retime), total, total)
+		base = 0
+		start = at(p.from) - at(c.Start)
+	}
 	// apad comes before atrim: it fills the sound out to the clip's end when the source sound stops early, so the
 	// trim has samples even when the clip starts after the sound has stopped.
 	fmt.Fprintf(g, "apad=whole_len=%d,", start+length)
@@ -533,11 +545,11 @@ func (g *graph) audioPiece(p piece, label string) {
 	}
 	// Fades are placed on the source's samples, before the trim, so a piece cut from a clip fades as the clip does.
 	if c.FadeIn > 0 {
-		fmt.Fprintf(g, "afade=t=in:ss=%d:ns=%d,", at(c.In), at(c.Start+c.FadeIn)-at(c.Start))
+		fmt.Fprintf(g, "afade=t=in:ss=%d:ns=%d,", base, at(c.Start+c.FadeIn)-at(c.Start))
 	}
 	if c.FadeOut > 0 {
 		n := at(c.End()) - at(c.End()-c.FadeOut)
-		fmt.Fprintf(g, "afade=t=out:ss=%d:ns=%d,", at(c.In)+at(c.End())-at(c.Start)-n, n)
+		fmt.Fprintf(g, "afade=t=out:ss=%d:ns=%d,", base+at(c.End())-at(c.Start)-n, n)
 	}
 	cut := start
 	if len(c.Volume) > 1 {
@@ -546,9 +558,9 @@ func (g *graph) audioPiece(p piece, label string) {
 		// than a frame, so a level held for one frame is reached. The small addition keeps a start on its own frame.
 		fmt.Fprintf(g, "atrim=start_sample=%d:end_sample=%d,asetpts=PTS-STARTPTS,asetnsamples=n=%d:p=0,"+
 			"volume=eval=frame:volume='pow(10,(%s)/20)',",
-			at(c.In), start+length, max(1, min(volumeBlock, tl.AudioRate/tl.FPS)),
+			base, start+length, max(1, min(volumeBlock, tl.AudioRate/tl.FPS)),
 			formula(c.Volume, fmt.Sprintf("(t*%d+0.000001)", tl.FPS)))
-		cut = start - at(c.In)
+		cut = start - base
 	}
 	fmt.Fprintf(g, "atrim=start_sample=%d:end_sample=%d,asetpts=PTS-STARTPTS", cut, cut+length)
 	if len(c.Volume) == 1 {

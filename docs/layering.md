@@ -182,8 +182,8 @@ For example, with only `A` on [0s,10s), inserting a two-second clip `X` at 4s gi
   the suffix. For positive constant speed p/q in lowest terms and F input frames, use ceil(Fq/p) output frames;
   local output j reads input floor(jp/q). Repeated samples repeat the processed picture, and skipped samples
   disappear. For example, at half speed a two-frame graded selection becomes four graded frames. Linked sound
-  follows the same duration and boundaries. Constant-speed rendering ships with the speed milestone. Until then
-  the planner rejects the operation. A future interpolating mode must define how it combines its input samples.
+  follows the same duration and boundaries. A clip's `speed` field applies this map to
+  the clip before any op. The `range.retime` and `clip.retime` operations are not supported, and the planner rejects them. A future interpolating mode must define how it combines its input samples.
 
 Program edits use [0,program end), including any audio tail. Picture layers must satisfy
 `0 <= from < to <= video_end` at creation; a still requires a picture frame. A later deletion can remove

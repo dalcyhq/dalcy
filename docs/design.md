@@ -148,6 +148,13 @@ tracks:
   their own levels without dividing by the number of tracks.
 - **Linked sound.** A video clip whose media has sound plays that sound unless it says `audio: false`. `volume`
   on a video clip sets that sound's level.
+- **Speed.** `speed` on a media clip plays its `in`-`out` range faster (above 1) or slower (below 1). It is a
+  decimal from 0.1 to 16 with at most three places, so that it is an exact fraction p/q. Output frame j of the clip
+  shows source frame floor(j × p/q) of the range, so slow motion repeats frames and fast motion skips them; nothing is
+  blended. The clip lasts the fewest frames that reach the end of the range, ceil(F × q/p) for F source frames, and
+  placement, transitions, effects and keyframes use that length. Linked sound plays at the same speed and keeps its
+  pitch. A clip's speed is part of the program before any op, so a `layer.add` and a `range.cut` count the retimed
+  frames and each frame keeps its source identity. An image, color or text clip takes no `speed`.
 - **Transitions.** `transition` on a clip blends it with the previous clip on the same track over `length`. The
   clip starts `length` earlier, so the track gets `length` shorter; later unpinned clips move earlier too. This is
   what ffmpeg's `xfade` and `acrossfade` do. `kind` is `dissolve` (a crossfade), `wipeleft`, `wiperight`,
@@ -464,6 +471,7 @@ and its test. The first version has these:
 `color`, `curves` and `lut` change the clip's source picture, in the order the clip lists them, before bars are
 added around it and before `transform`, `opacity` and fades.
 
+<<<<<<< HEAD
 ### Masks
 
 `color`, `curves` and `lut` take a `mask` field that limits where the change shows:
@@ -489,6 +497,21 @@ to keep it exact. A clip with a mask is kept in 4:2:0 after its last grade, so t
 matte follows. A mask works on video and color clips; an image or text clip has transparency that the 4:2:0 merge would
 convert, and `check` refuses it. `feather` is a distance in pixels from the edge, found to first order for an ellipse. A draft scales
 the finished picture, so its edges are the full picture's edges scaled.
+=======
+Qualifiers, power windows, keying, speed ramps and stabilizing come after the first version (task list).
+
+### Speed
+
+A retimed clip's chain keeps the source frames its piece needs (`trim`), gives each source frame k the output slot
+`ceil(k × q/p)` with `setpts`, and lets `fps=round=down` do the rest: it keeps the last frame that lands in a slot and
+repeats the last frame into a slot with none, which is source frame floor(j × p/q) at output frame j. `tpad` repeats
+the last frame to the end of the piece. A piece cut from a clip therefore shows the frames the whole clip does.
+
+The sound of the clip's whole source range goes through `atempo` first (a chain of 0.5 steps below 0.5), then is padded
+and cut to the clip's exact sample count. The sound effects, fades and volume that follow count samples of the retimed
+clip. `verify` does not compare a retimed clip's sound with the source at equal times, so it gives no silence warning
+for it.
+>>>>>>> c6f0833 (add constant clip speed)
 
 ### Sound effects
 
@@ -753,7 +776,12 @@ pass in CI.
 10. **Audio finishing.** `audio_eq`, `denoise`, `duck`, two-pass loudness. *Owner sees:* the edit with music
     that dips under speech and a measured -16 LUFS.
 
+<<<<<<< HEAD
 After task 10, in order of expected use: qualifiers, keying, speed and speed
 ramps, stabilizing, input seeking for long sources (checked frame by frame against decoding from the start),
 chunked rendering for long timelines, `dalcy ask` (if chosen), OTIO export, external
 tracking and mattes.
+=======
+After task 10, in order of expected use: qualifiers and power windows (in `gbrp`), keying, speed ramps, stabilizing, input seeking for long sources (checked frame by frame against decoding from the
+start), chunked rendering for long timelines, `dalcy ask` (if chosen), OTIO export, external tracking and mattes.
+>>>>>>> c6f0833 (add constant clip speed)
