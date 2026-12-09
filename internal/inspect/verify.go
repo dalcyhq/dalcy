@@ -242,7 +242,7 @@ func (r *Report) checkCuts(tl *project.Timeline, m *Measurement) {
 		}
 	}
 	if !found {
-		r.add(CheckCuts, StatusPass, "a cut is seen at every visible change of media")
+		r.add(CheckCuts, StatusPass, "a cut is seen at every change of media that was checked")
 	}
 }
 
