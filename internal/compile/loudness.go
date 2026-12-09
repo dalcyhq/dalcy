@@ -89,3 +89,11 @@ func LimiterFilter(tl *project.Timeline) string {
 	return fmt.Sprintf("aresample=%d,alimiter=limit=%.4f:attack=5:release=50:level=0:latency=1,aresample=%d",
 		4*tl.AudioRate, math.Pow(10, (loudnessCeiling-limiterMargin)/20), tl.AudioRate)
 }
+
+// Sound returns the ffmpeg input arguments and the filter chains that produce the whole sound of the timeline on the
+// pad named label, as the render mixes it before output.loudness and output.limiter. tl must not be nil.
+func Sound(tl *project.Timeline, label string) ([]string, string) {
+	g := &graph{tl: tl}
+	g.programSound(Window{To: tl.SoundFrames()}, label)
+	return g.inputArgs(), g.String()
+}

@@ -18,7 +18,7 @@ command with its flags and exit codes. The `project` topic lists every field.
 To change a project that exists, use `dalcy edit plan`, look at the candidate with the same commands, then use
 `dalcy edit apply`.
 
-Other commands: `dalcy graph`, `dalcy scope`, `dalcy measure`, `dalcy verify`, `dalcy captions`, `dalcy captions import`
+Other commands: `dalcy graph`, `dalcy scope`, `dalcy sound`, `dalcy measure`, `dalcy verify`, `dalcy captions`, `dalcy captions import`
 and `dalcy export`.
 
 ## A session

@@ -35,7 +35,7 @@ func guideTopics() []topic {
 	return []topic{
 		{"workflow", "the editing loop: look, check, preview, render, verify", withText(file("workflow"), reportText)},
 		{"project", "the project file: an example, then every field, effect, transition kind and op", withText(file("project"), withText(schemaText, codecsText))},
-		{"checks", "every check verify runs, then how to compare the sheet with the request", withText(checksText, file("checks"))},
+		{"checks", "every check verify runs, then how to compare the sheet with the request", withText(withText(checksText, file("checks")), soundText)},
 		{"commands", "every command with its flags", commandsText},
 	}
 }
@@ -89,6 +89,31 @@ func checksText() (string, error) {
 		fmt.Fprintf(&b, ": reported when %s.\n", c.Problem)
 	}
 	return b.String(), nil
+}
+
+// soundText describes `dalcy sound` from the limits the command checks.
+func soundText() (string, error) {
+	return fmt.Sprintf("## Sound pictures\n\n"+
+		"`dalcy sound --range A-B` draws two pictures of a span of sound and prints the level of each channel. The pictures "+
+		"are for looking, to see where an EQ cut, a hum notch or a pan moved the energy. They are not a pass or fail check, "+
+		"and `verify` does not read them.\n\n"+
+		"- The waveform has one band per channel and draws the peak of the sound over time. It shows how the channels "+
+		"differ and where loud parts fall, and it hides the level of a quiet bed under a loud peak.\n"+
+		"- The spectrum shows frequency up the picture, from 0 Hz to `--top` (default %d Hz), time along it, and "+
+		"loudness as color. A steady tone is a horizontal line, and a notch is a gap in a line. The top of the axis is "+
+		"`--top`; the bottom is always 0 Hz.\n"+
+		"- The levels are the peak and the RMS of each channel over the span, in dBFS (decibels under digital full "+
+		"scale, so 0 is the loudest a file can hold). A channel at or under %g dBFS is reported as silent and not "+
+		"measured, and a span that is silent in every channel gives `measured: false` with exit 0.\n"+
+		"- Without a file the sound is the timeline's mix before `output.loudness` and `output.limiter`, so levels "+
+		"differ from the render's by that gain. With a file it is that file's first audio stream, so run it on a "+
+		"render to see what the render holds. A range in frames needs the project; a file takes seconds.\n"+
+		"- The span is %g to %g seconds long and ends by %gs, and it must lie inside the sound. `--top` is %d to %d Hz. "+
+		"A request outside these limits exits 1 before ffmpeg runs. A project or file with no sound exits 1.\n"+
+		"- The pictures go to `.dalcy/preview/`, named by the range and `--top`. The command exits 1 rather than "+
+		"replace a picture that exists, unless you pass `--force`.\n",
+		inspect.SoundTopDefault, inspect.SoundSilentDB, inspect.SoundSpanMin, inspect.SoundSpanMax, inspect.SoundEndMax,
+		inspect.SoundTopMin, inspect.SoundTopMax), nil
 }
 
 // schemaText lists every field the project file takes. It reads the yaml tags of project.File, because the tags are
