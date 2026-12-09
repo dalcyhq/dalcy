@@ -282,11 +282,12 @@ operation list and current project.
 
 ### Export to OpenTimelineIO
 
-`dalcy export otio [-o FILE] [--force] [--json]` writes the tracks as an OpenTimelineIO (OTIO) JSON file,
+`dalcy export otio [-o FILE] [--force] [--plan ID] [--json]` writes the tracks as an OpenTimelineIO (OTIO) JSON file,
 by default `<project name>.otio` beside the project (`-o` is relative to the project), so an NLE can open the edit.
 It reads the placed timeline, so it needs no render and runs no ffmpeg beyond the media probe. It never replaces a file
 unless `--force` is given, and even then only a file that an earlier export wrote (a Timeline whose
-`metadata.dalcy.exporter` is `otio`); any other existing file is left as it is. The file is written whole or not at all. It does not import. Every time is
+`metadata.dalcy.exporter` is `otio`); any other existing file is left as it is. The file is written whole or not at all. With `--plan` it exports the plan's candidate
+to `<project name>.otio` in the plan's own directory, and `-o` is refused. It does not import. Every time is
 a `RationalTime.1` of whole frames at `output.fps`.
 
 | Dalcy | OTIO |
@@ -295,6 +296,7 @@ a `RationalTime.1` of whole frames at `output.fps`.
 | video or audio track | `Track.1` with `kind` `Video` or `Audio`, children in timeline order |
 | media or image clip | `Clip.1` named by the clip id, `source_range` from `in` for the clip's length, `ExternalReference.1` with an absolute `file://` URL |
 | color or text clip | `Clip.1` with a `MissingReference.1`; the text, font, size and color are in `metadata.dalcy` |
+| linked sound of a video track's clips | a `Track.1` of kind `Audio` named `<track> sound`, with the same clip, gap and transition layout over the clips that play sound |
 | empty time between clips | `Gap.1` |
 | `dissolve` | `Transition.1` of type `SMPTE_Dissolve` |
 | `wipeleft`, `wiperight`, `wipeup`, `wipedown` | `Transition.1` of type `Custom_Transition`, the kind in `metadata.dalcy.kind` |
@@ -310,10 +312,14 @@ OTIO has no field for color, curves, lookup tables and masks, `transform`, `opac
 for each clip that has some, and for each wipe, to stderr; `--json` lists them as `warnings`. It adds no OTIO effect. The settings are written as parsed,
 with every field, so two different masks never give the same metadata. A track's `duck` is kept in the track's
 metadata and warned about the same way.
-The linked sound of video clips is not exported yet. Sound clips on audio tracks are.
 
-The export stops with exit 1 and writes nothing for a project with `check` errors, one with `ops`, a clip whose
-`speed` changes its length, or a clip that a transition wholly covers. Speed and ops are follow-up work.
+The tracks are the program after the ops. Each `range.cut` removes its frames from every track, so clips are cut where
+the cut falls, and the file holds no trace of the cut but its record in `metadata.dalcy.ops`. That list also holds each
+`layer.add` with its effects, frames (those of the program at that step, before later cuts), `rect`, and a warning.
+
+The export stops with exit 1 and writes nothing for a project with `check` errors, a clip whose `speed` changes
+its length, a clip that a transition wholly covers, a blend between a clip with sound and one without, or a `range.cut` that starts or ends inside a transition or leaves
+it without its outgoing clip. Exporting a speed change is follow-up work.
 
 ### Recording and replaying a delivery
 

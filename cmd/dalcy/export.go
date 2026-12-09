@@ -33,9 +33,9 @@ func (a *app) export(ctx context.Context, operands []string) int {
 	}
 	base := filepath.Base(a.project)
 	name := strings.TrimSuffix(strings.TrimSuffix(base, ".yaml"), ".dalcy")
-	file, err := filepath.Abs(filepath.Join(a.dir(), cmp.Or(a.output, name+".otio")))
+	file, err := a.exportFile(name)
 	if err != nil {
-		return a.fail(exitProject, "write", err)
+		return a.fail(exitProject, "export", err)
 	}
 	timeline, sum, err := otio.Build(tl, name)
 	if err != nil {
@@ -128,4 +128,28 @@ func publish(file string, data []byte, replace bool) error {
 		return os.Rename(f.Name(), file)
 	}
 	return os.Link(f.Name(), file)
+}
+
+// exportFile returns the file to write. With --plan it is always `<name>.otio` in the plan's own directory, so that
+// the export never lands beside the live project: -o is refused, and the directory must still be inside the plans
+// directory once links are resolved.
+func (a *app) exportFile(name string) (string, error) {
+	if a.plan == "" {
+		return filepath.Abs(filepath.Join(a.dir(), cmp.Or(a.output, name+".otio")))
+	}
+	if a.output != "" {
+		return "", errors.New("-o cannot be used with --plan; the export goes into the plan's directory")
+	}
+	root, err := filepath.EvalSymlinks(filepath.Join(a.dir(), workDir, plansDir))
+	if err != nil {
+		return "", err
+	}
+	dir, err := filepath.EvalSymlinks(filepath.Join(a.dir(), a.workDir()))
+	if err != nil {
+		return "", err
+	}
+	if rel, err := filepath.Rel(root, dir); err != nil || rel == "." || strings.HasPrefix(rel, "..") {
+		return "", fmt.Errorf("the directory of plan %s is outside the plans directory", a.plan)
+	}
+	return filepath.Abs(filepath.Join(dir, name+".otio"))
 }

@@ -42,7 +42,7 @@ const usage = `usage:
   dalcy captions [--model FILE] [--language CODE] [-o FILE] [-p project] [--json]
   dalcy edit plan --base REVISION --ops FILE [-p project] [--json]
   dalcy edit apply --plan ID [-p project] [--json]
-  dalcy export otio [-o FILE] [--force] [-p project] [--json]
+  dalcy export otio [-o FILE] [--force] [-p project] [--plan ID] [--json]
 
 The project file is ` + project.DefaultFile + ` in the current directory unless -p names another.
 `
@@ -169,7 +169,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	case "still", "scope":
 		fs.StringVar(&a.at, "at", "", "timeline time")
 	}
-	if command != "probe" && command != "measure" && command != "verify" && !a.rawFile(command) && command != "init" && command != "export" {
+	if command != "probe" && command != "measure" && command != "verify" && !a.rawFile(command) && command != "init" {
 		fs.StringVar(&a.plan, "plan", "", "read the candidate of a plan")
 	}
 	operands, err := parseArgs(fs, args[1:])
