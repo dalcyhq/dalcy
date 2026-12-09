@@ -126,7 +126,7 @@ type Transition struct {
 	Kind   string `yaml:"kind"`
 	Length string `yaml:"length"`
 	// Expr is the formula of a `custom` kind, and is set for no other.
-	Expr string `yaml:"expr,omitempty"`
+	Expr *string `yaml:"expr,omitempty"`
 }
 
 // TextStyle is how a text clip's letters look, as written.

@@ -620,16 +620,16 @@ func (r *resolver) join(tl *Timeline, p fieldPath, c Clip, pc, prev *PlacedClip,
 // formula checks the `expr` of a transition and returns its canonical text, empty for a kind without a formula.
 func (r *resolver) formula(tp fieldPath, t *Transition) (string, bool) {
 	switch {
-	case !TransitionCustom(t.Kind) && t.Expr != "":
+	case !TransitionCustom(t.Kind) && t.Expr != nil:
 		r.d.errorf(CodeTransition, tp.child("expr"), "only the `custom` kind takes `expr`")
 		return "", false
 	case !TransitionCustom(t.Kind):
 		return "", true
-	case t.Expr == "":
+	case t.Expr == nil:
 		r.d.errorf(CodeTransition, tp.child("expr"), "a custom transition needs `expr`, its formula")
 		return "", false
 	}
-	canonical, err := ParseTransitionExpr(t.Expr)
+	canonical, err := ParseTransitionExpr(*t.Expr)
 	if err != nil {
 		r.d.errorf(CodeTransition, tp.child("expr"), "%v", err)
 	}

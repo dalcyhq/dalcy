@@ -22,7 +22,7 @@ const (
 )
 
 // ExprVars lists the variables of a formula. X and Y are the column and row of the pixel in the plane, W and H the
-// size of the plane, P the progress of the transition from 0 to 1, PLANE the plane number, and A and B the pixel of the
+// size of the plane, P the progress of the transition, which is 1 on its first frame and falls to 0, PLANE the plane number, and A and B the pixel of the
 // outgoing and incoming picture in that plane.
 var ExprVars = []string{"X", "Y", "W", "H", "P", "PLANE", "A", "B"}
 
@@ -32,10 +32,12 @@ type ExprFunc struct {
 	Args int
 }
 
-// ExprFuncs lists the functions of a formula. Each is defined for every finite argument.
+// ExprFuncs lists the functions of a formula. Each gives a finite number for every finite argument, at any order of its
+// arguments, which a test checks in FFmpeg for the edge values. `clip` is not listed: FFmpeg gives NaN when its lower
+// bound is above its upper one, and the bounds are formulas. `min` and `max` do the same clamp.
 var ExprFuncs = []ExprFunc{
 	{"if", 3}, {"gt", 2}, {"gte", 2}, {"lt", 2}, {"lte", 2}, {"eq", 2}, {"between", 3}, {"min", 2}, {"max", 2},
-	{"abs", 1}, {"floor", 1}, {"ceil", 1}, {"round", 1}, {"trunc", 1}, {"clip", 3}, {"lerp", 3}, {"sin", 1},
+	{"abs", 1}, {"floor", 1}, {"ceil", 1}, {"round", 1}, {"trunc", 1}, {"lerp", 3}, {"sin", 1},
 	{"cos", 1}, {"hypot", 2},
 }
 

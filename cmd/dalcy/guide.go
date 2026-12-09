@@ -267,9 +267,9 @@ func schemaText() (string, error) {
 	for _, f := range project.ExprFuncs {
 		funcs = append(funcs, fmt.Sprintf("`%s` (%d)", f.Name, f.Args))
 	}
-	fmt.Fprintf(&b, "\n## Custom transition\n\n`transition: {kind: custom, length: 1s, expr: \"if(gt(X/W, P), A, B)\"}` blends the clip with the "+
+	fmt.Fprintf(&b, "\n## Custom transition\n\n`transition: {kind: custom, length: 1s, expr: \"if(lt(X/W, 1-P), B, A)\"}` blends the clip with the "+
 		"previous one by a formula that FFmpeg's `xfade` evaluates for every pixel of every plane. The formula has numbers up to %g, the variables %s, "+
-		"`+ - * /`, brackets, and the functions %s with their number of arguments. `P` runs from 0 to 1 over the `length`; `A` and `B` are the "+
+		"`+ - * /`, brackets, and the functions %s with their number of arguments. `P` is 1 on the first frame of the blend and falls by 1/N per frame over its N frames, so `1-P` is how far the blend has gone (measured on a five-frame blend, luma of `P*200+20`: 220, 180, 140, 99, 59); `A` and `B` are the "+
 		"pixel of the previous and of the new clip in the plane being computed, from 0 to %d; `X`, `Y`, `W` and `H` are the column, row, "+
 		"width and height, `PLANE` is 0 for luma, 1 and 2 for the colour planes. `/` takes only `W`, `H` or a number of at least 1 on its "+
 		"right, so the formula never divides by zero and never gives a value that is not a number. A formula is at most %d characters, "+
