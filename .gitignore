@@ -1,0 +1,18 @@
+# Scratch output and local worktrees
+.tmp/
+.worktrees/
+
+# Build output
+/dalcy
+/bin/
+/dist/
+
+# Render output and caches
+*.dalcy-cache/
+/out/
+
+# Editor and OS files
+.DS_Store
+*.swp
+.idea/
+.vscode/
