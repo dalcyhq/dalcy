@@ -2,6 +2,7 @@ package compile
 
 import (
 	"fmt"
+	"math"
 	"strings"
 
 	"github.com/dalcyhq/dalcy/internal/project"
@@ -21,14 +22,31 @@ func retimeHead(c *project.PlacedClip, a, b, fps int) string {
 		fps, c.In+first, c.In+last, first, rt.Q, rt.P, a, fps, b-a)
 }
 
-// tempo returns the atempo filters that play sound at the speed P/Q. One atempo takes factors from 0.5 up, so a
-// slower speed is made of steps of 0.5 and the rest.
-func tempo(rt *project.Retime) string {
+// tempoContext is the source samples that atempo gets on each side of what it is asked for. On a short input its
+// windowed overlap-add makes few or no samples (a one-frame clip at 4x gave none), so the clip's own samples are
+// taken from the middle of a longer stretch.
+const tempoContext = 4096
+
+// retimeSound plays source samples [from, to) at the clip's speed and gives exactly total samples. The stretch is
+// widened by tempoContext on each side, passed through atempo, and the widened part is cut off again.
+func retimeSound(rt *project.Retime, from, to, total int64) string {
+	lo := max(0, from-tempoContext)
+	ratio := float64(rt.P) / float64(rt.Q)
+	head := int64(math.Round(float64(from-lo) / ratio))
+	return fmt.Sprintf("apad=whole_len=%d,atrim=start_sample=%d:end_sample=%d,asetpts=PTS-STARTPTS,%s,"+
+		"atrim=start_sample=%d,asetpts=PTS-STARTPTS,apad=whole_len=%d,atrim=end_sample=%d,asetpts=PTS-STARTPTS",
+		to+tempoContext, lo, to+tempoContext, tempo(ratio), head, total, total)
+}
+
+// tempo returns the atempo filters that play sound at the given speed, in steps of at most 2 and at least 0.5.
+func tempo(ratio float64) string {
 	var steps []string
-	r := float64(rt.P) / float64(rt.Q)
-	for ; r < 0.5; r *= 2 {
+	for ; ratio > 2; ratio /= 2 {
+		steps = append(steps, "atempo=2")
+	}
+	for ; ratio < 0.5; ratio *= 2 {
 		steps = append(steps, "atempo=0.5")
 	}
-	steps = append(steps, fmt.Sprintf("atempo=%.9g", r))
+	steps = append(steps, fmt.Sprintf("atempo=%.9g", ratio))
 	return strings.Join(steps, ",")
 }
