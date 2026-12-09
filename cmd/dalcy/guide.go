@@ -196,7 +196,7 @@ func schemaText() (string, error) {
 	for _, m := range ffmpeg.PictureMembers {
 		how := "measured: a run changed it and the render lost frames"
 		if !m.Measured {
-			how = "refused as a precaution, not measured: no run could change it"
+			how = "refused as a precaution, not measured: no run lost frames from a change of it"
 		}
 		fmt.Fprintf(&b, "- %s: %s\n", m.Name, how)
 	}
