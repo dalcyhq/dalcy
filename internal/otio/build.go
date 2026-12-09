@@ -212,7 +212,7 @@ func (b *builder) transition(c *project.PlacedClip, p part) *Transition {
 		tr.Type = TypeCustom
 		tr.Metadata[MetadataKey] = map[string]any{"kind": c.Transition}
 		if p == picture {
-			b.warn("clip %s: %s is written as Custom_Transition with the kind in metadata.dalcy; OTIO has no standard wipe", c.Name(), c.Transition)
+			b.warn("clip %s: %s is written as Custom_Transition with the kind in metadata.dalcy; OTIO has no standard transition of this kind", c.Name(), c.Transition)
 		}
 	}
 	return tr

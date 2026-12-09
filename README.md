@@ -5,8 +5,8 @@ timeline, and dalcy renders it with ffmpeg.
 
 The name comes from Jeanne d'Alcy, actress and wife of Georges Méliès.
 
-`probe`, `check`, `render`, `graph`, `still`, `sheet`, `scope`, `measure` and `verify` work for cuts, dissolves and
-wipes on video and audio tracks, with gaps, image, color and text clips, keyframed position, size, rotation, opacity
+`probe`, `check`, `render`, `graph`, `still`, `sheet`, `scope`, `measure` and `verify` work for cuts, dissolves,
+wipes, slides, circles and dips to black or white on video and audio tracks, with gaps, image, color and text clips, keyframed position, size, rotation, opacity
 and volume, fades, color, tone curve and lookup table changes, and ordered range cuts and color layers. `AGENTS.md` tells an agent how to edit with them.
 `dalcy export otio` writes the tracks as an OpenTimelineIO file for an NLE.
 `docs/design.md` describes the project file and the whole editor.
