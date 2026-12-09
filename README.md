@@ -89,12 +89,16 @@ go run ./cmd/dalcy render -p examples/ja/edit.dalcy.yaml
 
 ## License
 
-This project is **source-available**, and is licensed under the
+This software, including its source code, is **source-available** and is licensed under the
 [PolyForm Noncommercial License 1.0.0](LICENSE).
 
 * **The license terms control.** The [license](LICENSE) lists the permitted purposes and the conditions.
   Noncommercial uses it permits, such as personal, research, educational and nonprofit use, cost nothing.
-* **Commercial use requires a separate license.** To obtain a commercial license, reach out on Bluesky
+* **Commercial use requires a separate license.** Commercial use, including internal business use, needs a separate
+  commercial license from the copyright holder, unless the noncommercial license permits it.
+* **A free copy grants no commercial permission.** Downloading, installing, or copying the software at no charge does
+  not permit commercial use.
+* **To obtain a commercial license,** contact the author on Bluesky
   at [@lestrrat.bsky.social](https://bsky.app/profile/lestrrat.bsky.social).
 * **The example clips keep their own license.** The *Tears of Steel* shots that `examples/tos/fetch.sh` downloads are
   © Blender Foundation and stay under [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/).
