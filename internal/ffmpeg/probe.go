@@ -59,6 +59,8 @@ type AudioStream struct {
 	Channels   int     `json:"channels"`
 	Layout     string  `json:"channel_layout,omitempty"`
 	Duration   float64 `json:"duration_s"`
+	// StartTime is the time of the first sample, on the same clock as MediaInfo.StartTime.
+	StartTime float64 `json:"start_time"`
 }
 
 // FrameRate returns the video frame rate in frames per second.
@@ -97,7 +99,7 @@ func roundRatio(a, b int64) int {
 }
 
 // cacheVersion changes when Probe describes a file differently, so that older cache entries are not used.
-const cacheVersion = 4
+const cacheVersion = 5
 
 // Prober reads media files with ffprobe and keeps the results in an optional cache directory, keyed by absolute
 // path, size and modification time.
@@ -309,7 +311,7 @@ func parseProbe(path string, b []byte) (*MediaInfo, error) {
 			rate, _ := strconv.Atoi(s.SampleRate)
 			info.Audio = &AudioStream{
 				Codec: s.CodecName, SampleRate: rate, Channels: s.Channels,
-				Layout: s.ChannelLayout, Duration: parseFloat(s.Duration),
+				Layout: s.ChannelLayout, Duration: parseFloat(s.Duration), StartTime: parseFloat(s.StartTime),
 			}
 			if info.Audio.Duration == 0 {
 				info.Audio.Duration = info.Duration

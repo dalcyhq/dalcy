@@ -165,3 +165,88 @@ func TestTrackDiagnostics(t *testing.T) {
 		})
 	}
 }
+
+func stillAt(t *testing.T, dir, at string) image.Image {
+	t.Helper()
+	var res outputResult
+	runJSON(t, dir, &res, "still", "--at", at)
+	return readPNG(t, res.Output)
+}
+
+// Every frame of a short upper clip is on screen in a full render, as it is in a still or a range.
+func TestUpperClipKeepsItsFrames(t *testing.T) {
+	dir := t.TempDir()
+	writeProject(t, dir, "edit.dalcy.yaml", header+`tracks:
+  - {name: main, kind: video, clips: [{color: "#ff0000", length: 24f}]}
+  - name: over
+    kind: video
+    clips:
+      - {color: "#0000ff", length: 4f, at: 1f}
+      - {color: "#00ff00", length: 4f, at: 7f}
+      - {color: "#ffffff", length: 4f, at: 13f}
+`)
+	// shown names the color of a frame by its brightest channels.
+	shown := func(rgb []byte) string {
+		name := ""
+		for i, c := range "rgb" {
+			if rgb[i] > 128 {
+				name += string(c)
+			}
+		}
+		return name
+	}
+	frames := func(file string) []string {
+		raw := ffmpegRun(t, "-i", file, "-vf", "scale=1:1", "-f", "rawvideo", "-pix_fmt", "rgb24", "-")
+		var out []string
+		for i := 0; i+3 <= len(raw); i += 3 {
+			out = append(out, shown(raw[i:i+3]))
+		}
+		return out
+	}
+	want := make([]string, 24)
+	for i := range want {
+		want[i] = "r"
+	}
+	for from, color := range map[int]string{1: "b", 7: "g", 13: "rgb"} {
+		for i := from; i < from+4; i++ {
+			want[i] = color
+		}
+	}
+	var res, part outputResult
+	runJSON(t, dir, &res, "render")
+	require.Equal(t, want, frames(res.Output))
+	runJSON(t, dir, &part, "render", "--range", "4f-17f")
+	require.Equal(t, want[4:17], frames(part.Output))
+	for _, at := range []string{"4f", "10f", "16f"} {
+		requireColor(t, stillAt(t, dir, at), 160, 90, map[string]int{"16f": 255}[at],
+			map[string]int{"10f": 255, "16f": 255}[at], map[string]int{"4f": 255, "16f": 255}[at], at)
+	}
+}
+
+// On an audio track the source range is a range of the sound: sound before the file's first picture plays, and the
+// silence check reads the same range.
+func TestAudioTrackBeforeFirstPicture(t *testing.T) {
+	dir := t.TempDir()
+	ffmpegRun(t, "-itsoffset", "0.5", "-f", "lavfi", "-i", "color=c=white:s=320x180:r=24:d=1",
+		"-f", "lavfi", "-i", "aevalsrc='lt(t,0.4)*sin(2*PI*440*t)/8|lt(t,0.4)*sin(2*PI*440*t)/8':s=48000:d=1.5",
+		"-map", "0:v", "-map", "1:a", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", filepath.Join(dir, "a.mp4"))
+	writeProject(t, dir, "edit.dalcy.yaml", header+`media: {a: a.mp4}
+tracks:
+  - {name: main, kind: video, clips: [{color: "#808080", length: 1s}]}
+  - {name: sound, kind: audio, clips: [{media: a, in: 0s, out: 1s}]}
+`)
+	var res struct {
+		Output string `json:"output"`
+		Checks []struct {
+			Name   string `json:"name"`
+			Status string `json:"status"`
+		} `json:"checks"`
+	}
+	runJSON(t, dir, &res, "render")
+	pcm := samples(t, res.Output)
+	require.InDelta(t, 0.125, peak(pcm, 0.1, 0.3), 0.02)
+	require.Less(t, peak(pcm, 0.5, 0.95), 0.005)
+	for _, c := range res.Checks {
+		require.Equal(t, "pass", c.Status, c.Name)
+	}
+}

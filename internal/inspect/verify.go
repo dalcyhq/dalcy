@@ -129,12 +129,8 @@ func (r *Report) checkSilence(ctx context.Context, tools *ffmpeg.Tools, tl *proj
 			if !c.Audio || to-from < RangeSeconds-1e-6 {
 				continue
 			}
-			// Source times count from the first picture frame, as in the render; ffmpeg seeks from the file's start.
-			var offset float64
-			if c.Info != nil && c.Info.Video != nil {
-				offset = c.Info.Video.StartTime - c.Info.StartTime
-			}
-			sourceFrom := float64(c.In-c.Start)/float64(tl.FPS) + from + offset
+			// ffmpeg counts from the file's start; the render counts from the clip's source time zero.
+			sourceFrom := float64(c.In-c.Start)/float64(tl.FPS) + from + c.SoundOffset
 			// Sound that would start before the file does is silence the render added.
 			length := to - from + min(0, sourceFrom)
 			if length <= 0 {

@@ -93,6 +93,9 @@ type PlacedClip struct {
 	Audio bool
 	// Volume is the level of that sound in dB.
 	Volume float64
+	// SoundOffset is the time in the media file, in seconds from its start, of the clip's source time zero. On a
+	// video track source times count from the first picture; on an audio track, from the first sample.
+	SoundOffset float64
 }
 
 // Length returns the clip length in frames.
@@ -421,8 +424,8 @@ func (r *resolver) sourceRange(tl *Timeline, kind string, p fieldPath, c Clip, p
 		return false
 	}
 	avail := 0
-	switch {
-	case kind == KindVideo:
+	switch kind {
+	case KindVideo:
 		avail = pc.Info.Video.FramesAt(tl.FPS)
 	default:
 		avail = int(math.Round(pc.Info.Audio.Duration * float64(tl.FPS)))
@@ -433,6 +436,13 @@ func (r *resolver) sourceRange(tl *Timeline, kind string, p fieldPath, c Clip, p
 		return false
 	}
 	pc.Audio = pc.Info.Audio != nil && (c.Audio == nil || *c.Audio)
+	switch {
+	case !pc.Audio:
+	case kind == KindAudio:
+		pc.SoundOffset = pc.Info.Audio.StartTime - pc.Info.StartTime
+	default:
+		pc.SoundOffset = pc.Info.Video.StartTime - pc.Info.StartTime
+	}
 	return true
 }
 

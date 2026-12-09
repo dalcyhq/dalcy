@@ -201,7 +201,8 @@ func (g *graph) picture(w Window, label string) {
 			fmt.Fprintf(&pads, "[v%d_%d]", i, k)
 		}
 		layer := fmt.Sprintf("t%dv", i)
-		g.chain("%sconcat=n=%d:v=1:a=0[%s]", pads.String(), len(ps), layer)
+		// concat rounds its timestamps; overlay pairs frames by time, so every track is put back on one frame grid.
+		g.chain("%sconcat=n=%d:v=1:a=0,settb=1/%d,setpts=N[%s]", pads.String(), len(ps), g.tl.FPS, layer)
 		layers = append(layers, layer)
 	}
 	under := layers[0]
@@ -305,12 +306,8 @@ func (g *graph) audioPiece(p piece, label string) {
 		return
 	}
 	c := p.clip
-	// Source frames are counted from the first video frame, so source sample 0 is the sample at that frame's time.
-	// aresample pads or trims the sound to start there.
-	var firstPTS int64
-	if c.Info != nil && c.Info.Video != nil {
-		firstPTS = int64(math.Round((c.Info.Video.StartTime - c.Info.StartTime) * float64(tl.AudioRate)))
-	}
+	// aresample pads or trims the sound to start at the clip's source time zero.
+	firstPTS := int64(math.Round(c.SoundOffset * float64(tl.AudioRate)))
 	// A piece that starts inside its clip takes the same samples there as a render of the whole timeline.
 	start := at(c.In) + at(p.from) - at(c.Start)
 	g.chain("[%d:a:0]aresample=%d:async=1:first_pts=%d,aformat=sample_fmts=fltp:channel_layouts=stereo,", g.input(c), tl.AudioRate, firstPTS)
