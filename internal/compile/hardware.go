@@ -32,3 +32,23 @@ func HardwareRefusal(ctx context.Context, tools *ffmpeg.Tools, tl *project.Timel
 	}
 	return nil
 }
+
+// EditSizeRefusal returns why an edit codec cannot write the picture a render encodes (project.EncodedSize, which a
+// draft scales down), or nil. The loader refuses an output size below the codec's smallest picture; this catches the
+// draft picture, and render, check and Build all call it.
+func EditSizeRefusal(tl *project.Timeline, draft bool) error {
+	vc, _ := project.LookupVideo(tl.Output.VideoCodec)
+	if len(vc.Profiles) == 0 {
+		return nil
+	}
+	w, h := project.EncodedSize(tl.Width, tl.Height, draft)
+	if w >= vc.MinWidth && h >= vc.MinHeight {
+		return nil
+	}
+	picture := "the output picture"
+	if draft {
+		picture = "the --draft picture"
+	}
+	return fmt.Errorf("%s writes pictures of at least %dx%d, not %s (%dx%d); render without --draft or use a larger output.size",
+		vc.Name, vc.MinWidth, vc.MinHeight, picture, w, h)
+}

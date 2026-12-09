@@ -1,8 +1,10 @@
 package project
 
 import (
+	"cmp"
 	"fmt"
 	"math"
+	"math/bits"
 	"slices"
 	"strconv"
 	"strings"
@@ -39,6 +41,17 @@ type VideoCodec struct {
 	ChunkJoin bool
 	// NVENC is the NVIDIA hardware encoder for the codec, or nil when there is none.
 	NVENC *HardwareEncoder
+	// Profiles is set for an edit or archive codec. Such a codec has no crf, preset or threads: its quality comes from
+	// the profile the project names, or DefaultProfile.
+	Profiles       []VideoProfile
+	DefaultProfile string
+	// MinWidth and MinHeight are the smallest picture the encoder writes; below it ffmpeg writes no file.
+	MinWidth, MinHeight int
+	// Block is the side of the square blocks the encoder codes a picture in; a picture is counted at its size rounded up
+	// to whole blocks, as the encoder pads it.
+	Block int
+	// FrameSlack is added to the per-pixel size of a frame: dnxhd rounds every frame up to a multiple of 4096 bytes.
+	FrameSlack uint64
 }
 
 // HardwareNVENC is the one `output.video.hardware` value; unset means software encoding.
@@ -95,6 +108,48 @@ func (h *HardwareEncoder) Refusal(w, ht int) string {
 	return ""
 }
 
+// VideoProfile is one profile of an edit or archive codec, every value measured with ffprobe on a named fixture.
+type VideoProfile struct {
+	// Name is the project file's `output.video.profile`.
+	Name string
+	// Args are the encoder options that choose the profile, placed after `-c:v`.
+	Args []string
+	// PixFmt is the `-pix_fmt` the compiler writes.
+	PixFmt string
+	// ProbePixFmt and ProbeProfile are what ffprobe reports for a file of the profile; ProbeProfile is empty when
+	// ffprobe reports none. They differ from PixFmt where the encoder widens the picture, as ProRes 4444 does.
+	ProbePixFmt, ProbeProfile string
+	// Tag is the QuickTime sample entry tag of a .mov file of the profile.
+	Tag string
+	// MilliBytesPerPixel is the worst size of one picture pixel in thousandths of a byte, rounded up from the most any
+	// frame of 2304 pixels or more took in the packet sweep (noise in every plane; for dnxhr, 640x360 or more).
+	MilliBytesPerPixel uint64
+	// FrameFloorBytes is the least a frame takes: the most a frame took at the sizes below that, which for dnxhr is the
+	// frame at its smallest picture. A frame is estimated at the larger of this and its pixels' size.
+	FrameFloorBytes uint64
+}
+
+// LookupProfile returns the profile called name; an empty name is the codec's default.
+func (c *VideoCodec) LookupProfile(name string) (*VideoProfile, bool) {
+	name = cmp.Or(name, c.DefaultProfile)
+	i := slices.IndexFunc(c.Profiles, func(p VideoProfile) bool { return p.Name == name })
+	if i < 0 {
+		return nil, false
+	}
+	return &c.Profiles[i], true
+}
+
+// ProfileNames lists the profile names, default first.
+func (c *VideoCodec) ProfileNames() []string {
+	names := []string{c.DefaultProfile}
+	for _, p := range c.Profiles {
+		if p.Name != c.DefaultProfile {
+			names = append(names, p.Name)
+		}
+	}
+	return names
+}
+
 var x264Presets = []string{"placebo", "veryslow", "slower", "slow", "medium", "fast", "faster", "veryfast", "superfast", "ultrafast"}
 
 // DefaultVideoCodec and DefaultAudioCodec are used when the project names no codec.
@@ -116,6 +171,121 @@ var VideoCodecs = []VideoCodec{
 	{Name: "vp9", Encoder: "libvpx-vp9", ProbeName: "vp9", CRFMax: 63, DefaultCRF: 30, DefaultPreset: "2",
 		DraftPreset: "8", Presets: numbers(0, 8), PresetFlag: "-cpu-used",
 		PresetScale: "libvpx cpu-used, lower is slower", Extra: []string{"-b:v", "0", "-row-mt", "1"}, Threads: true},
+	{Name: "prores", Encoder: "prores_ks", ProbeName: "prores", DefaultProfile: "hq", MinWidth: 2, MinHeight: 2, Block: 16, Profiles: []VideoProfile{
+		proRes("proxy", 0, "yuv422p10le", "yuv422p10le", "Proxy", "apco", 280, 336),
+		proRes("lt", 1, "yuv422p10le", "yuv422p10le", "LT", "apcs", 550, 544),
+		proRes("standard", 2, "yuv422p10le", "yuv422p10le", "Standard", "apcn", 770, 704),
+		proRes("hq", 3, "yuv422p10le", "yuv422p10le", "HQ", "apch", 1100, 976),
+		proRes("4444", 4, "yuv444p10le", "yuv444p12le", "4444", "ap4h", 1610, 1360),
+		proRes("4444xq", 5, "yuv444p10le", "yuv444p12le", "XQ", "ap4x", 2380, 1936),
+	}},
+	{Name: "dnxhr", Encoder: "dnxhd", ProbeName: "dnxhd", DefaultProfile: "hq", MinWidth: MinDNxHRWidth, MinHeight: MinDNxHRHeight, Block: 16, FrameSlack: 4096,
+		Profiles: []VideoProfile{
+			dnxhr("lb", "yuv422p", "DNXHR LB", 100, 8192),
+			dnxhr("sq", "yuv422p", "DNXHR SQ", 310, 8192),
+			dnxhr("hq", "yuv422p", "DNXHR HQ", 450, 16384),
+			dnxhr("hqx", "yuv422p10le", "DNXHR HQX", 450, 16384),
+			dnxhr("444", "yuv444p10le", "DNXHR 444", 910, 28672),
+		}},
+	{Name: "ffv1", Encoder: "ffv1", ProbeName: "ffv1", DefaultProfile: "420", MinWidth: 4, MinHeight: 4, Block: 1, Profiles: []VideoProfile{
+		ffv1("420", "yuv420p", 1620, 1408),
+		ffv1("422-10", "yuv422p10le", 2290, 1856),
+		ffv1("444", "yuv444p", 3370, 3456),
+	}},
+}
+
+// MinDNxHRWidth and MinDNxHRHeight are the smallest picture the dnxhd encoder writes. A sweep of testsrc2 at 17 sizes
+// wrote every size from 256x144 and from 1280x128, and ffmpeg refused 128x72 and 1280x64 with "input must be at least
+// 256x120".
+const (
+	MinDNxHRWidth  = 256
+	MinDNxHRHeight = 120
+)
+
+func proRes(name string, n int, pix, probePix, probe, tag string, milli, floor uint64) VideoProfile {
+	return VideoProfile{Name: name, Args: []string{"-profile:v", strconv.Itoa(n)}, PixFmt: pix, ProbePixFmt: probePix,
+		ProbeProfile: probe, Tag: tag, MilliBytesPerPixel: milli, FrameFloorBytes: floor}
+}
+
+func dnxhr(name, pix, probe string, milli, floor uint64) VideoProfile {
+	return VideoProfile{Name: name, Args: []string{"-profile:v", "dnxhr_" + name}, PixFmt: pix, ProbePixFmt: pix,
+		ProbeProfile: probe, Tag: "AVdh", MilliBytesPerPixel: milli, FrameFloorBytes: floor}
+}
+
+// ffv1 sets level 3, the multithreaded slice format. ffprobe reports no profile for it, and the file has no tag a
+// check can read.
+func ffv1(name, pix string, milli, floor uint64) VideoProfile {
+	return VideoProfile{Name: name, Args: []string{"-level", "3"}, PixFmt: pix, ProbePixFmt: pix, MilliBytesPerPixel: milli,
+		FrameFloorBytes: floor}
+}
+
+// EditMeasured names the fixtures behind the profile table, for the guide: every pixel format, profile name and tag
+// was read with ffprobe from a file ffmpeg wrote from them, and the tests repeat that for every row.
+const EditMeasured = "an ffmpeg testsrc2 picture (1280x720, 25 fps, 0.4 s) with a sine tone, each profile written and read back with ffprobe; " +
+	"the frame sizes from noise in every plane and from a solid color over 5 to 15 sizes per profile, from the smallest picture to 1920x1080; " +
+	"the smallest DNxHR picture from a sweep of 17 sizes"
+
+// MaxEditFileBytes is the largest size bound (EditFileBytes) a render with an edit or archive codec may have. A project over it is
+// refused when it loads, before ffmpeg runs.
+const MaxEditFileBytes uint64 = 64 << 30
+
+// FrameOverheadBytes is what the container adds to each frame, its index entries, and FileOverheadBytes what it adds
+// once, its header. Both are above what the sweep's .mov and Matroska files took beyond their packets.
+const (
+	FrameOverheadBytes = 64
+	FileOverheadBytes  = 4096
+)
+
+// FrameBytes estimates the size of one frame of the profile at width x height: the larger of the profile's floor and
+// its pixels, padded to whole blocks, at the worst size per pixel, plus the codec's slack and the container's overhead.
+func (c *VideoCodec) FrameBytes(p *VideoProfile, width, height int) uint64 {
+	b := max(c.Block, 1)
+	pixels := mulSat(uint64((width+b-1)/b*b), uint64((height+b-1)/b*b))
+	return addSat(max(p.FrameFloorBytes, addSat(mulSat(pixels, p.MilliBytesPerPixel)/1000, c.FrameSlack)), FrameOverheadBytes)
+}
+
+// The 64 GiB cap compares a safety bound, not a prediction: every term is an upper bound, and the measured ones are
+// multiplied by EstimateSafety.
+const (
+	// EstimateSafety multiplies each measured term: the picture's frame size and the compressed sound's bitrate.
+	EstimateSafety = 2
+	// PCMOverheadPermille is what a container adds to PCM sound, in thousandths of the samples' size.
+	PCMOverheadPermille = 20
+)
+
+// EditFileBytes bounds the size of a render with an edit or archive codec from above: EstimateSafety times each frame's
+// size (FrameBytes), the sound (PCM at its exact sample size plus PCMOverheadPermille, AAC and Opus at EstimateSafety
+// times the most per channel the encoder wrote), and FileOverheadBytes. It saturates instead of overflowing, and the
+// loader refuses a project whose bound passes MaxEditFileBytes.
+func EditFileBytes(c *VideoCodec, p *VideoProfile, ac *AudioCodec, width, height, frames, soundFrames, fps, rate int) uint64 {
+	picture := mulSat(mulSat(c.FrameBytes(p, width, height), uint64(frames)), EstimateSafety)
+	total := addSat(picture, FileOverheadBytes)
+	if fps <= 0 {
+		return total
+	}
+	var perSecond uint64
+	if ac.Lossless() {
+		samples := mulSat(uint64(rate), uint64(MixChannels*ac.SampleBytes))
+		perSecond = addSat(samples, samples*PCMOverheadPermille/1000)
+	} else {
+		perSecond = uint64(ac.MaxKbpsPerChannel) * 1000 / 8 * MixChannels * EstimateSafety
+	}
+	return addSat(total, mulSat(uint64(soundFrames), perSecond)/uint64(fps))
+}
+
+func mulSat(a, b uint64) uint64 {
+	hi, lo := bits.Mul64(a, b)
+	if hi != 0 {
+		return math.MaxUint64
+	}
+	return lo
+}
+
+func addSat(a, b uint64) uint64 {
+	if a+b < a {
+		return math.MaxUint64
+	}
+	return a + b
 }
 
 // MixLayout is the channel layout of every mix dalcy renders, and MixChannels its channel count.
@@ -134,7 +304,22 @@ type AudioCodec struct {
 	Rates []int
 	// Layouts lists the mix channel layouts the encoder writes as they are.
 	Layouts []string
+	// ChunkSound is the extension of the temporary sound file a `--chunks` render writes the sound to, and ChunkJoins
+	// lists the containers whose parts that file joins into without encoding, each tested with the pinned FFmpeg in a real
+	// chunked render. The M4A muxer writes only AAC, so the other codecs go to Matroska audio.
+	ChunkSound string
+	ChunkJoins []string
+	// NoChunks is why a `--chunks` render refuses the codec, or empty. Such a codec has no ChunkSound or ChunkJoins.
+	NoChunks string
+	// MaxKbpsPerChannel is the most kilobits a second per channel the encoder wrote at any accepted rate and bitrate
+	// (stereo white noise, asked for more than it writes), for a codec with a bitrate; the size bound uses it.
+	MaxKbpsPerChannel int
+	// SampleBytes is the size of one sample of one channel for a codec without a bitrate, and 0 for a codec with one.
+	SampleBytes int
 }
+
+// Lossless reports whether the codec has no bitrate: PCM writes every sample at a fixed size.
+func (c *AudioCodec) Lossless() bool { return c.SampleBytes > 0 }
 
 // AudioFormat is the sample rate and channel layout an encoder writes.
 type AudioFormat struct {
@@ -156,6 +341,11 @@ func (c *AudioCodec) Output(rate int) (AudioFormat, error) {
 	return AudioFormat{Rate: rate, Layout: MixLayout, Channels: MixChannels}, nil
 }
 
+// opusNoChunks is why a --chunks render refuses Opus sound, measured with a 5 s, 48 kHz project: the joined file
+// decoded to 240,624 samples against 240,000 from a full render, different from the first sample, through a temporary
+// .mka sound file, and 648 extra samples through a temporary .mp4 one.
+const opusNoChunks = "its sound is not shown to join exactly: a joined 5 s render decoded to 624 more samples than a full render, differing from the first"
+
 // AudioCodecsAt names the audio codecs that take a mix at rate.
 func AudioCodecsAt(rate int) []string {
 	var names []string
@@ -171,12 +361,20 @@ func AudioCodecsAt(rate int) []string {
 // lowest `audio_rate`. An Opus file always plays at 48000 Hz whatever rate it was encoded from, so Opus takes only
 // 48000.
 var AudioCodecs = []AudioCodec{
-	{Name: "aac", Encoder: "aac", ProbeName: "aac", DefaultBitrate: "192k",
+	{Name: "aac", Encoder: "aac", ProbeName: "aac", DefaultBitrate: "192k", MaxKbpsPerChannel: 525, ChunkSound: ".m4a", ChunkJoins: []string{"mp4", "mov"},
 		Rates:   []int{8000, 11025, 12000, 16000, 22050, 24000, 32000, 44100, 48000, 64000, 88200, 96000},
 		Layouts: []string{MixLayout}},
-	{Name: "opus", Encoder: "libopus", ProbeName: "opus", DefaultBitrate: "128k", Rates: []int{48000},
+	{Name: "opus", Encoder: "libopus", ProbeName: "opus", DefaultBitrate: "128k", MaxKbpsPerChannel: 224, Rates: []int{48000}, NoChunks: opusNoChunks,
 		Layouts: []string{MixLayout}},
+	{Name: "pcm16", Encoder: "pcm_s16le", ProbeName: "pcm_s16le", Rates: pcmRates, Layouts: []string{MixLayout}, SampleBytes: 2, ChunkSound: ".mka", ChunkJoins: pcmJoins},
+	{Name: "pcm24", Encoder: "pcm_s24le", ProbeName: "pcm_s24le", Rates: pcmRates, Layouts: []string{MixLayout}, SampleBytes: 3, ChunkSound: ".mka", ChunkJoins: pcmJoins},
+	{Name: "pcm32f", Encoder: "pcm_f32le", ProbeName: "pcm_f32le", Rates: pcmRates, Layouts: []string{MixLayout}, SampleBytes: 4, ChunkSound: ".mka", ChunkJoins: pcmJoins},
 }
+
+var pcmJoins = []string{"mov"}
+
+// pcmRates are the sample rates tested with every PCM codec in a .mov file.
+var pcmRates = []int{8000, 11025, 12000, 16000, 22050, 24000, 32000, 44100, 48000, 64000, 88200, 96000, 176400, 192000}
 
 func joinInts(v []int) string {
 	s := make([]string, len(v))
@@ -196,14 +394,23 @@ type Container struct {
 	Video, Audio []string
 	// FastStart is set when `-movflags +faststart` applies.
 	FastStart bool
+	// NoChunks says why `--chunks` cannot write the container, measured with the pinned FFmpeg; empty when it can.
+	NoChunks string
 }
 
 // Containers lists the output file types.
 var Containers = []Container{
 	{Ext: "mp4", Formats: "mov,mp4,m4a,3gp,3g2,mj2", Video: []string{"h264", "h265", "av1", "vp9"}, Audio: []string{"aac", "opus"}, FastStart: true},
-	{Ext: "mkv", Formats: "matroska,webm", Video: []string{"h264", "h265", "av1", "vp9"}, Audio: []string{"aac", "opus"}},
-	{Ext: "webm", Formats: "matroska,webm", Video: []string{"av1", "vp9"}, Audio: []string{"opus"}},
+	{Ext: "mkv", Formats: "matroska,webm", Video: []string{"h264", "h265", "av1", "vp9", "ffv1"},
+		Audio: []string{"aac", "opus", "pcm16", "pcm24", "pcm32f"}, NoChunks: matroskaNoChunks},
+	{Ext: "webm", Formats: "matroska,webm", Video: []string{"av1", "vp9"}, Audio: []string{"opus"}, NoChunks: matroskaNoChunks},
+	{Ext: "mov", Formats: "mov,mp4,m4a,3gp,3g2,mj2", Video: []string{"h264", "prores", "dnxhr"},
+		Audio: []string{"aac", "pcm16", "pcm24", "pcm32f"}, FastStart: true},
 }
+
+// matroskaNoChunks is why `--chunks` refuses Matroska: with every sound codec, the joined file reported a length of 0 s,
+// so the check of the join refused it after every part was rendered.
+const matroskaNoChunks = "a joined Matroska file reports no length, so the join cannot be checked (measured with every sound codec)"
 
 // LookupVideo returns the video codec called name.
 func LookupVideo(name string) (*VideoCodec, bool) {
@@ -241,6 +448,39 @@ func JoinableVideoCodecs() []string {
 		}
 	}
 	return names
+}
+
+// ChunkRefusal returns why a `--chunks` render of the codecs into a file of the container's extension cannot join its
+// parts, or nil. The picture parts are MPEG-TS and the sound is one file of its own, so both codecs must join. A file
+// name that is none of the containers keeps working for the default codecs.
+func ChunkRefusal(vc *VideoCodec, ac *AudioCodec, container string) error {
+	if !vc.ChunkJoin {
+		return fmt.Errorf("%s cannot be joined from MPEG-TS parts; render in one pass or use %s", vc.Name,
+			strings.Join(JoinableVideoCodecs(), " or "))
+	}
+	if ac.NoChunks != "" {
+		var others []string
+		for _, o := range AudioCodecs {
+			if slices.Contains(o.ChunkJoins, container) {
+				others = append(others, o.Name)
+			}
+		}
+		if len(others) == 0 { // the container joins no sound, such as Matroska
+			return fmt.Errorf("--chunks cannot join %s sound: %s; render in one pass", ac.Name, ac.NoChunks)
+		}
+		return fmt.Errorf("--chunks cannot join %s sound: %s; render in one pass or use %s sound", ac.Name, ac.NoChunks,
+			strings.Join(others, " or "))
+	}
+	c, known := LookupContainer(container)
+	if known && c.NoChunks != "" {
+		return fmt.Errorf("--chunks cannot write a .%s file: %s; render in one pass or use .%s", c.Ext, c.NoChunks,
+			strings.Join(ac.ChunkJoins, " or ."))
+	}
+	if known && !slices.Contains(ac.ChunkJoins, container) {
+		return fmt.Errorf("%s sound cannot be joined into a .%s file from the temporary %s sound file; render in one pass or use .%s",
+			ac.Name, container, ac.ChunkSound, strings.Join(ac.ChunkJoins, " or ."))
+	}
+	return nil
 }
 
 // ContainerExts lists the container extensions with their dot.

@@ -85,6 +85,8 @@ type VideoOutput struct {
 	Preset string `yaml:"preset"`
 	// Hardware names a hardware encoder for the codec; see HardwareNVENC.
 	Hardware string `yaml:"hardware"`
+	// Profile is the profile of an edit or archive codec: `hq` for prores, `lb` for dnxhr.
+	Profile string `yaml:"profile"`
 }
 
 // AudioOutput holds the audio encoder settings.

@@ -42,6 +42,8 @@ type Measurement struct {
 	FPS           float64   `json:"fps"`
 	VideoCodec    string    `json:"video_codec"`
 	VideoTag      string    `json:"video_tag,omitempty"`
+	PixFmt        string    `json:"pix_fmt,omitempty"`
+	Profile       string    `json:"profile,omitempty"`
 	Container     string    `json:"container,omitempty"`
 	AudioCodec    string    `json:"audio_codec,omitempty"`
 	SampleRate    int       `json:"sample_rate,omitempty"`
@@ -84,7 +86,7 @@ func Measure(ctx context.Context, tools *ffmpeg.Tools, file string, info *ffmpeg
 	}
 
 	m := &Measurement{
-		Size: fmt.Sprintf("%dx%d", v.Width, v.Height), FPS: v.FrameRate(), VideoCodec: v.Codec, VideoTag: v.Tag, Container: info.Format,
+		Size: fmt.Sprintf("%dx%d", v.Width, v.Height), FPS: v.FrameRate(), VideoCodec: v.Codec, VideoTag: v.Tag, PixFmt: v.PixFmt, Profile: v.Profile, Container: info.Format,
 		Silence: []Span{}, Black: []Span{}, Cuts: []float64{}, LumaPerSecond: []float64{},
 	}
 	if a := info.Audio; a != nil {

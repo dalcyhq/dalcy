@@ -31,18 +31,15 @@ type chunkJob struct {
 	tmp, final       string
 }
 
-// checkChunkCodec refuses a codec whose MPEG-TS parts cannot be joined without encoding again.
+// checkChunkCodec refuses codecs whose parts cannot be joined into the output file without encoding again.
 func checkChunkCodec(tl *project.Timeline) error {
 	vc, _ := project.LookupVideo(tl.Output.VideoCodec)
 	if tl.Output.Hardware != "" {
 		return fmt.Errorf("--chunks cannot be used with output.video.hardware: parts encoded by %s are not shown to join exactly; "+
 			"render in one pass or remove hardware", vc.NVENC.Encoder)
 	}
-	if vc.ChunkJoin {
-		return nil
-	}
-	return fmt.Errorf("%s cannot be joined from MPEG-TS parts; render in one pass or use %s", vc.Name,
-		strings.Join(project.JoinableVideoCodecs(), " or "))
+	ac, _ := project.LookupAudio(tl.Output.AudioCodec)
+	return project.ChunkRefusal(vc, ac, tl.Output.Container)
 }
 
 // chunkedRender renders the picture in a.chunks parts and the sound in one pass, then joins them without encoding
@@ -82,7 +79,8 @@ func (a *app) chunkedRender(ctx context.Context, tools *ffmpeg.Tools, tl *projec
 		jobs = append(jobs, job)
 		return nil
 	}
-	if err := add("sound", ".m4a", compile.Options{Part: compile.PartSound, Loudness: loudness}); err != nil {
+	ac, _ := project.LookupAudio(tl.Output.AudioCodec)
+	if err := add("sound", ac.ChunkSound, compile.Options{Part: compile.PartSound, Loudness: loudness}); err != nil {
 		return err
 	}
 	for i, w := range windows {

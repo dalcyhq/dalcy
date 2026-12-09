@@ -94,6 +94,9 @@ func Build(tl *project.Timeline, graphFile string, o Options) (*Plan, error) {
 	vc, _ := project.LookupVideo(tl.Output.VideoCodec)
 	ac, _ := project.LookupAudio(tl.Output.AudioCodec)
 	preset := tl.Output.Preset
+	if err := EditSizeRefusal(tl, o.Draft); err != nil {
+		return nil, err
+	}
 	if o.Draft {
 		preset = DraftPreset(tl)
 		if tl.Height > DraftHeight {
@@ -136,12 +139,13 @@ func Build(tl *project.Timeline, graphFile string, o Options) (*Plan, error) {
 		args = append(args, "-map", "[outa]")
 	}
 	if o.Part != PartSound {
-		args = append(args, encoderArgs(tl, vc, preset)...)
+		encoder, pixFmt := encoderArgs(tl, vc, preset)
+		args = append(args, encoder...)
 		// The tag is for MP4 only; a part is MPEG-TS and the join sets the tag.
 		if vc.MP4Tag != "" && o.Part == PartAll && strings.EqualFold(filepath.Ext(output), ".mp4") {
 			args = append(args, "-tag:v", vc.MP4Tag)
 		}
-		args = append(args, "-pix_fmt", "yuv420p", "-r", strconv.Itoa(tl.FPS))
+		args = append(args, "-pix_fmt", pixFmt, "-r", strconv.Itoa(tl.FPS))
 		if vc.Threads && tl.Output.Hardware == "" {
 			args = append(args, "-threads:v", strconv.Itoa(EncoderThreads))
 		}
@@ -152,7 +156,11 @@ func Build(tl *project.Timeline, graphFile string, o Options) (*Plan, error) {
 		if err != nil {
 			return nil, err
 		}
-		args = append(args, "-c:a", ac.Encoder, "-b:a", tl.Output.AudioBitrate, "-ar", strconv.Itoa(af.Rate))
+		args = append(args, "-c:a", ac.Encoder)
+		if !ac.Lossless() {
+			args = append(args, "-b:a", tl.Output.AudioBitrate)
+		}
+		args = append(args, "-ar", strconv.Itoa(af.Rate))
 	}
 	// faststart is an MP4 muxer option; a part is written in another container. The project's other containers
 	// ignore it, but a project that names none of them keeps the option it always had.
@@ -176,14 +184,18 @@ func DraftPreset(tl *project.Timeline) string {
 	return vc.DraftPreset
 }
 
-// encoderArgs returns the encoder, preset and quality options for the project's video codec. Hardware and software
-// encoding both come from here, so a render and `check` read one table.
-func encoderArgs(tl *project.Timeline, vc *project.VideoCodec, preset string) []string {
+// encoderArgs returns the encoder, preset and quality options for the project's video codec, and the pixel format
+// to write. Hardware, software and edit codecs all come from here, so a render and `check` read one table. An edit
+// codec's quality is its profile, and its pixel format is always passed: ffmpeg would otherwise pick its own.
+func encoderArgs(tl *project.Timeline, vc *project.VideoCodec, preset string) ([]string, string) {
+	if p, ok := vc.LookupProfile(tl.Output.Profile); ok && len(vc.Profiles) > 0 {
+		return append([]string{"-c:v", vc.Encoder}, p.Args...), p.PixFmt
+	}
 	cq := strconv.Itoa(tl.Output.CRF)
 	if hw := vc.NVENC; tl.Output.Hardware != "" {
-		return append([]string{"-c:v", hw.Encoder, "-preset", preset, "-cq", cq}, hw.Extra...)
+		return append([]string{"-c:v", hw.Encoder, "-preset", preset, "-cq", cq}, hw.Extra...), "yuv420p"
 	}
-	return append([]string{"-c:v", vc.Encoder, vc.PresetFlag, preset, "-crf", cq}, vc.Extra...)
+	return append([]string{"-c:v", vc.Encoder, vc.PresetFlag, preset, "-crf", cq}, vc.Extra...), "yuv420p"
 }
 
 // Picture returns the ffmpeg input arguments and the filter chains that produce the window's frames, at the output
