@@ -8,7 +8,8 @@ command with its flags and exit codes. The `project` topic lists every field.
 3. Run `dalcy check`. Fix every diagnostic.
 4. Look at one spot before you render everything: `dalcy still`, a draft or range of `dalcy render`, or `dalcy sheet`.
 5. Run `dalcy render`.
-6. After every full render, read `out.verify.json` and open `out.sheet.png`. Report or fix every `warn` check. If a verify
+6. After every full render, read `<out>.verify.json` and open `<out>.sheet.png`, where <out> stands for the project's output
+   file without its extension. Report or fix every `warn` check. If a verify
    check fails, do not deliver that render: fix the cause and render again.
 7. Compare each still on the sheet with the shot you were asked for. Passing checks do not show that the right shot is
    on screen.

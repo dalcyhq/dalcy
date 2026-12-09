@@ -65,7 +65,7 @@ var exitCodes = []struct {
 // checksText lists the checks of a verify report from the table the checks are written against.
 func checksText() (string, error) {
 	var b strings.Builder
-	b.WriteString("A report holds one entry per check. Each entry below shows the status a problem gives it. A check marked " +
+	b.WriteString("Each check below shows the status a problem gives it. A check marked " +
 		"\"runs only with\" is absent from a report unless that setting is on.\n\n")
 	for _, c := range inspect.Catalog() {
 		fmt.Fprintf(&b, "- `%s` (%s)", c.Name, c.Status)
