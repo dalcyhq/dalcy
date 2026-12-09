@@ -28,6 +28,7 @@ const (
 	CodeNoVideo        = "no_video"
 	CodeUnknownLength  = "unknown_length"
 	CodeNoAudio        = "no_audio"
+	CodeTransition     = "transition"
 	CodeRange          = "range"
 	CodeOverlap        = "overlap"
 	CodeDuplicateID    = "duplicate_id"

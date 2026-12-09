@@ -1,7 +1,7 @@
 # dalcy design
 
-The `probe`, `check`, `render`, `graph`, `still`, `sheet`, `measure` and `verify` commands work for hard cuts
-on several video and audio tracks ([tasks 1 to 4](#11-tasks)).
+The `probe`, `check`, `render`, `graph`, `still`, `sheet`, `measure` and `verify` commands work for cuts and transitions
+on several video and audio tracks ([tasks 1 to 5](#11-tasks)).
 See [Project file](#3-project-file) for the timeline format,
 [Recording and replaying a delivery](#recording-and-replaying-a-delivery) for reproducibility, and
 [Tasks](#11-tasks) for implementation milestones.
@@ -150,7 +150,9 @@ tracks:
   on a video clip sets that sound's level.
 - **Transitions.** `transition` on a clip blends it with the previous clip on the same track over `length`. The
   clip starts `length` earlier, so the track gets `length` shorter; later unpinned clips move earlier too. This is
-  what ffmpeg's `xfade` and `acrossfade` do. The previous clip must be at least `length` long.
+  what ffmpeg's `xfade` and `acrossfade` do. `kind` is `dissolve` (a crossfade), `wipeleft`, `wiperight`,
+  `wipeup` or `wipedown`, named for the way the edge moves. A clip with a transition takes no `at`, neither clip may
+  be shorter than `length`, and the two transitions of one clip may not overlap.
 - **Keyframes.** Any parameter marked "animatable" in the effect catalog takes either a value or a list of
   `{at, value, ease}`. `at` is time from the clip's start, so moving a clip moves its animation. `ease` is
   `linear` (default), `in`, `out`, `in_out` or `hold`, and shapes the move toward the next key. Before the first

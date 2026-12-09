@@ -23,11 +23,14 @@ type checkClip struct {
 	Kind   string  `json:"kind"`
 	Media  string  `json:"media,omitempty"`
 	Volume float64 `json:"volume_db,omitempty"`
-	In     int     `json:"in_frame"`
-	Out    int     `json:"out_frame"`
-	Start  int     `json:"start_frame"`
-	End    int     `json:"end_frame"`
-	Audio  bool    `json:"audio"`
+	// Transition and Overlap describe the blend from the previous clip.
+	Transition string `json:"transition,omitempty"`
+	Overlap    int    `json:"transition_frames,omitempty"`
+	In         int    `json:"in_frame"`
+	Out        int    `json:"out_frame"`
+	Start      int    `json:"start_frame"`
+	End        int    `json:"end_frame"`
+	Audio      bool   `json:"audio"`
 }
 
 type checkResult struct {
@@ -91,6 +94,7 @@ func (a *app) check(ctx context.Context) int {
 			for _, c := range t.Clips {
 				res.Clips = append(res.Clips, checkClip{
 					Track: i, ID: c.ID, Path: c.Path, Kind: string(c.Kind), Media: c.Media, Volume: c.Volume,
+					Transition: c.Transition, Overlap: c.Overlap,
 					In: c.In, Out: c.Out, Start: c.Start, End: c.End(), Audio: c.Audio,
 				})
 			}

@@ -57,6 +57,12 @@ type Track struct {
 	Clips []Clip `yaml:"clips"`
 }
 
+// Transition is a clip's transition as written in the project file.
+type Transition struct {
+	Kind   string `yaml:"kind"`
+	Length string `yaml:"length"`
+}
+
 // Clip is one clip as written.
 type Clip struct {
 	ID    string `yaml:"id"`
@@ -70,6 +76,8 @@ type Clip struct {
 	Color  string `yaml:"color"`
 	// Volume is the level of the clip's sound, such as `-12dB`.
 	Volume string `yaml:"volume"`
+	// Transition blends the clip with the previous clip on its track.
+	Transition *Transition `yaml:"transition"`
 }
 
 // source holds a decoded project file with its syntax tree, used to find the line of a path.

@@ -89,6 +89,10 @@ type PlacedClip struct {
 	In, Out int
 	// Start is the first timeline frame.
 	Start int
+	// Transition is the kind of blend from the previous clip on the track, and Overlap its length in frames, during
+	// which both clips play. Both are zero for a hard cut.
+	Transition string
+	Overlap    int
 	// Audio reports whether the clip plays the sound of its media.
 	Audio bool
 	// Volume is the level of that sound in dB.
@@ -181,6 +185,9 @@ var sizeRe = regexp.MustCompile(`^(\d+)x(\d+)$`)
 var bitrateRe = regexp.MustCompile(`^\d+[kM]?$`)
 
 var volumeRe = regexp.MustCompile(`^([+-]?\d+(?:\.\d+)?)dB$`)
+
+// transitionKinds are the supported blends. A wipe is named for the way its edge moves.
+var transitionKinds = []string{"dissolve", "wipeleft", "wiperight", "wipeup", "wipedown"}
 
 var colorRe = regexp.MustCompile(`^#[0-9a-fA-F]{6}$`)
 
@@ -320,6 +327,8 @@ func (r *resolver) placeTrack(tl *Timeline, tp fieldPath, t Track, ids map[strin
 		r.d.errorf(CodeEmptyTimeline, tp.child("clips"), "the track has no clips")
 		return pt
 	}
+	// prev is the clip placed just before; it is nil at the start and after a clip that could not be placed.
+	var prev *PlacedClip
 	end := 0
 	for i, c := range t.Clips {
 		p := tp.child("clips").index(i)
@@ -331,6 +340,10 @@ func (r *resolver) placeTrack(tl *Timeline, tp fieldPath, t Track, ids map[strin
 			}
 		}
 		pc := r.placeClip(tl, t.Kind, p, c, end)
+		if pc != nil && c.Transition != nil && !r.join(tl, p, c, pc, prev, i == 0) {
+			pc = nil
+		}
+		prev = pc
 		if pc == nil {
 			continue
 		}
@@ -338,6 +351,43 @@ func (r *resolver) placeTrack(tl *Timeline, tp fieldPath, t Track, ids map[strin
 		end = pc.End()
 	}
 	return pt
+}
+
+// join starts pc early by the length of its transition, so that it blends with prev. It reports whether the
+// transition is valid.
+func (r *resolver) join(tl *Timeline, p fieldPath, c Clip, pc, prev *PlacedClip, first bool) bool {
+	tp := p.child("transition")
+	kind := c.Transition.Kind
+	switch {
+	case first:
+		r.d.errorf(CodeTransition, tp, "the first clip of a track has no previous clip to blend with")
+		return false
+	case c.At != "":
+		r.d.errorf(CodeTransition, p.child("at"), "a clip with a transition starts inside the previous clip; remove `at`")
+		return false
+	case !slices.Contains(transitionKinds, kind):
+		r.d.errorf(CodeTransition, tp.child("kind"), "unknown transition %q; use %s", kind, strings.Join(transitionKinds, ", "))
+		return false
+	}
+	length, ok := r.frame(tl, tp.child("length"), c.Transition.Length, true)
+	if !ok || prev == nil {
+		return false
+	}
+	switch {
+	case length <= 0:
+		r.d.errorf(CodeTransition, tp.child("length"), "length (%s) must be at least one frame", c.Transition.Length)
+	case length > prev.Length() || length > pc.Length():
+		r.d.errorf(CodeTransition, tp.child("length"), "%d frames is longer than a clip it joins (%d and %d frames)",
+			length, prev.Length(), pc.Length())
+	case prev.Overlap+length > prev.Length():
+		r.d.errorf(CodeTransition, tp.child("length"), "the previous clip is %d frames, too short for its %d-frame "+
+			"transition and this %d-frame one", prev.Length(), prev.Overlap, length)
+	default:
+		pc.Transition, pc.Overlap = kind, length
+		pc.Start -= length
+		return true
+	}
+	return false
 }
 
 // placeClip resolves one clip of a track of the given kind. prevEnd is the end frame of the previous clip on the

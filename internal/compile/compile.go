@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -111,27 +112,52 @@ func checkWindow(tl *project.Timeline, w Window) error {
 	return nil
 }
 
-// piece is the part of one clip that falls inside a window, or a gap between clips.
+// piece is the part of one clip that a window needs, or a gap between clips.
 type piece struct {
 	clip *project.PlacedClip // nil for a gap
 	// from and to are timeline frames; to is not included.
 	from, to int
 }
 
-// pieces cuts a track to the window. The result has no gap after the last clip.
-func pieces(t *project.PlacedTrack, w Window) []piece {
-	var out []piece
-	at := w.From
+// run is a piece, or several clips blended one into the next.
+type run struct {
+	pieces []piece
+	// from and to are the part of the run inside the window.
+	from, to int
+}
+
+// runs cuts a track to the window. A blend is built from its first frame, so the pieces of a run may reach outside
+// the window; the run is trimmed afterwards. The result has no gap after the last clip.
+func runs(t *project.PlacedTrack, w Window) []run {
+	var clips []*project.PlacedClip
 	for _, c := range t.Clips {
-		from, to := max(w.From, c.Start), min(w.To, c.End())
-		if from >= to {
-			continue
+		if c.Start < w.To && c.End() > w.From {
+			clips = append(clips, c)
 		}
-		if from > at {
-			out = append(out, piece{from: at, to: from})
+	}
+	// blends reports whether clips[i] blends into the one before it.
+	blends := func(i int) bool { return i > 0 && i < len(clips) && clips[i].Start < clips[i-1].End() }
+
+	var out []run
+	at := w.From
+	for i, c := range clips {
+		p := piece{clip: c, from: max(w.From, c.Start), to: min(w.To, c.End())}
+		if blends(i) {
+			p.from, p.to = c.Start, max(p.to, clips[i-1].End())
 		}
-		out = append(out, piece{clip: c, from: from, to: to})
-		at = to
+		if blends(i + 1) {
+			p.from, p.to = min(p.from, clips[i+1].Start), c.End()
+		}
+		if !blends(i) {
+			if p.from > at {
+				out = append(out, run{pieces: []piece{{from: at, to: p.from}}, from: at, to: p.from})
+			}
+			out = append(out, run{from: max(w.From, p.from)})
+		}
+		r := &out[len(out)-1]
+		r.pieces = append(r.pieces, p)
+		r.to = min(w.To, p.to)
+		at = r.to
 	}
 	return out
 }
@@ -180,29 +206,28 @@ func (g *graph) picture(w Window, label string) {
 		if t.Kind != project.KindVideo {
 			continue
 		}
-		ps := pieces(t, w)
+		rs := runs(t, w)
 		base := i == 0
 		// The first track is the whole background; later tracks may end early and leave it showing.
 		if base {
 			at := w.From
-			if len(ps) > 0 {
-				at = ps[len(ps)-1].to
+			if len(rs) > 0 {
+				at = rs[len(rs)-1].to
 			}
 			if at < w.To {
-				ps = append(ps, piece{from: at, to: w.To})
+				rs = append(rs, run{pieces: []piece{{from: at, to: w.To}}, from: at, to: w.To})
 			}
 		}
-		if len(ps) == 0 {
+		if len(rs) == 0 {
 			continue
 		}
 		var pads strings.Builder
-		for k, p := range ps {
-			g.videoPiece(p, base, fmt.Sprintf("v%d_%d", i, k))
-			fmt.Fprintf(&pads, "[v%d_%d]", i, k)
+		for k, r := range rs {
+			fmt.Fprintf(&pads, "[%s]", g.videoRun(r, base, fmt.Sprintf("v%d_%d", i, k)))
 		}
 		layer := fmt.Sprintf("t%dv", i)
 		// concat rounds its timestamps; overlay pairs frames by time, so every track is put back on one frame grid.
-		g.chain("%sconcat=n=%d:v=1:a=0,settb=1/%d,setpts=N[%s]", pads.String(), len(ps), g.tl.FPS, layer)
+		g.chain("%sconcat=n=%d:v=1:a=0,settb=1/%d,setpts=N[%s]", pads.String(), len(rs), g.tl.FPS, layer)
 		layers = append(layers, layer)
 	}
 	under := layers[0]
@@ -212,6 +237,40 @@ func (g *graph) picture(w Window, label string) {
 		under = next
 	}
 	g.chain("[%s]format=yuv420p[%s]", under, label)
+}
+
+// videoRun builds the frames of a run inside the window and returns the pad that carries them.
+func (g *graph) videoRun(r run, base bool, label string) string {
+	fps := g.tl.FPS
+	seconds := func(frames int) float64 { return float64(frames) / float64(fps) }
+	first := r.pieces[0]
+	if len(r.pieces) == 1 {
+		g.videoPiece(first, base, label)
+	} else {
+		under := ""
+		for j, p := range r.pieces {
+			g.videoPiece(p, base, fmt.Sprintf("%s_%d", label, j))
+			// xfade needs both sides at the same constant rate and time base.
+			next := fmt.Sprintf("%s_%dc", label, j)
+			g.chain("[%s_%d]fps=%d,settb=1/%d[%s]", label, j, fps, fps, next)
+			if j == 0 {
+				under = next
+				continue
+			}
+			// An editor's dissolve is xfade's `fade`; its `dissolve` swaps scattered pixels.
+			kind := p.clip.Transition
+			if kind == "dissolve" {
+				kind = "fade"
+			}
+			joined := fmt.Sprintf("%s_%dx", label, j)
+			g.chain("[%s][%s]xfade=transition=%s:duration=%.6f:offset=%.6f[%s]",
+				under, next, kind, seconds(p.clip.Overlap), seconds(p.clip.Start-first.from), joined)
+			under = joined
+		}
+		g.chain("[%s]trim=start_frame=%d:end_frame=%d,setpts=PTS-STARTPTS[%s]",
+			under, r.from-first.from, r.to-first.from, label)
+	}
+	return label
 }
 
 // videoPiece gives the piece's frames at the output size and rate. Bars and gaps are black on the first track and
@@ -263,20 +322,19 @@ func (g *graph) sound(w Window, label string) {
 	var mix strings.Builder
 	tracks := 0
 	for i, t := range g.tl.Tracks {
-		ps := pieces(t, w)
-		// A track's sound ends at its last audible piece.
-		for len(ps) > 0 && !audible(ps[len(ps)-1]) {
-			ps = ps[:len(ps)-1]
+		rs := runs(t, w)
+		// A track's sound ends at its last audible run.
+		for len(rs) > 0 && !slices.ContainsFunc(rs[len(rs)-1].pieces, audible) {
+			rs = rs[:len(rs)-1]
 		}
-		if len(ps) == 0 {
+		if len(rs) == 0 {
 			continue
 		}
 		var pads strings.Builder
-		for k, p := range ps {
-			g.audioPiece(p, fmt.Sprintf("a%d_%d", i, k))
-			fmt.Fprintf(&pads, "[a%d_%d]", i, k)
+		for k, r := range rs {
+			fmt.Fprintf(&pads, "[%s]", g.audioRun(r, fmt.Sprintf("a%d_%d", i, k)))
 		}
-		g.chain("%sconcat=n=%d:v=0:a=1[t%da]", pads.String(), len(ps), i)
+		g.chain("%sconcat=n=%d:v=0:a=1[t%da]", pads.String(), len(rs), i)
 		fmt.Fprintf(&mix, "[t%da]", i)
 		tracks++
 	}
@@ -295,6 +353,28 @@ func (g *graph) sound(w Window, label string) {
 }
 
 func audible(p piece) bool { return p.clip != nil && p.clip.Audio }
+
+// audioRun builds the sound of a run inside the window and returns the pad that carries it.
+func (g *graph) audioRun(r run, label string) string {
+	at := func(frame int) int64 { return SampleAt(frame, g.tl.FPS, g.tl.AudioRate) }
+	first := r.pieces[0]
+	if len(r.pieces) == 1 {
+		g.audioPiece(first, label)
+		return label
+	}
+	under := label + "_0"
+	g.audioPiece(first, under)
+	for j := 1; j < len(r.pieces); j++ {
+		c := r.pieces[j].clip
+		next, joined := fmt.Sprintf("%s_%d", label, j), fmt.Sprintf("%s_%dx", label, j)
+		g.audioPiece(r.pieces[j], next)
+		g.chain("[%s][%s]acrossfade=ns=%d[%s]", under, next, at(c.Start+c.Overlap)-at(c.Start), joined)
+		under = joined
+	}
+	g.chain("[%s]atrim=start_sample=%d:end_sample=%d,asetpts=PTS-STARTPTS[%s]",
+		under, at(r.from)-at(first.from), at(r.to)-at(first.from), label)
+	return label
+}
 
 // audioPiece gives the piece's sound, or silence, with exactly the samples of its timeline frames.
 func (g *graph) audioPiece(p piece, label string) {
