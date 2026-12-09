@@ -339,4 +339,4 @@ For the edited cut use duration `0.083333333`, offset `0.666666667` and scene fr
 | Split B at source frame 6 with a start pin of 10f | The pieces occupy [10,16) and [16,22). The grade still spans [10,22). |
 | Contrast 0.5 on columns 1 and 2 of a neutral 4 × 4 frame at luma 96 | Area-scaling to 2 × 2 after the layer gives luma 104 at all four pixels. All three planes match a separately downscaled full frame. |
 | 24 picture frames and two seconds of mono PCM at 48 kHz | The default layer spans [0,24). Accept [23,24), reject [24,48) and [23,25), and report no picture for `still --at 24f`. |
-| Repeat the five-edit delivery | Compare container bytes, decoded frames, PCM and timing using the [replay reference fixture](design.md#recording-and-replaying-a-delivery). |
+| Repeat the five-edit delivery | Compare container bytes, decoded frames, PCM and timing using the [replay acceptance test](design.md#recording-and-replaying-a-delivery). |

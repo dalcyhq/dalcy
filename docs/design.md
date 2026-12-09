@@ -275,12 +275,9 @@ filters and a different font shaper or codec build can prevent exact repetition.
 filters and encoders for deliveries that require identical bytes. Treat an unavailable exact runtime as a
 reported dependency failure. An explicitly requested comparison on another runtime records the difference.
 
-**Replay reference fixture.** Use the 36-frame [five-edit cut](layering.md#one-edit-with-three-intentions),
-FFmpeg n9.1-15, one software encoder thread, H.264 video, stereo AAC and stripped input metadata. For the
-reference inputs and runtime, the expected MP4 SHA-256 is
-`2c4d52c33fad5441372bae7af229b313c4fd4d4d8becd1930781d49c61bae95c`.
-Verify file bytes, decoded YUV frames, PCM samples and frame timing independently. This digest is specific
-to the reference build, inputs and settings.
+**Replay acceptance test.** Render the 36-frame [five-edit cut](layering.md#one-edit-with-three-intentions)
+twice in fresh processes from one verified manifest. Use its exact inputs, tools, graph and encoder settings.
+Require the two MP4 SHA-256 digests to match. Independently compare decoded YUV frames, PCM samples and frame timing.
 
 ## 5. Compiling a render
 
