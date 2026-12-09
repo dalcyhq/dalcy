@@ -16,9 +16,13 @@ import (
 	"github.com/dalcyhq/dalcy/internal/ffmpeg"
 )
 
-// WarnClips is the clip count above which a project gets a warning. A render opens one input per clip: at
-// 1920x1080 it takes about 1.1 GB plus 40 MB per clip.
-const WarnClips = 50
+// A render at 1920x1080 takes about 0.8 GB, plus 40 MB for each clip, which has its own input, and 200 MB for each
+// video track above the first. WarnClips is the clip count above which that passes about 3 GB; an upper video track
+// counts as upperTrackClips clips.
+const (
+	WarnClips       = 50
+	upperTrackClips = 5
+)
 
 // Prober describes media files. *ffmpeg.Prober implements it.
 type Prober interface {
@@ -318,8 +322,15 @@ func (r *resolver) resolveTracks(tl *Timeline) {
 			tl.Tracks = append(tl.Tracks, r.placeTrack(tl, p, t, ids))
 		}
 	}
-	if clips > WarnClips {
-		r.d.warnf(CodeClipCount, tp, "%d clips; above %d a render may need more than 3 GB of memory at 1920x1080", clips, WarnClips)
+	upper := -1
+	for _, t := range tl.Tracks {
+		if t.Kind == KindVideo {
+			upper++
+		}
+	}
+	if clips+upperTrackClips*max(0, upper) > WarnClips {
+		r.d.warnf(CodeClipCount, tp, "%d clips and %d upper video tracks; a render may need more than 3 GB of memory at 1920x1080",
+			clips, max(0, upper))
 	}
 }
 

@@ -424,8 +424,10 @@ Test each compiler rule with a short render and check pixel values or audio leve
 
 ### Size limits
 
-The first version renders the whole timeline in one FFmpeg run. At 1920×1080 a render takes about 1.1 GB plus
-40 MB per input, so `check` warns above 50 clips (about 3 GB). A later task renders video in chunks of at most
+The first version renders the whole timeline in one FFmpeg run. At 1920×1080 a render takes about 0.8 GB, plus 40 MB per clip
+and 200 MB per video track above the first, so `check` warns above about 3 GB: more than 50 clips, counting each
+upper video track as 5. The video encoder is limited to 8 threads, because x264 otherwise starts more on machines
+with more cores and each holds frames. A later task renders video in chunks of at most
 that many clips, cut where no transition crosses, audio in one pass (audio inputs are small), then joined without
 re-encoding the video. That task starts only when a real project reaches the limit.
 

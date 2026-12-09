@@ -25,6 +25,10 @@ type Plan struct {
 	Frames int
 }
 
+// EncoderThreads is the number of threads the video encoder uses. x264 otherwise starts about one and a half per
+// core, each holding frames, so memory grows with the machine.
+const EncoderThreads = 8
+
 // DraftHeight is the picture height of a draft render.
 const DraftHeight = 480
 
@@ -78,7 +82,7 @@ func Build(tl *project.Timeline, graphFile string, o Options) (*Plan, error) {
 		"-/filter_complex", graphFile,
 		"-map", "[outv]", "-map", "[outa]",
 		"-c:v", "libx264", "-preset", preset, "-crf", strconv.Itoa(tl.Output.CRF),
-		"-pix_fmt", "yuv420p", "-r", strconv.Itoa(tl.FPS),
+		"-pix_fmt", "yuv420p", "-r", strconv.Itoa(tl.FPS), "-threads:v", strconv.Itoa(EncoderThreads),
 		"-c:a", tl.Output.AudioCodec, "-b:a", tl.Output.AudioBitrate, "-ar", strconv.Itoa(tl.AudioRate),
 		"-movflags", "+faststart",
 		"-progress", "pipe:1", "-nostats",

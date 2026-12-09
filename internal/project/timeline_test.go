@@ -146,3 +146,17 @@ func TestParseTime(t *testing.T) {
 		})
 	}
 }
+
+// An upper video track costs as much memory as several clips.
+func TestUpperTracksCountTowardWarning(t *testing.T) {
+	clips := strings.Repeat("      - {color: \"#000000\", length: 1f}\n", project.WarnClips-9)
+	head := "dalcy: 1\noutput: {file: out.mp4, size: 64x36, fps: 24}\ntracks:\n  - name: main\n    kind: video\n    clips:\n" + clips
+	upper := "  - {name: u, kind: video, clips: [{color: \"#000000\", length: 1f}]}\n"
+	for tracks, warns := range map[int]int{1: 0, 2: 1} {
+		file := filepath.Join(t.TempDir(), "edit.dalcy.yaml")
+		require.NoError(t, os.WriteFile(file, []byte(head+strings.Repeat(upper, tracks)), 0o644))
+		_, ds, err := project.Load(t.Context(), file, fakeProber{})
+		require.NoError(t, err)
+		require.Len(t, ds, warns, "%d upper tracks", tracks)
+	}
+}
