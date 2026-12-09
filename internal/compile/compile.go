@@ -322,8 +322,9 @@ func (g *graph) plainPiece(p piece, base bool, label string) {
 	var head string
 	if c.Kind == project.ClipImage {
 		head = fmt.Sprintf("trim=end_frame=%d,setpts=PTS-STARTPTS,", frames)
-		// An image's transparent parts show black on the first track.
-		if base {
+		// An image's transparent parts show black on the first track. A graded one is flattened only after the grade,
+		// which would otherwise color them.
+		if base && len(c.Grades) == 0 {
 			head += "format=rgba,premultiply=inplace=1,"
 		} else {
 			head += "format=rgba,"
@@ -346,6 +347,9 @@ func (g *graph) plainPiece(p piece, base bool, label string) {
 	// The picture is graded before the bars are added, so they stay as they are.
 	g.chain("%s[%s_src]", scale, label)
 	graded := g.grade(c, label+"_src", label, p.from-c.Start, frames, !base || c.Kind == project.ClipImage)
+	if base && c.Kind == project.ClipImage {
+		place = "format=rgba,premultiply=inplace=1," + place
+	}
 	g.chain("[%s]%s", graded, place)
 }
 

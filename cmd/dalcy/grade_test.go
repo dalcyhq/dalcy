@@ -132,6 +132,35 @@ tracks:
 	requireColor(t, img, 160, 90, 255, 0, 0, "the base shows through")
 }
 
+// On the first track an image's clear parts stay black however it is graded.
+func TestGradeKeepsClearBlack(t *testing.T) {
+	for name, effects := range map[string]string{
+		"table":              "[{lut: {file: invert.cube}}]",
+		"values then curves": "[{color: {exposure: 1, saturation: 0}}, {curves: {master: [[0, 1], [1, 0]]}}]",
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			writeImage(t, filepath.Join(dir, "logo.png"))
+			invertCube(t, filepath.Join(dir, "invert.cube"))
+			writeProject(t, dir, "edit.dalcy.yaml", header+`media: {logo: logo.png}
+tracks:
+  - {name: main, kind: video, clips: [{media: logo, length: 24f, effects: `+effects+`}]}
+`)
+			requireColor(t, stillAt(t, dir, "0f"), 160, 90, 0, 0, 0, name)
+		})
+	}
+}
+
+// Points a step apart are taken by check and by the render; closer ones by neither.
+func TestCurvePointSpacing(t *testing.T) {
+	dir := gradeProject(t, "#808080", "[{curves: {master: [[0, 0], [0.003922, 0.01], [1, 1]]}}]")
+	var res verified
+	runJSON(t, dir, &res, "render")
+
+	dir = gradeProject(t, "#808080", "[{curves: {master: [[0, 0], [0.00392, 0.01], [1, 1]]}}]")
+	require.Equal(t, 1, runDalcy(t, dir, "check", "--json").code)
+}
+
 func TestGradeDiagnostics(t *testing.T) {
 	cases := map[string]struct{ effects, code string }{
 		"empty color":        {"[{color: {}}]", "effect"},

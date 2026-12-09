@@ -17,7 +17,8 @@ func (g *graph) grade(c *project.PlacedClip, from, label string, first, frames i
 		case gr.LUT != "":
 			fmt.Fprintf(&chain, "lut3d=file=%s", escape(gr.LUT))
 		case gr.Curves != nil:
-			chain.WriteString("curves=")
+			// The curve's own depth would follow the source; check counts on 8 bits.
+			chain.WriteString("format=gbrap,curves=")
 			for j, ch := range gr.Curves {
 				points := make([]string, len(ch.Points))
 				for k, p := range ch.Points {

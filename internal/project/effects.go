@@ -328,6 +328,10 @@ func (r *resolver) color(tl *Timeline, p fieldPath, fields map[string]any, pc *P
 
 var channels = []string{"master", "red", "green", "blue"}
 
+// curveSteps is the number of input steps of a curve, which is applied to 8-bit color. FFmpeg refuses two points
+// on one step.
+const curveSteps = 255
+
 func (r *resolver) toneCurves(p fieldPath, fields map[string]any, pc *PlacedClip) bool {
 	if len(fields) == 0 || !r.onlyFields(p, fields, channels...) {
 		if len(fields) == 0 {
@@ -350,13 +354,14 @@ func (r *resolver) toneCurves(p fieldPath, fields map[string]any, pc *PlacedClip
 			}
 			x, xok := number(pair[0])
 			y, yok := number(pair[1])
-			if !xok || !yok || x < 0 || x > 1 || y < 0 || y > 1 || len(points) > 0 && x <= points[len(points)-1][0] {
+			if !xok || !yok || x < 0 || x > 1 || y < 0 || y > 1 ||
+				len(points) > 0 && int(x*curveSteps) <= int(points[len(points)-1][0]*curveSteps) {
 				break
 			}
 			points = append(points, [2]float64{x, y})
 		}
 		if len(list) < 2 || len(points) != len(list) {
-			r.d.errorf(CodeEffect, p.child(name), "write two or more [in, out] points from 0 to 1, with `in` rising")
+			r.d.errorf(CodeEffect, p.child(name), "write two or more [in, out] points from 0 to 1, with each `in` at least a step of 1/%d above the last", curveSteps)
 			return false
 		}
 		out = append(out, Channel{Name: name, Points: points})

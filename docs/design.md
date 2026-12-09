@@ -395,7 +395,7 @@ and its test. The first version has these:
 | `opacity` | **value** | `format=yuva420p`, `colorchannelmixer` `aa` |
 | `crop` | w, h, **x**, **y** | `crop` |
 | `color` | **exposure** (stops), **contrast**, **saturation**, **gamma**, **temperature** (kelvin) | `exposure`, `colortemperature`, `eq` with `eval=frame` |
-| `curves` | `master`, `red`, `green`, `blue`: `[in, out]` points from 0 to 1 | `curves` |
+| `curves` | `master`, `red`, `green`, `blue`: `[in, out]` points from 0 to 1, each `in` at least 1/255 above the last | `curves` |
 | `lut` | `file` | `lut3d` |
 | `fade_in`, `fade_out` | length | alpha as for `opacity`, `afade` |
 | `volume` (clip field) | **dB** | `volume` with `eval=frame` |
