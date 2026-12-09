@@ -3,7 +3,9 @@ package main
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
+	"math/rand/v2"
 	"os"
 	"path/filepath"
 	"strings"
@@ -98,9 +100,18 @@ func checkImportDestination(tl *project.Timeline, dest, input string) error {
 }
 
 // writeFileAtomic writes data to a temporary file in file's directory, syncs it and renames it over file, so that a
-// failure at any step leaves an earlier file as it was.
+// failure at any step leaves an earlier file as it was. A new file gets mode 0666 less the umask; an existing file
+// keeps its own mode, so a private file is never made readable by others.
 func writeFileAtomic(file string, data []byte) error {
-	f, err := os.CreateTemp(filepath.Dir(file), ".captions-*")
+	var f *os.File
+	var err error
+	for range 10 {
+		f, err = os.OpenFile(filepath.Join(filepath.Dir(file), fmt.Sprintf(".captions-%016x", rand.Uint64())),
+			os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o666)
+		if !errors.Is(err, os.ErrExist) {
+			break
+		}
+	}
 	if err != nil {
 		return err
 	}
@@ -109,11 +120,13 @@ func writeFileAtomic(file string, data []byte) error {
 	if err == nil {
 		err = f.Sync()
 	}
+	if err == nil {
+		if st, serr := os.Stat(file); serr == nil {
+			err = f.Chmod(st.Mode().Perm())
+		}
+	}
 	if cerr := f.Close(); err == nil {
 		err = cerr
-	}
-	if err == nil {
-		err = os.Chmod(f.Name(), 0o644)
 	}
 	if err != nil {
 		return err
