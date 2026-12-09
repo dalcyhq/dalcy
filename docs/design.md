@@ -747,9 +747,9 @@ coded in (limited range is expanded to full by a `lut` on the luma plane, which 
 the picture after it is scaled to the output and before any bars, and `scale2ref` scales the file to the actual size of
 that picture, so the file is not placed, only fitted. Frame 0 of the file is the clip's first frame as it plays, as with
 `follow`, so speed is not mapped and a cut shows the frames a whole render has. `fps` resamples the file to the project
-rate. A file whose frame rate ffprobe reports as variable is refused, because the frames `fps` makes of it cannot be counted
-without decoding it. A Matroska file reports one constant rate whatever its timestamps are, so it is not refused: its count
-is its length at the project rate, which is the count `fps` makes.
+rate. dalcy refuses a matte when ffprobe's nominal and average frame rates differ. A Matroska file can report equal rates
+even when its timestamps vary. With no stored frame count, dalcy estimates coverage from the picture duration at the project
+rate.
 
 One function, `matteSource`, reads the file for every stage. It opens the file from its first frame, once for each use,
 and `trim` takes the clip's frames, so a part of a chunked render is exact. `shape_mask` puts the scaled matte in the
