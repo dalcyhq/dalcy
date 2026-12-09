@@ -7,9 +7,12 @@
 /bin/
 /dist/
 
-# Render output and caches
-*.dalcy-cache/
-/out/
+# dalcy working files and renders
+.dalcy/
+*.mp4
+*.mov
+*.mkv
+*.wav
 
 # Editor and OS files
 .DS_Store
