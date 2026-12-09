@@ -22,3 +22,7 @@
 .idea/
 .vscode/
 examples/*/media/
+
+# Tests live in dalcyhq/dalcy-test and are overlaid; see docs/testing.md
+*_test.go
+testdata/
