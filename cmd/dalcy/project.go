@@ -140,9 +140,12 @@ func notesOf(plan *compile.Plan) []string {
 }
 
 func (a *app) check(ctx context.Context) int {
-	_, tl, ds, code := a.load(ctx)
+	tools, tl, ds, code := a.load(ctx)
 	if tl == nil {
 		return code
+	}
+	if err := compile.HardwareRefusal(ctx, tools, tl); err != nil {
+		return a.fail(exitProject, "hardware", err)
 	}
 	var copied *copyInfo
 	if tl.Output.Copy {
@@ -231,6 +234,9 @@ func (a *app) render(ctx context.Context) int {
 		defer release()
 	}
 
+	if err := compile.HardwareRefusal(ctx, tools, tl); err != nil {
+		return a.fail(exitProject, "hardware", err)
+	}
 	if code := a.stabilize(ctx, tools, tl); code != exitOK {
 		return code
 	}

@@ -83,6 +83,8 @@ type VideoOutput struct {
 	Codec  string `yaml:"codec"`
 	CRF    *int   `yaml:"crf"`
 	Preset string `yaml:"preset"`
+	// Hardware names a hardware encoder for the codec; see HardwareNVENC.
+	Hardware string `yaml:"hardware"`
 }
 
 // AudioOutput holds the audio encoder settings.

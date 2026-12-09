@@ -349,6 +349,7 @@ func codecsText() (string, error) {
 			"`--draft` uses `%s`. `--chunks`: %s.\n", c.Name, c.Encoder, c.CRFMax, c.DefaultCRF, c.PresetScale,
 			backticked(c.Presets), c.DefaultPreset, c.DraftPreset, join)
 	}
+	b.WriteString(nvencText())
 	fmt.Fprintf(&b, "\n`output.audio.codec` is one of these (default `%s`):\n\n", project.DefaultAudioCodec)
 	for _, c := range project.AudioCodecs {
 		rates := make([]string, len(c.Rates))
@@ -365,6 +366,53 @@ func codecsText() (string, error) {
 	}
 	fmt.Fprintf(&b, "\nAny other extension takes only `%s` with `%s`.\n", project.DefaultVideoCodec, project.DefaultAudioCodec)
 	return b.String(), nil
+}
+
+// nvencRun is one measured render: size and SSIM against a lossless render of the same shot.
+type nvencRun struct {
+	label string
+	bytes int
+	ssim  float64
+}
+
+// nvencFixture names what nvencRuns measured. The shot is 4.1 s of "Tears of Steel" (Blender Foundation, CC BY 3.0)
+// rendered at 1920x800 and 24 fps, on an RTX 4070 SUPER with the pinned FFmpeg's NVENC.
+const nvencFixture = `"Tears of Steel" ship shot, 1920x800, 24 fps, 4 s, on an RTX 4070 SUPER`
+
+var nvencRuns = []nvencRun{
+	{"h264 software crf 18 medium", 2670151, 0.992379}, {"h264 nvenc crf 22 p5", 2794361, 0.991931},
+	{"h265 software crf 22 medium", 1251856, 0.987617}, {"h265 nvenc crf 27 p5", 1258560, 0.985836},
+}
+
+// nvencText describes `output.video.hardware` from the codec tables.
+func nvencText() string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "\n`output.video.hardware: %s` encodes on an NVIDIA GPU. It needs the codec to have an NVENC encoder:\n\n",
+		project.HardwareNVENC)
+	for _, c := range project.VideoCodecs {
+		h := c.NVENC
+		if h == nil {
+			continue
+		}
+		size := "No size limit in the table; the machine check decides"
+		if h.MaxWidth > 0 {
+			size = fmt.Sprintf("Picture size %dx%d to %dx%d", h.MinWidth, h.MinHeight, h.MaxWidth, h.MaxHeight)
+		}
+		fmt.Fprintf(&b, "- `%s` (ffmpeg %s): `crf` is the constant quality value, 1 to %d, default %d. `preset` is one of %s, "+
+			"default `%s`; `--draft` uses `%s`. %s.\n", c.Name, h.Encoder, h.CQMax, h.DefaultCQ, backticked(h.Presets),
+			h.DefaultPreset, h.DraftPreset, size)
+	}
+	b.WriteString("\n`check` and `render` first encode one picture at the output size, and refuse with the reason when the " +
+		"machine cannot, because ffmpeg lists encoders the GPU cannot open. Nothing falls back to software: remove `hardware` " +
+		"to encode in software. `--chunks` and `output.copy` are refused with `hardware`, and so is a codec with no NVENC " +
+		"encoder. `verify` cannot tell hardware from software output.\n")
+	fmt.Fprintf(&b, "\nThe same `crf` gives a different size on NVENC, so the defaults were picked from measured renders of the %s "+
+		"(size and SSIM against a lossless render):\n\n", nvencFixture)
+	for _, r := range nvencRuns {
+		fmt.Fprintf(&b, "- %s: %.2f MB, SSIM %.4f.\n", r.label, float64(r.bytes)/1e6, r.ssim)
+	}
+	b.WriteString("\nThe `av1` default is not measured: that GPU lists `av1_nvenc` but cannot open it.\n")
+	return b.String()
 }
 
 func floatNames(v []float64) []string {

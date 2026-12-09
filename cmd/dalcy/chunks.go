@@ -34,6 +34,10 @@ type chunkJob struct {
 // checkChunkCodec refuses a codec whose MPEG-TS parts cannot be joined without encoding again.
 func checkChunkCodec(tl *project.Timeline) error {
 	vc, _ := project.LookupVideo(tl.Output.VideoCodec)
+	if tl.Output.Hardware != "" {
+		return fmt.Errorf("--chunks cannot be used with output.video.hardware: parts encoded by %s are not shown to join exactly; "+
+			"render in one pass or remove hardware", vc.NVENC.Encoder)
+	}
 	if vc.ChunkJoin {
 		return nil
 	}
