@@ -1,19 +1,15 @@
 # Layered effects through timeline edits
 
-**Revised for agent operation and repeatable delivery.** The owner describes the result and watches it. The agent
-submits edits by ID, inspects what they would change, and applies the exact project it previewed. Save the edit
-history and render inputs alongside the delivered cut so a later agent can rebuild it from the original materials.
+A clip effect corrects one shot before transitions. A picture layer processes the composite of all video tracks.
+The agent gives each end of a layer either a clip edge that follows the shot or a time fixed to the program
+clock. File order determines which effect runs first. A static rectangle limits an effect to part of the picture.
 
-Keep a declarative project with clip effects and ordered picture layers. Store clip edges and clock times
-because a fresh agent can recover why a layer follows a shot or stays fixed. Give the agent a resolved
-before/after report: a split can leave valid YAML that ends a grade six frames early. YAML stores the current
-project. JSON carries operations and results. Footage alone cannot say which edits the owner accepted.
-The [replay contract](design.md#recording-and-replaying-a-delivery) defines what else must survive.
+The agent proposes edits by ID, inspects their effect on the picture, and applies the exact candidate it inspected.
+YAML stores the project. JSON carries operations, resolved changes and diagnostics. The delivered cut carries the
+records needed for [replay](design.md#recording-and-replaying-a-delivery).
 
-**Proposal for review.** The three file formats below are alternatives. Only the first is proposed for implementation.
-For the operator contract, see [How an agent makes the edit](#how-an-agent-makes-the-edit).
-For the competing file formats, see [Three ways to write the edit](#three-ways-to-write-the-edit).
-For measured pixel results, see [The render check](#the-render-check). The roadmap is in [the main design](design.md#11-tasks).
+See [Layer syntax](#layer-syntax) for the project file, [How an agent makes the edit](#how-an-agent-makes-the-edit)
+for the command interface, and [Render acceptance criteria](#render-acceptance-criteria) for frame-level checks.
 
 ## One edit with three intentions
 
@@ -22,7 +18,7 @@ grade, including any cutaway inserted between them. On program frames 12 through
 contrast in a 16 × 16 pixel corner, including over a dissolve. The corner must stay at those times.
 The scene grade runs first, so the corner receives graded pixels.
 
-All examples use the following common project header. Append one of the six snapshots below to make a project.
+Append either timeline snapshot below to this common project header.
 The short durations make the frame boundaries visible. Source cuts use the project frame grid.
 
 ```yaml
@@ -38,7 +34,7 @@ media: {ship: ship.mp4, celia: celia.mp4, thom: thom.mp4, hand: hand.mp4}
 ```
 
 Make five edits in order. All ranges in the table are timeline frames, start included and end excluded.
-“Blend” names the two shots in the dissolve. The three models can produce this same picture.
+The Blend column names the two shots in the dissolve.
 
 | Edit | A contrast | Scene gamma | Corner contrast | Blend | End |
 |---|---:|---:|---:|---|---:|
@@ -49,28 +45,10 @@ Make five edits in order. All ranges in the table are timeline frames, start inc
 | Trim two frames from A’s tail and close the gap | [0,10) | [0,26) | [12,18) | X/B [14,18) | 34 |
 | Shorten B’s incoming dissolve from four frames to two | [0,10) | [0,28) | [12,18) | X/B [16,18) | 36 |
 
-## Three ways to write the edit
+## Layer syntax
 
-Consider the agent’s next session, starting with only the saved project and the owner’s request.
-
-| Representation | What the agent can discover | What can go wrong on this edit |
-|---|---|---|
-| Clip edges and clock times | The scene ends with B. The corner’s end is a clock cue. | A split can leave a valid reference on the wrong half. The split operation must transfer that reference and report it. |
-| Timed adjustment tracks | Track height can spare titles. A ripple command can update numeric ranges. | A saved end at 24f loses the reason it coincided with B. An agent cannot infer where to retarget it after a move. |
-| Compound clip | Group membership says exactly which shots to move and grade together. | Inserting X beside the group or inside it can give the same timeline and different pixels. Crossing spans need additional scopes. |
-
-An operation log is also a plausible project format for an agent. It records that B was split, but a new
-reader must replay every prior operation with the original semantics just to find the current picture.
-Use operations as the input to one edit. Persist their resolved intent in the current project. Revisit
-adjustment tracks if the owner needs to exclude higher titles, and groups if the owner needs to move scenes as units.
-
-### 1. Refer to clip edges from a layer
-
-The file stores the reason for the grade to begin and end. Direct edits to clip order, trim and dissolve length
-all resolve from the current file. On split, the editing command rewrites the end reference once.
-OpenTimelineIO distinguishes a clip’s source range from its range in its parent. A Dalcy edge uses the latter,
-after Dalcy’s placement and transition rules. A source marker would answer a different question, such as
-“when does this particular recorded frame appear?” [OpenTimelineIO time ranges](https://opentimelineio.readthedocs.io/en/v0.18.1/tutorials/time-ranges.html)
+The scene starts at A’s placed start and ends at B’s exclusive end. The corner uses literal frame numbers.
+An anchor refers to a clip instance on the timeline. The clip’s source trim remains in source coordinates.
 
 Before the edits:
 
@@ -122,141 +100,13 @@ layers:
 Only the split changes the layer YAML. The new right piece owns B’s former end. An insertion between the
 endpoints enters the grade automatically. An unrelated title on a higher video track also receives the grade.
 
-### 2. Put timed adjustment clips on tracks
-
-Each adjustment affects the composite below its track. A later title track can bypass the grade. Premiere
-uses adjustment layers this way. Dalcy would also need an edit policy to keep an adjustment in sync with main.
-[Premiere adjustment layers](https://helpx.adobe.com/premiere/desktop/add-video-effects/apply-video-effects/create-adjustment-layers.html)
-
-Before the edits:
-
-```yaml
-tracks:
-  - name: main
-    kind: video
-    clips:
-      - {id: intro, media: ship, in: 0f, out: 4f}
-      - {id: a, media: celia, in: 0f, out: 12f, effects: [{color: {contrast: 1.4}}]}
-      - {id: b, media: thom, in: 0f, out: 12f, transition: {kind: dissolve, length: 4f}}
-      - {id: tail, media: ship, in: 4f, out: 12f}
-  - name: grade
-    kind: adjustment
-    ripple_with: main
-    clips:
-      - {id: scene, at: 4f, length: 20f, effects: [{color: {gamma: 1.5}}]}
-  - name: delivery
-    kind: adjustment
-    clips:
-      - id: corner
-        at: 12f
-        length: 6f
-        rect: {x: 0, y: 0, w: 16, h: 16}
-        effects: [{color: {contrast: 0.5}}]
-```
-
-After the edits:
-
-```yaml
-tracks:
-  - name: main
-    kind: video
-    clips:
-      - {id: a, media: celia, in: 0f, out: 10f, effects: [{color: {contrast: 1.4}}]}
-      - {id: x, media: hand, in: 0f, out: 8f}
-      - {id: b, media: thom, in: 0f, out: 6f, transition: {kind: dissolve, length: 2f}}
-      - {id: b2, media: thom, in: 6f, out: 12f}
-      - {id: tail, media: ship, in: 4f, out: 12f}
-  - name: grade
-    kind: adjustment
-    ripple_with: main
-    clips:
-      - {id: scene, at: 0f, length: 28f, effects: [{color: {gamma: 1.5}}]}
-  - name: delivery
-    kind: adjustment
-    clips:
-      - id: corner
-        at: 12f
-        length: 6f
-        rect: {x: 0, y: 0, w: 16, h: 16}
-        effects: [{color: {contrast: 0.5}}]
-```
-
-In this alternative, `ripple_with: main` instructs edit commands to apply main’s insertion/deletion to both
-ends of the adjustment. Inserting at its start moves it; inserting at its exclusive end leaves it alone.
-An interior insertion extends it. For a deletion, collapse points inside the deleted interval to its start,
-then shift later points by the deleted length. Treat a shorter dissolve as inserting time at the end of the
-old overlap. A split inserts zero frames. Thus the scene’s stored (start, length) goes (4,20), (4,28),
-(0,28), (0,28), (0,26), (0,28). The delivery track omits the link and stays fixed. A’s correction stays on A.
-
-A raw YAML edit has no operation to replay. Moving an adjustment with a clip also needs a rule for moves that
-take only part of the adjustment. This model suits a command-driven editor or a project that needs explicit
-track heights. It asks a text editor to rewrite the stored adjustment times.
-
-### 3. Make the scene a compound clip
-
-A group plays its children in order in its own time, applies its effects, then plays as one clip in its parent.
-The parent’s `sequence_effects` uses program time. Final Cut Pro’s compound clips similarly let an editor
-work on a group as one clip. [Final Cut Pro compound clips](https://support.apple.com/guide/final-cut-pro/verca9e8d33/mac)
-
-Before the edits:
-
-```yaml
-tracks:
-  - name: main
-    kind: video
-    clips:
-      - {id: intro, media: ship, in: 0f, out: 4f}
-      - id: scene
-        effects: [{color: {gamma: 1.5}}]
-        clips:
-          - {id: a, media: celia, in: 0f, out: 12f, effects: [{color: {contrast: 1.4}}]}
-          - {id: b, media: thom, in: 0f, out: 12f, transition: {kind: dissolve, length: 4f}}
-      - {id: tail, media: ship, in: 4f, out: 12f}
-sequence_effects:
-  - id: corner
-    from: 12f
-    to: 18f
-    rect: {x: 0, y: 0, w: 16, h: 16}
-    effects: [{color: {contrast: 0.5}}]
-```
-
-After the edits:
-
-```yaml
-tracks:
-  - name: main
-    kind: video
-    clips:
-      - id: scene
-        effects: [{color: {gamma: 1.5}}]
-        clips:
-          - {id: a, media: celia, in: 0f, out: 10f, effects: [{color: {contrast: 1.4}}]}
-          - {id: x, media: hand, in: 0f, out: 8f}
-          - {id: b, media: thom, in: 0f, out: 6f, transition: {kind: dissolve, length: 2f}}
-          - {id: b2, media: thom, in: 6f, out: 12f}
-      - {id: tail, media: ship, in: 4f, out: 12f}
-sequence_effects:
-  - id: corner
-    from: 12f
-    to: 18f
-    rect: {x: 0, y: 0, w: 16, h: 16}
-    effects: [{color: {contrast: 0.5}}]
-```
-
-Insert X **inside** the group to give it the grade. Deleting intro moves the group. Splitting B stays inside
-the group. Trimming A shortens the group, and shortening the dissolve lengthens it. A keeps its correction;
-the outer corner keeps its times. Moving B outside the group removes its grade. Moving the whole group keeps
-its contents together. Scopes that cross group boundaries require splitting groups or adding an outer timed
-effect. Nesting also adds a second clock to diagnostics and edit commands.
-
 ## How an agent makes the edit
 
 ### Identify the requested picture
 
-“Grade the whole conversation, including cutaways” means two clip edges. “Correct just these two cameras”
-means clip-local corrections. “Keep the cue at frame 12” means a clock time. If the request leaves two visibly
-different readings, the agent can show two stills and ask which picture the owner wants. The owner need never
-identify a clip ID or choose a file format.
+For a scene grade that includes cutaways, use two clip edges. For corrections to two individual shots, use
+clip-local effects. For a delivery cue at frame 12, use a fixed time. When two readings of a request would
+produce different pictures, the agent can show both previews and ask which one the owner wants.
 
 Read `dalcy check --json` first. On success it returns the project revision (SHA-256 of the exact YAML bytes),
 fps, video end, clips in track order with source and placed ranges, transitions with both participants and
@@ -269,7 +119,7 @@ leaves placement and references intact. Re-read the accepted project before issu
 
 ### Plan five edits in one request
 
-Proposed CLI: `dalcy edit plan --base REV --ops edits.json --json`. Supply the revision from `check`.
+Run `dalcy edit plan --base REV --ops edits.json --json` with the revision returned by `check`.
 The file below is the whole operation list for the worked example. Each operation sees the result of the
 previous one. Insertion names a neighbor on the same track; split takes a source boundary on the project
 frame grid and a new, unused ID. A track selector must match exactly one track. Reject unknown operations,
@@ -340,7 +190,7 @@ project identity. Commands taking `--plan PLAN` verify that digest and resolve m
 project. Give each preview invocation its own directory under the plan for all outputs, including a draft,
 full encode, graph, sheet and verify report. Override the live output destination even when it is absolute.
 Return the candidate revision and artifact paths in JSON. Inspect the final
-candidate with these proposed commands, substituting the returned plan ID:
+candidate with these commands, substituting the returned plan ID:
 
 ```sh
 dalcy still --plan PLAN --at 12f --without corner --json
@@ -363,15 +213,14 @@ without a write. Install the accepted replay records before replacing the YAML. 
 receipt ID to `deliver`. The rules for input hashes, record ordering and digest verification are in
 [Recording and replaying a delivery](design.md#recording-and-replaying-a-delivery).
 
-Task 7 should exercise this path with real commands: start from the original project, feed the plan ID into
+The task 7 acceptance test starts from the original project. Pass the plan ID to
 still and render, inspect their outputs, apply, reload and compare to the edited project above. Test a valid
 split losing its end reference in a deliberately incorrect candidate, a rejected dangling reference, and two
 plans from one base. Require the correct split report, a stale-plan rejection and a harmless retry after success.
-These are acceptance tests for the proposed interface; the measured renders below exercised the filter graph.
 
 ## What follows an edit
 
-For the proposed `layers`, resolve tracks and transitions first. Then resolve endpoints to integer frames on
+Resolve tracks and transitions before `layers`. Then resolve endpoints to integer frames on
 the program clock. `edge: start` is the first placed frame (the first overlap frame for an incoming dissolve);
 `edge: end` is one past the last placed frame. A reference names one clip **instance** by unique ID.
 Two uses of the same media can occupy different places. A path such as `tracks[0].clips[2]` is unsuitable as
@@ -397,7 +246,7 @@ beyond `video_end` reports that the requested frame is outside the picture. A ra
 can carry the remaining audio, with video frames only through `video_end - 1`. Evaluate layer gates on the
 original frame numbers even when a preview starts at a later frame.
 
-| Edit | Proposed behavior |
+| Edit | Placement and references |
 |---|---|
 | Insert / ripple delete / change a transition | Re-run placement, respecting pinned starts; resolve each edge again. A fixed endpoint keeps its number. |
 | Trim | The referenced edge follows the new head or tail. A reference cannot pick out an interior source frame. |
@@ -467,53 +316,27 @@ a rejected trim, move, deletion or split leaves the original file intact. Do the
 leave a fixed endpoint past the end. Direct file edits use the same validation through `dalcy check`.
 `still --without scene` skips just that layer; `--without a` skips A’s clip effects and still renders both layers.
 
-### The render check
+### Render acceptance criteria
 
-On 2026-12-09 a scratch reader consumed the two edge-based YAML snapshots, resolved the cuts and generated the
-FFmpeg graphs. On the local FFmpeg n9.1-15 build, real ship, Celia, Thom and hand shots from *Tears of Steel*
-rendered at 64 × 48, 24 fps to 8-bit planar YUV 4:4:4. Each comparison used one filter thread and a scope
-capped at two CPUs, 2 GiB memory and zero swap, at nice level 10. The raw samples were compared before encoding.
+Use the ship, Celia, Thom and hand shots from *Tears of Steel*, FFmpeg n9.1-15, 64 × 48 pixels at 24 fps and
+8-bit planar YUV 4:4:4. Compare raw samples before encoding. Use one filter thread, a two-CPU quota, 2 GiB
+of memory, zero swap and nice level 10 for the reference render.
 
-For each snapshot, render four full-frame controls from the same assembled track: no layer, scene only, corner
-contrast everywhere, and scene followed by corner contrast everywhere. For each output frame and pixel,
-select the control by the hand-calculated table and rectangle, then compare all three planes byte for byte.
-The original matched all 294,912 samples in 32 frames. The edited file matched all 331,776 in 36 frames.
-The controls produced different pixels. This exercises the graph from decoded inputs through cuts, a dissolve,
-ordered full-frame and rectangular color, including the frames just outside each interval.
+For each snapshot, produce four full-frame controls from the same track: both layers bypassed, scene grade
+only, corner contrast applied everywhere, and scene grade followed by corner contrast everywhere. For each
+pixel and frame select the control by the expected span and rectangle. Compare all three planes byte for byte.
+The two snapshots contain 294,912 samples in 32 frames and 331,776 samples in 36 frames, respectively.
 
-To repeat with the local shots, decode at 24 fps, trim by source frame, reset PTS, scale to 64 × 48, set SAR to 1
-and format to `yuv444p`. Apply A’s `eq=contrast=1.4`. Hard-cut with `concat=n=2:v=1:a=0`; after each join use
-`settb=1/24,setpts=N`. The original dissolve uses `xfade=transition=fade:duration=0.166666667:offset=0.500000000`.
-In the edited graph these values are `0.083333333` and `0.666666667`; the scene gate becomes [0,28).
-Use the three statements above and map the output to raw `yuv444p`. The study’s source files stay outside git.
-The product reader, edit commands, multitrack/range parity and audio remain implementation tests in the roadmap.
+Decode at 24 fps, trim by source frame, reset PTS, scale to 64 × 48, set SAR to 1 and format to `yuv444p`.
+Apply `eq=contrast=1.4` to A. Join hard cuts with `concat=n=2:v=1:a=0`, using `settb=1/24,setpts=N` after
+each join. For the original cut use `xfade=transition=fade:duration=0.166666667:offset=0.500000000`.
+For the edited cut use duration `0.083333333`, offset `0.666666667` and scene frames [0,28).
 
-A separate scratch reader consumed the documented JSON batch and reached the expected scene bounds after
-each of the five edits. Its resulting project matched the edited YAML snapshot and fed the capped renderer.
-All 331,776 samples matched again. Changing only the scene end from B2 back to B preserved the 36-frame
-duration and changed exactly frames 22–27. This is the visual failure the agent’s split check needs to catch.
-The same scratch split placed the two halves of the pinned example at [10,16) and [16,22), with the grade
-spanning [10,22). Two independent video-and-audio renders of the five-edit cut also produced identical
-container, frame, timing and PCM hashes. The [repeatability check](design.md#recording-and-replaying-a-delivery)
-records its settings and file digest.
-
-Two capped FFmpeg checks cover the preview and duration boundaries:
-
-- On a 4 × 4 neutral 4:4:4 frame at luma 96, apply contrast 0.5 to columns 1 and 2, then area-scale to 2 × 2.
-  All four luma samples were 104. The draft matched all three planes of the separately downscaled full frame.
-- Mux 24 frames at 24 fps with two seconds of mono PCM at 48 kHz. The file contained 24 picture frames and
-  96,000 audio samples. A default layer covers [0,24). A layer on [23,24) reaches the last frame;
-  `check` must reject [24,48) and [23,25), and `still --at 24f` must report the missing picture.
-
-## Choices for the owner
-
-1. **How should an agent carry the owner’s intent into the next session?** Store clip edges or clock times and
-   apply named operations to that state. The next agent can recover the intended anchor from the project alone.
-   Implementing plan, inspection and apply costs more than accepting raw YAML writes. A raw write can pass
-   validation while shortening a grade on split. Numeric adjustment tracks and compound clips have the tradeoffs above.
-2. **What can a layer affect initially?** Start with the final picture, scalar color and one hard rectangle.
-   Two graph paths cover the worked edit. Titles in the span also change. Interleaved adjustment tracks and
-   animated regions would add title control and moving windows at the cost of track selection and animation clocks.
-3. **What happens if an edit destroys a span?** Reject the edit and name the broken endpoint so the editor can
-   preserve the intended grade. A deletion may require retargeting first. Automatically dropping the layer would
-   let the deletion proceed immediately but could remove the grade from surviving shots.
+| Case | Expected result |
+|---|---|
+| Five JSON edits | Each intermediate span matches the example table. The final timeline matches the edited YAML. |
+| End anchor left on B instead of B2 | Duration still equals 36 frames. Frames 22–27 differ from the correct render. |
+| Split B at source frame 6 with a start pin of 10f | The pieces occupy [10,16) and [16,22). The grade still spans [10,22). |
+| Contrast 0.5 on columns 1 and 2 of a neutral 4 × 4 frame at luma 96 | Area-scaling to 2 × 2 after the layer gives luma 104 at all four pixels. All three planes match a separately downscaled full frame. |
+| 24 picture frames and two seconds of mono PCM at 48 kHz | The default layer spans [0,24). Accept [23,24), reject [24,48) and [23,25), and report no picture for `still --at 24f`. |
+| Repeat the five-edit delivery | Compare container bytes, decoded frames, PCM and timing using the [replay reference fixture](design.md#recording-and-replaying-a-delivery). |

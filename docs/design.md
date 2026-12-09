@@ -1,64 +1,35 @@
 # dalcy design
 
-Status: proposal, 2026-12-09. No product code exists yet.
-
-The owner wants agents to operate Dalcy and the edit to be repeatable while the original materials exist.
-The agent plans and previews an edit before applying it. Each delivered cut should also carry a replay
-bundle. The original footage supplies the pictures and sound. The bundle supplies the choices, generated
-assets, tool identities and expected hashes that the footage cannot supply.
+Dalcy is at the design stage. See [Project file](#3-project-file) for the timeline format,
+[Recording and replaying a delivery](#recording-and-replaying-a-delivery) for reproducibility, and
+[Tasks](#11-tasks) for implementation milestones.
 
 ## Summary
 
-dalcy is a command-line video editor written in Go. The timeline lives in a YAML project file. `dalcy render`
-compiles that file into one ffmpeg command, runs it, and then checks the output: it measures duration, frame count,
-black frames, silence and loudness, and writes a contact sheet of stills. An AI agent runs the commands, reads
-their JSON output, inspects the stills and presents the cut to the owner.
+An AI agent operates dalcy. The owner describes the desired cut and watches the result. The agent edits a YAML
+timeline, checks the proposed changes, inspects stills and renders, and delivers the selected render with its
+replay bundle. The original materials provide the pictures and sound. The bundle identifies the tools and
+preserves the edits, generated assets and expected output hashes.
 
-The first version calls no AI model itself. The agent that drives it (Claude Code or another) does the deciding;
-dalcy gives it a timeline it can write as text, a renderer, and eyes. Speech-to-text comes in a later task through
-whisper.cpp, run as a separate program.
+Dalcy is a Go program that compiles the timeline to an FFmpeg command. Its checks cover duration, frame count,
+black frames, silence and loudness. A contact sheet lets the agent check which shot or effect appears on screen.
+The driving agent makes creative decisions. Speech-to-text runs in a separate whisper.cpp process.
 
-The first task produces a real edited video: three shots of Tears of Steel cut together with their sound.
+## 1. Timeline and renderer constraints
 
-## 1. Evidence this design builds on
-
-Two studies on this machine (2026-12-09) tested ffmpeg against DaVinci Resolve's basic editing. They are kept in
-the coordinator's workspace (`hq/.tmp/report-ffmpeg-study.md`, `hq/.tmp/report-video-sheet.md`). Their results
-that shape this design:
-
-- ffmpeg 9.1 renders almost every basic cut, color, audio, compositing and export task: 58 synthetic tests and
-  41 tests on real footage. 26 of the 41 work directly, 10 need extra code around ffmpeg, and 5 need another
-  tool.
-- ffmpeg has no timeline. Ripple delete, multi-track stacking, transition offsets and keyframes all have to be
-  computed by the caller and written into a filter graph.
-- Keyframes become formulas of time (`overlay=x='20+t*80'`, `volume=eval=frame:volume='if(lt(t,2),...)'`), or
-  `sendcmd` commands for options that ffmpeg can change while running.
-- Four filters exit 0 with a wrong picture: `maskedmerge` and `blend` on YUV frames, `gblur` animated through
-  `sigma` alone, and `showspectrumpic` with `start`/`stop`. Two of the first study's own tests also exited 0 with
-  wrong pictures, and only stills caught them. dalcy must look at its own renders.
-- Cuts at 0.1 s on 25 fps footage rounded each cut to 3 frames. A 1000-cut render produced 120 s instead of 100 s.
-  dalcy must snap every time to a frame.
-- Tracking, AI masks, 3D, live preview and timeline exchange with Resolve or Premiere need other programs.
-- `-filter_complex_script` is gone in 9.1. A graph file is passed with `-/filter_complex <file>`.
-
-This design adds these measurements, made with ffmpeg 9.1, mostly on four 960x540, 24 fps Tears of Steel clips
-(scripts in the coordinator's scratch space, not in this repository):
-
-- **Inputs cost memory.** One `-ss`/`-t` input per clip, joined with `concat`: 40 clips peaked at 781 MB,
-  160 clips at 2.1 GB (about 12 MB per input). One input per file with `split` and `trim`: 519 MB and 670 MB,
-  but `split` holds decoded frames until every branch has read them, so its memory grows with the distance
-  between the parts of a long source that the timeline uses.
-- **Seeking by time drops frames.** 40 cuts of 12 frames each via `-ss`/`-t` gave 476 frames instead of 480.
-  Selecting frames by number with `fps=24,trim=start_frame=N:end_frame=M` gave exactly 12 frames for every cut
-  that lay inside its source. The only short cuts were the two that asked for frames past the end of a 61-frame
-  clip.
-- **Seeking moves the frame grid.** A review of this design found it, and I confirmed it with a barcode clip
-  (each frame carries its own number): 25 fps source, 24 fps output, `in: 3.125s`, 12 frames. Decoding from the
-  start with `fps=24,trim=start_frame=75:end_frame=87` picked source frames 78–90. Opening the input with
-  `-ss 2.125` and trimming frames 24–36 picked 79–91, one frame late, with the same frame count.
-- **The fixed chain on real footage.** Three cuts (ship 0.5–3.5 s, celia 1–4 s, thom 2–5 s), decoded from the
-  start and scaled to 1920x1080, rendered 216 frames at 24 fps, 9.000 s, with AAC sound of 8.999 s. Stills at
-  frames 0, 71, 72, 143, 144 and 215 show the three shots in order, changing at frames 72 and 144.
+- Dalcy resolves ripple edits, track order, transitions and keyframes before emitting the filter graph.
+  Pass the graph to FFmpeg 9.1 with `-/filter_complex <file>`.
+- Snap source cuts and timeline times to the output frame grid. At 25 fps a 0.1 s cut falls between frames.
+  Rounding 1,000 such cuts to three frames each gives 120 s of picture.
+- Decode from the beginning, convert to the output rate and trim by frame number. Seeking by seconds can
+  shift the grid or shorten the output. For a 25 fps source at 24 fps output, `in: 3.125s` starts at output
+  frame 75. A 12-frame cut must select the same source frames as `fps=24,trim=start_frame=75:end_frame=87`.
+- Use one input per clip and measure memory against clip count. Sharing a source with `split` can buffer decoded
+  frames until every branch reads them. The distance between source ranges affects the memory requirement.
+- Check the picture as well as the FFmpeg exit code. Test mask and blend colors, both blur axes and
+  `showspectrumpic` frequency positions with `start` and `stop`. Tracking and AI masks come from external tools.
+- The three-cut reference edit uses the ship (0.5–3.5 s), Celia (1–4 s) and Thom (2–5 s) shots. At 1920×1080,
+  24 fps, expect 216 frames in nine seconds, with boundaries at frames 72 and 144 and linked sound throughout.
 
 ## 2. Who drives it
 
@@ -82,15 +53,14 @@ its image reader. The owner can compare two previews when a creative choice need
 
 ### What dalcy does not do in the first version
 
-dalcy does not call an LLM, does not run a server, and has no GUI or live preview. Owner choice 1 covers a
-later `dalcy ask` command that would call the Claude API.
+The initial editor runs without an embedded model, server, GUI or live preview. An embedded agent command
+(`dalcy ask`) is an optional roadmap feature.
 
 ## 3. Project file
 
-The proposed `layers` field applies ordered effects to the completed picture. A layer can follow clip edges,
+The `layers` field applies ordered effects to the completed picture. A layer can follow clip edges,
 stay at fixed program times, or cover every video frame. Clip-local `effects` still correct a shot before its
-transition. The format, edit rules, alternatives and owner choices are in [Layered effects through timeline
-edits](layering.md).
+transition. The layer schema, edit rules and acceptance examples are in [Layered effects through timeline edits](layering.md).
 
 ### Sample
 
@@ -305,12 +275,12 @@ filters and a different font shaper or codec build can prevent exact repetition.
 filters and encoders for deliveries that require identical bytes. Treat an unavailable exact runtime as a
 reported dependency failure. An explicitly requested comparison on another runtime records the difference.
 
-**Measured on FFmpeg n9.1-15.** A scratch runner rendered the five-edit cut twice from the same verified
-source files and saved graph. Both fresh capped processes used one software encoder thread, H.264, AAC stereo
-and stripped input metadata. Both produced 36 frames and the same MP4 SHA-256,
+**Replay reference fixture.** Use the 36-frame [five-edit cut](layering.md#one-edit-with-three-intentions),
+FFmpeg n9.1-15, one software encoder thread, H.264 video, stereo AAC and stripped input metadata. For the
+reference inputs and runtime, the expected MP4 SHA-256 is
 `2c4d52c33fad5441372bae7af229b313c4fd4d4d8becd1930781d49c61bae95c`.
-Independent decodes also matched on YUV frames, PCM samples and frame timing. This checks one local runtime
-and one edit. Cross-machine identity and the proposed Dalcy replay command still need implementation tests.
+Verify file bytes, decoded YUV frames, PCM samples and frame timing independently. This digest is specific
+to the reference build, inputs and settings.
 
 ## 5. Compiling a render
 
@@ -331,8 +301,7 @@ and one edit. Cross-machine identity and the proposed Dalcy replay command still
 ### Per-clip chain
 
 Each media clip gets its own ffmpeg input, opened without `-ss`, so decoding starts at the first frame of the
-source. The chain converts the source to `output.fps` and then selects frames by number, which the measurements
-in section 1 showed to be exact. For a clip with `in: 1s`, `out: 4s` at 24 fps:
+source. The chain converts the source to `output.fps` and then selects frames by number. For a clip with `in: 1s`, `out: 4s` at 24 fps:
 
 ```
 [3:v] fps=24, trim=start_frame=24:end_frame=96, setpts=PTS-STARTPTS,
@@ -344,9 +313,8 @@ in section 1 showed to be exact. For a clip with `in: 1s`, `out: 4s` at 24 fps:
 
 `start_frame` is `in` times `output.fps`, counted from the first frame of the source. Decoding from the start
 costs time on long sources: a cut 30 minutes into a file decodes those 30 minutes first. Input seeking (`-ss`)
-would avoid that, but it moves the frame grid that `fps` builds when the source and output rates differ. Section 1
-shows a one-frame shift. Seeking comes back in a later task, when a real project needs it, and only together with
-a barcode test (section 6) that compares its frames with the decode-from-start result.
+can move the frame grid when the source and output rates differ. Enable seeking on long inputs only when a
+frame-by-frame barcode test matches the decode-from-start result (section 6).
 
 ### Per-track assembly
 
@@ -373,8 +341,7 @@ full-size stacked video in layer list order before draft scaling or encoding.
 
 `amix` divides every input by the number of inputs unless `normalize=0` is set. The loudness step runs only when
 `output.loudness` is set: dalcy renders the mix once with `loudnorm` in measure mode (audio only, fast), then
-passes the measured values into the real render. Both studies measured this two-pass method within 0.2 LU of
-target.
+passes the measured values into the final render. Check the result against the loudness tolerance in section 6.
 
 ### Keyframes into formulas
 
@@ -389,13 +356,12 @@ Each catalog entry records what `t` means for its filter, because it differs:
 
 - In a per-clip chain after `setpts=PTS-STARTPTS`, `t` is time from the clip's start.
 - In `overlay`, `t` is timeline time, so dalcy subtracts the clip's start.
-- In `drawbox`, `t` is the box's line thickness. The first study rendered an empty green screen because of this.
+- In `drawbox`, `t` is the box's line thickness.
 - Some filters evaluate their expressions once unless told otherwise: `scale` and `eq` need `eval=frame`, and
   `volume` needs `eval=frame`.
 
 An option that takes no expression but can change while running (flag `T` in `ffmpeg -h filter=<name>`, such as
-`colorchannelmixer` `aa` for opacity) is animated with `sendcmd` and its `[expr]` form, which the first study
-showed moves smoothly between keys. An option with neither gets a constant value only; `check` reports an animated
+`colorchannelmixer` `aa` for opacity) is animated with the `[expr]` form of `sendcmd`. An option with neither gets a constant value only; `check` reports an animated
 value for it as an error.
 
 Volume keys are written in dB and interpolated in dB, then converted: `volume=eval=frame:volume='pow(10,(<dB
@@ -419,11 +385,11 @@ and its test. The first version has these:
 | `audio_eq` | bands | `equalizer`, `highpass`, `lowpass` |
 | `denoise` | strength | `afftdn` |
 | `duck` (track) | key track, amount | `sidechaincompress` |
-| `filter` | raw ffmpeg filter text | inserted as written; see owner choice 6 |
+| `filter` | raw ffmpeg filter text | inserted as written with a validation warning |
 
 Qualifiers, power windows, keying, speed changes and stabilizing come after the first version (task list).
 
-### Rules learned from the studies
+### Filter constraints
 
 | ffmpeg behaviour | Compiler rule |
 |---|---|
@@ -434,16 +400,16 @@ Qualifiers, power windows, keying, speed changes and stabilizing come after the 
 | `scale`, `eq`, `volume` evaluate once by default | Always set `eval=frame` when a value is animated |
 | `amix` divides by the input count | Always `normalize=0` |
 | Mono sources upmix 3 dB quieter per side | `aformat=channel_layouts=stereo` in every clip chain, level checked in tests |
-| `-filter_complex_script` removed in 9.1 | Pass the graph with `-/filter_complex <file>` |
-| `find_rect` 9.1 changed defaults and reports wrong positions | Not used for tracking |
+| FFmpeg 9.1 graph-file argument | Pass the graph with `-/filter_complex <file>` |
+| `find_rect` can report incorrect positions | Not used for tracking |
 
-Each rule has a test in the compiler's test suite that renders a few frames and checks pixel values or levels.
+Test each compiler rule with a short render and check pixel values or audio levels.
 
 ### Size limits
 
-The measurement in section 1 puts one input at about 12 MB at 960x540. The first version renders in one ffmpeg
-run, and `check` warns above a clip count that task 1 sets by measuring 1080p sources. A later task renders long
-timelines in pieces: video in chunks of at most that many clips, cut where no transition crosses, audio in one
+The first version renders the whole timeline in one FFmpeg run. For sizing at 960×540, allow roughly 12 MB
+per input above process overhead. Set the `check` clip-count warning threshold from the task 1 measurements at
+1080p. A later task renders video in chunks of at most that many clips, cut where no transition crosses, audio in one
 pass (audio inputs are small), then joined without re-encoding the video. That task starts only when a real project reaches the limit.
 
 ## 6. How the AI sees and checks results
@@ -486,8 +452,7 @@ and writes JSON:
 | Loudness | `output.loudness` is set and the result is more than 1 LU away, or true peak is above -1 dB |
 
 `render` always writes `out.verify.json` and `out.sheet.png`. The agent's instructions (a short `AGENTS.md`
-section, written in task 3) tell it to read both after every render, because the studies found wrong pictures
-that exited 0 and passed every number.
+section, written in task 3) require it to inspect both artifacts. A render can pass every numeric check and still show the wrong shot.
 
 ### Test footage for dalcy itself
 
@@ -501,8 +466,8 @@ of different pitch per clip let tests find each clip's sound in the mix.
 
 | Need | First version | Later |
 |---|---|---|
-| Deciding the edit | the driving agent | owner choice 1 (`dalcy ask`) |
-| Words with times | none | `dalcy transcribe` runs whisper.cpp (owner choice 5), writes JSON; the agent cuts by words |
+| Deciding the edit | the driving agent | optional embedded agent (`dalcy ask`) |
+| Words with times | none | `dalcy transcribe` runs whisper.cpp, writes JSON; the agent cuts by words |
 | Scene cuts, silence | `scdet`, `silencedetect` (task 8) | |
 | Captions | `subtitles` filter from an SRT | SRT made from transcripts |
 | Tracking | none | external tracker writes per-frame positions to JSON; a parameter takes `keys: file.json` |
@@ -523,10 +488,8 @@ Every outside piece hands dalcy a file (JSON keys, a matte video, an audio file)
 
 ## 9. Code layout
 
-Go, one module `github.com/dalcyhq/dalcy`, one binary. Go fits: dalcy is a compiler from a data file to a command
-line plus process control, and needs no media library because ffmpeg runs as a separate process. The Python-only
-pieces the studies found (OpenTimelineIO, Whisper bindings, OpenCV) are outside the first version, and section 7
-calls them as separate programs.
+Dalcy builds one Go binary from the module `github.com/dalcyhq/dalcy`. FFmpeg runs as a separate process.
+External tools exchange files with the editor as described in section 7.
 
 | Package | Job |
 |---|---|
@@ -540,50 +503,19 @@ calls them as separate programs.
 
 Dependencies: `github.com/goccy/go-yaml` (strict decoding that reports line and column), the standard library
 for the rest, including the command line. dalcy finds ffmpeg on `PATH` or through `DALCY_FFMPEG`, and refuses a
-version older than the one it is tested with (owner choice 4).
+version older than its supported FFmpeg release.
 
-## 10. Owner choices
+## 10. First-version configuration
 
-1. **Who calls the AI model.**
-   - *External agent drives dalcy (recommended for now).* dalcy stays a plain tool with no API key, no network use
-     and no prompt code. Claude Code already reads files, runs commands and looks at images. It costs a separate
-     agent session to do AI editing.
-   - *dalcy calls the Claude API itself (`dalcy ask "cut a 30 s trailer"`).* An embedded agent can take the
-     owner’s request. It costs an API key, per-call spending, and prompt code to maintain inside dalcy.
-   - I recommend the first now, because the first five tasks need no model calls, and adding `dalcy ask` later
-     reuses every command unchanged.
-2. **Project file format.**
-   - *Keep YAML for the project (recommended).* The existing examples and comments survive. Agents submit
-     edits as typed JSON operations. The loader still needs strict handling of YAML types and indentation.
-   - *Use JSON for both.* One encoding simplifies parsing. It requires converting the project examples and
-     loses YAML comments. Either encoding needs the same edit semantics, validation and resolved change report.
-   - *TOML.* Good for flat settings, poor for long nested lists of clips and keys.
-3. **Time notation.**
-   - *Seconds and frames, `2.5s` / `60f` (recommended).* Agents compute in seconds; frames are exact.
-   - *Add timecode `00:00:02:12`.* Familiar to editors. It costs a third parser and drop-frame questions for
-     29.97 fps.
-4. **Supported ffmpeg version.**
-   - *9.1 only (recommended).* One version to test; it is installed at `~/.local/bin/ffmpeg`. It costs users of
-     distro packages (Ubuntu ships 6.1) a separate download.
-   - *Also 6.1.* Works with `apt install ffmpeg`. It costs a second graph-passing path
-     (`-filter_complex_script`), a different way to detect runtime options (`ffmpeg -filters` shows `C` in 6.1),
-     different `find_rect` defaults, and a second CI job.
-5. **Speech-to-text.**
-   - *whisper.cpp program, installed separately (recommended).* Runs on this machine's GPU, sends nothing out. It
-     costs an install step and a model download (hundreds of MB to a few GB, by model size).
-   - *ffmpeg's `whisper` filter.* One program fewer, but the installed 9.1 static build has it turned off
-     (`--disable-whisper`), so it needs a custom ffmpeg build.
-   - *A cloud speech API.* No install, and accurate. It sends the owner's audio to a third party and costs per
-     minute.
-6. **Raw ffmpeg filters in the project file (`filter: "hqdn3d=4"`).**
-   - *Allow, with a warning from `check` (recommended).* An agent that knows ffmpeg can use any of its filters
-     today. It costs checks: dalcy cannot know what the filter does, so `verify` treats it as unknown.
-   - *Catalog only.* Every effect is tested. It costs a code change for each new effect.
-7. **Real footage in the repository.**
-   - *Generated test clips only; real clips stay outside git (recommended).* The repository stays small and has no
-     licence notices to keep. The owner-visible demo in task 1 reads clips from a local folder.
-   - *Commit a few short Tears of Steel clips (CC BY 3.0, 2–5 MB each).* Anyone can run the demo after cloning. It
-     costs repository size and an attribution file.
+| Area | Design |
+|---|---|
+| Agent | An external agent operates the CLI. Dalcy requires no model API key or embedded prompt code. |
+| Project and commands | Strict YAML stores the project and its comments. The agent sends typed JSON operations and reads JSON results. |
+| Time | Accept seconds and project frames with explicit units, such as `2.5s` and `60f`. |
+| Runtime | Target FFmpeg and ffprobe 9.1. Pin the CI archive by URL and SHA-256. |
+| Transcription | Invoke a separately installed whisper.cpp and local model. Preserve the actual timed transcript for replay. |
+| Raw clip filters | Allow raw FFmpeg text with a warning from `check`. Treat the effect as unknown in `verify`. Picture layers use their own allowlist. |
+| Test media | Keep generated test clips in the repository. Read the attributed *Tears of Steel* demo shots from an external directory. |
 
 ## 11. Tasks
 
@@ -597,11 +529,9 @@ pass in CI.
    must show the expected source frame at every output frame, and each clip's tone must sit under its own
    frames. `examples/tos/edit.dalcy.yaml` names its three source files (`ship.mp4`, `celia.mp4`, `thom.mp4`,
    cut from Tears of Steel, © Blender Foundation, CC BY 3.0), their cut ranges (0.5–3.5 s, 1–4 s, 2–5 s) and the
-   attribution; the clips themselves stay in a local folder outside git (owner choice 7). CI downloads one
-   pinned static ffmpeg 9.1 archive that holds both `ffmpeg` and `ffprobe`, checked against a SHA-256 kept in
-   the repository; task 1 records the archive's URL, because the origin of the local 9.1 install is not written
-   down. *Owner sees:* `examples/tos/out.mp4`, three Tears of Steel shots cut together with their sound, plus
-   the `render.sh` that made it.
+   attribution. The clips stay outside git. CI downloads one static FFmpeg 9.1 archive containing both
+   `ffmpeg` and `ffprobe`. Record its URL and SHA-256 in the repository. *Owner sees:* the three-shot cut with
+   sound at `examples/tos/out.mp4` and its `render.sh`.
 2. **Eyes.** `still`, `sheet`, `graph`, `--range`, `--draft`. *Owner sees:* a labelled contact sheet of the task 1 edit,
    and a 3 s draft render with the time it took.
 3. **Checks.** `measure`, `verify`, `out.verify.json`, the `AGENTS.md` instructions for agents. *Owner sees:* a
@@ -614,7 +544,7 @@ pass in CI.
 6. **Keyframes.** Formula builder, `sendcmd` path, `transform`, `opacity`, `volume` keys, `fade_in/out`.
    *Owner sees:* a title that slides in and fades out, music that fades at the end.
 7. **Color and titles.** `color`, `curves`, `lut`, text clips, `scope`. *Owner sees:* a graded version beside
-   the ungraded one in one sheet. Add the [proposed layer format](layering.md#what-follows-an-edit) and
+   the ungraded one in one sheet. Add the [layer format](layering.md#what-follows-an-edit) and
    its validation to `check`, `graph`, `render`, `still` and `--range`. Render the shared grade and fixed corner
    over a dissolve. Compare both orders, inside/outside pixels, boundary frames, upper titles, unchanged audio
    and still/range agreement against a full render. Place rectangle edges inside draft pixels and compare the
