@@ -100,18 +100,9 @@ func checkImportDestination(tl *project.Timeline, dest, input string) error {
 }
 
 // writeFileAtomic writes data to a temporary file in file's directory, syncs it and renames it over file, so that a
-// failure at any step leaves an earlier file as it was. A new file gets mode 0666 less the umask; an existing file
-// keeps its own mode, so a private file is never made readable by others.
+// failure at any step leaves an earlier file as it was.
 func writeFileAtomic(file string, data []byte) error {
-	var f *os.File
-	var err error
-	for range 10 {
-		f, err = os.OpenFile(filepath.Join(filepath.Dir(file), fmt.Sprintf(".captions-%016x", rand.Uint64())),
-			os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o666)
-		if !errors.Is(err, os.ErrExist) {
-			break
-		}
-	}
+	f, err := createTemp(file)
 	if err != nil {
 		return err
 	}
@@ -120,11 +111,6 @@ func writeFileAtomic(file string, data []byte) error {
 	if err == nil {
 		err = f.Sync()
 	}
-	if err == nil {
-		if st, serr := os.Stat(file); serr == nil {
-			err = f.Chmod(st.Mode().Perm())
-		}
-	}
 	if cerr := f.Close(); err == nil {
 		err = cerr
 	}
@@ -132,4 +118,35 @@ func writeFileAtomic(file string, data []byte) error {
 		return err
 	}
 	return os.Rename(f.Name(), file)
+}
+
+// createTemp makes the temporary file for file with its final mode, before any text is written to it: the mode of
+// file when it exists, so that a private file is never made readable by others, else 0666 less the umask.
+func createTemp(file string) (*os.File, error) {
+	mode := os.FileMode(0o666)
+	st, serr := os.Stat(file)
+	if serr == nil {
+		mode = st.Mode().Perm()
+	}
+	var f *os.File
+	var err error
+	for range 10 {
+		f, err = os.OpenFile(filepath.Join(filepath.Dir(file), fmt.Sprintf(".captions-%016x", rand.Uint64())),
+			os.O_WRONLY|os.O_CREATE|os.O_EXCL, mode)
+		if !errors.Is(err, os.ErrExist) {
+			break
+		}
+	}
+	if err != nil {
+		return nil, err
+	}
+	// The umask can only narrow the mode the file was created with; an existing file's mode is applied exactly.
+	if serr == nil {
+		if err := f.Chmod(mode); err != nil {
+			_ = f.Close()
+			_ = os.Remove(f.Name())
+			return nil, err
+		}
+	}
+	return f, nil
 }
