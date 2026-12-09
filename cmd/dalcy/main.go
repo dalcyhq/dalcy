@@ -63,6 +63,8 @@ type app struct {
 	// base, ops and plan are edit's --base, --ops and --plan; plan also selects the candidate that check, graph,
 	// render, still, sheet and scope read.
 	base, ops, plan string
+	// planRevision is the revision the candidate of plan must have when it is loaded.
+	planRevision string
 	// origin is the directory of the original project while a plan's candidate is the project; it is empty otherwise.
 	origin string
 }
@@ -84,6 +86,17 @@ func (a *app) workDir() string {
 }
 
 func (a *app) previewDir() string { return filepath.Join(a.workDir(), "preview") }
+
+// depth is how many directories below dir the working directory is.
+func (a *app) depth() int { return strings.Count(filepath.ToSlash(a.workDir()), "/") + 1 }
+
+// fullOutput returns the file a full render writes: the project's own, or inside the plan's directory.
+func (a *app) fullOutput(tl *project.Timeline) string {
+	if a.plan != "" {
+		return filepath.Join(a.workDir(), filepath.Base(tl.Output.File))
+	}
+	return ""
+}
 
 // diagnostic is a project diagnostic, with the ffmpeg log details when ffmpeg failed.
 type diagnostic struct {

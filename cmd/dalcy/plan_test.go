@@ -2,6 +2,7 @@ package main_test
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"testing"
 
@@ -202,4 +203,83 @@ func TestPlanChanged(t *testing.T) {
 		require.Contains(t, string(res.stderr), "has changed")
 	}
 	require.Equal(t, 1, runDalcy(t, dir, "check", "--plan", "../../x", "--json").code)
+}
+
+// The saved command of a plan replays from any directory and writes inside the plan; graph shows the same output.
+func TestPlanReplay(t *testing.T) {
+	dir := planDir(t)
+	p := plan(t, dir, layerOp, cutOp)
+	var full struct {
+		Output string `json:"output"`
+		Script string `json:"script"`
+	}
+	runJSON(t, dir, &full, "render", "--plan", p.Plan)
+	want := decodeFrames(t, full.Output)
+	require.NoError(t, os.Remove(full.Output))
+
+	elsewhere := t.TempDir()
+	cmd := exec.CommandContext(t.Context(), "sh", full.Script)
+	cmd.Dir = elsewhere
+	cmd.Env = append(os.Environ(), "PATH="+filepath.Dir(ffmpegPath())+string(os.PathListSeparator)+os.Getenv("PATH"))
+	out, err := cmd.CombinedOutput()
+	require.NoError(t, err, string(out))
+	require.Equal(t, want, decodeFrames(t, full.Output))
+	require.NoFileExists(t, filepath.Join(dir, "out.mp4"))
+
+	var g struct {
+		Command []string `json:"command"`
+	}
+	runJSON(t, dir, &g, "graph", "--plan", p.Plan)
+	require.Equal(t, filepath.Join(".dalcy", "plans", p.Plan, "out.mp4"), g.Command[len(g.Command)-1])
+}
+
+// A retry that fails leaves a plan made earlier as it was.
+func TestPlanRetryKeepsPlan(t *testing.T) {
+	dir := planDir(t)
+	p := plan(t, dir, layerOp, cutOp)
+	files := filepath.Join(dir, ".dalcy", "plans", p.Plan)
+	before := read(t, filepath.Join(files, "edit.dalcy.yaml")) + read(t, filepath.Join(files, "plan.json"))
+
+	require.NoError(t, os.Rename(filepath.Join(dir, "shot.mov"), filepath.Join(dir, "gone.mov")))
+	res := runDalcy(t, dir, "edit", "plan", "--base", p.Base, "--ops", "ops.json", "--json")
+	require.Equal(t, 1, res.code)
+	require.Equal(t, before, read(t, filepath.Join(files, "edit.dalcy.yaml"))+read(t, filepath.Join(files, "plan.json")))
+	entries, err := os.ReadDir(filepath.Join(dir, ".dalcy", "plans"))
+	require.NoError(t, err)
+	require.Len(t, entries, 1, "no scratch directory is left")
+}
+
+// A project whose top level is a flow mapping is refused; an `ops` list in flow style is extended and the keys after
+// it stay.
+func TestPlanYAMLFormats(t *testing.T) {
+	dir := planDir(t)
+	flow := `{dalcy: 1, output: {file: out.mp4, size: 64x48, fps: 24}, media: {shot: shot.mov}, ops: [],
+  tracks: [{name: main, kind: video, clips: [{media: shot, in: 0s, out: 40s}]}]}`
+	writeProject(t, dir, "flow.dalcy.yaml", flow)
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "ops.json"), []byte("["+cutOp+"]"), 0o644))
+	var c checked
+	runJSON(t, dir, &c, "check", "-p", "flow.dalcy.yaml")
+	res := runDalcy(t, dir, "edit", "plan", "-p", "flow.dalcy.yaml", "--base", c.Revision, "--ops", "ops.json", "--json")
+	require.Equal(t, 1, res.code)
+	require.Contains(t, string(res.stderr), "block mapping")
+	require.NoDirExists(t, filepath.Join(dir, ".dalcy", "plans"))
+
+	writeProject(t, dir, "seq.dalcy.yaml", `dalcy: 1
+ops: [{op: range.cut, from: 1s, to: 2s}]
+output: {file: out.mp4, size: 64x48, fps: 24}
+media: {shot: shot.mov}
+tracks:
+  - {name: main, kind: video, clips: [{media: shot, in: 0s, out: 40s}]}
+`)
+	runJSON(t, dir, &c, "check", "-p", "seq.dalcy.yaml")
+	var p planned
+	runJSON(t, dir, &p, "edit", "plan", "-p", "seq.dalcy.yaml", "--base", c.Revision, "--ops", "ops.json")
+	require.Equal(t, "applied", func() string {
+		var a applied
+		runJSON(t, dir, &a, "edit", "apply", "-p", "seq.dalcy.yaml", "--plan", p.Plan)
+		return a.Status
+	}())
+	runJSON(t, dir, &c, "check", "-p", "seq.dalcy.yaml")
+	require.Len(t, c.Steps, 2)
+	require.Contains(t, read(t, filepath.Join(dir, "seq.dalcy.yaml")), "tracks:")
 }

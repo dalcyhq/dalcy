@@ -82,6 +82,9 @@ func (a *app) load(ctx context.Context) (*ffmpeg.Tools, *project.Timeline, []pro
 		}
 		return nil, nil, nil, a.report(exitProject, out)
 	}
+	if a.planRevision != "" && tl.Revision != a.planRevision {
+		return nil, nil, nil, a.fail(exitProject, "plan", fmt.Errorf("the candidate of plan %s has changed since it was planned", a.plan))
+	}
 	if ds == nil {
 		ds = []project.Diagnostic{}
 	}
@@ -95,9 +98,7 @@ func (a *app) check(ctx context.Context) int {
 	}
 	if a.json {
 		res := checkResult{Project: a.project, FPS: tl.FPS, Width: tl.Width, Height: tl.Height, Frames: tl.Frames(), Diagnostics: ds}
-		if data, err := os.ReadFile(a.project); err == nil {
-			res.Revision = project.Revision(data)
-		}
+		res.Revision = tl.Revision
 		res.Steps = planSteps(tl, 0)
 		for i, t := range tl.Tracks {
 			for _, c := range t.Clips {
@@ -138,10 +139,8 @@ func (a *app) render(ctx context.Context) int {
 	graphName := filepath.Join(a.workDir(), "graph.txt")
 	logName := filepath.Join(a.workDir(), "ffmpeg.log")
 	scriptName := filepath.Join(a.workDir(), "render.sh")
-	if a.plan != "" {
-		// A plan's full render goes beside its candidate, not over the project's own output.
-		opts.Output = filepath.Join(a.workDir(), filepath.Base(tl.Output.File))
-	}
+	// A plan's full render goes beside its candidate, not over the project's own output.
+	opts.Output = a.fullOutput(tl)
 	if a.span != "" || a.draft {
 		name := "draft"
 		if a.span != "" {
@@ -190,7 +189,7 @@ func (a *app) render(ctx context.Context) int {
 		return a.fail(exitProject, "write", err)
 	}
 	if res.Script != "" {
-		if err := os.WriteFile(res.Script, []byte(plan.Script(tools.FFmpeg)), 0o755); err != nil {
+		if err := os.WriteFile(res.Script, []byte(plan.Script(tools.FFmpeg, a.depth())), 0o755); err != nil {
 			return a.fail(exitProject, "write", fmt.Errorf("failed to write the render script: %w", err))
 		}
 	}

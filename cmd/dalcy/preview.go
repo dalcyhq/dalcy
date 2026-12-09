@@ -54,7 +54,7 @@ func (a *app) graph(ctx context.Context) int {
 		return code
 	}
 	graphName := filepath.Join(a.workDir(), "graph.txt")
-	plan, err := compile.Build(tl, graphName, compile.Options{})
+	plan, err := compile.Build(tl, graphName, compile.Options{Output: a.fullOutput(tl)})
 	if err != nil {
 		return a.fail(exitProject, "compile", err)
 	}
@@ -62,7 +62,7 @@ func (a *app) graph(ctx context.Context) int {
 		return a.emit(graphResult{Command: append([]string{tools.FFmpeg}, plan.Args...), Graph: plan.Graph, Diagnostics: ds})
 	}
 	a.warn(ds)
-	fmt.Fprintf(a.stdout, "%s\n# %s\n%s", plan.Script(tools.FFmpeg), graphName, plan.Graph)
+	fmt.Fprintf(a.stdout, "%s\n# %s\n%s", plan.Script(tools.FFmpeg, a.depth()), graphName, plan.Graph)
 	return exitOK
 }
 

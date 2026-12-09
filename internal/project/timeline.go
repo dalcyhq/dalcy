@@ -41,6 +41,8 @@ type Timeline struct {
 	AudioRate int
 	Output    ResolvedOutput
 	Tracks    []*PlacedTrack
+	// Revision names the bytes of the project file this timeline was read from.
+	Revision string
 	// Steps are the project's ops, in order. Tracks describe the program before them.
 	Steps []Step
 }
@@ -182,6 +184,7 @@ func LoadIn(ctx context.Context, path, dir string, prober Prober) (*Timeline, []
 	r := &resolver{ctx: ctx, prober: prober, file: f, d: &diag{src: src}, dir: dir,
 		media: map[string]*ffmpeg.MediaInfo{}, reported: map[string]struct{}{}}
 	tl := r.resolve(path)
+	tl.Revision = Revision(data)
 	if HasErrors(r.d.out) {
 		return nil, r.d.out, nil
 	}

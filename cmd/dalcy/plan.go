@@ -61,35 +61,35 @@ func (a *app) planPath(id string) (string, error) {
 }
 
 // readPlan reads a plan and checks that its candidate is the one that was planned.
-func (a *app) readPlan(id string) (planFile, string, error) {
-	var meta planFile
+func (a *app) readPlan(id string) (meta planFile, file string, candidate []byte, err error) {
 	dir, err := a.planPath(id)
 	if err != nil {
-		return meta, "", err
+		return meta, "", nil, err
 	}
 	data, err := os.ReadFile(filepath.Join(dir, "plan.json"))
 	if err != nil {
-		return meta, "", fmt.Errorf("there is no plan %s: %w", id, err)
+		return meta, "", nil, fmt.Errorf("there is no plan %s: %w", id, err)
 	}
 	if err := json.Unmarshal(data, &meta); err != nil {
-		return meta, "", fmt.Errorf("plan %s is unreadable: %w", id, err)
+		return meta, "", nil, fmt.Errorf("plan %s is unreadable: %w", id, err)
 	}
-	file := filepath.Join(dir, "edit.dalcy.yaml")
-	candidate, err := os.ReadFile(file)
+	file = filepath.Join(dir, "edit.dalcy.yaml")
+	candidate, err = os.ReadFile(file)
 	if err != nil || project.Revision(candidate) != meta.Candidate {
-		return meta, "", fmt.Errorf("the candidate of plan %s has changed since it was planned", id)
+		return meta, "", nil, fmt.Errorf("the candidate of plan %s has changed since it was planned", id)
 	}
-	return meta, file, nil
+	return meta, file, candidate, nil
 }
 
 // usePlan points the commands at the candidate of plan a.plan. Its media are read beside the original project, and
 // everything written goes into the plan's directory.
 func (a *app) usePlan() error {
-	_, file, err := a.readPlan(a.plan)
+	meta, file, _, err := a.readPlan(a.plan)
 	if err != nil {
 		return err
 	}
-	a.origin, a.project = filepath.Dir(a.project), file
+	// The candidate is read again when it is loaded, and must still be what was checked.
+	a.origin, a.project, a.planRevision = filepath.Dir(a.project), file, meta.Candidate
 	return nil
 }
 
@@ -133,19 +133,27 @@ func (a *app) editPlan(ctx context.Context) int {
 	rev := project.Revision(candidate)
 	id := project.PlanID(base, rev)
 	dir, _ := a.planPath(id)
-	if err := writeAll(dir, map[string][]byte{"edit.dalcy.yaml": candidate}); err != nil {
+	// The candidate is checked in a scratch directory and published only when it is sound, so that a failed retry
+	// leaves a plan already made as it was.
+	scratch := dir + ".new"
+	_ = os.RemoveAll(scratch)
+	defer func() { _ = os.RemoveAll(scratch) }()
+	meta, _ := json.Marshal(planFile{ID: id, Base: base, Candidate: rev})
+	if err := writeAll(scratch, map[string][]byte{"edit.dalcy.yaml": candidate, "plan.json": meta}); err != nil {
 		return a.fail(exitProject, "write", err)
 	}
-	a.origin, a.project = filepath.Dir(a.project), filepath.Join(dir, "edit.dalcy.yaml")
+	a.origin, a.project = filepath.Dir(a.project), filepath.Join(scratch, "edit.dalcy.yaml")
 	_, tl, ds, code := a.load(ctx)
 	if tl == nil {
-		// A plan with a wrong step is not kept.
-		_ = os.RemoveAll(dir)
 		return code
 	}
-	meta, _ := json.Marshal(planFile{ID: id, Base: base, Candidate: rev})
-	if err := writeAll(dir, map[string][]byte{"plan.json": meta}); err != nil {
-		return a.fail(exitProject, "write", err)
+	if _, err := os.Stat(dir); err != nil {
+		if err := os.Rename(scratch, dir); err != nil {
+			return a.fail(exitProject, "write", err)
+		}
+	}
+	for i := range ds {
+		ds[i].File = filepath.Join(dir, "edit.dalcy.yaml")
 	}
 	res := planResult{Plan: id, Base: base, Candidate: rev, Frames: tl.Frames(), Diagnostics: ds}
 	res.Steps = planSteps(tl, len(tl.Steps)-len(add))
@@ -161,7 +169,7 @@ func (a *app) editPlan(ctx context.Context) int {
 }
 
 func (a *app) editApply() int {
-	meta, file, err := a.readPlan(a.plan)
+	meta, _, candidate, err := a.readPlan(a.plan)
 	if err != nil {
 		return a.fail(exitProject, "plan", err)
 	}
@@ -186,10 +194,6 @@ func (a *app) editApply() int {
 	case meta.Candidate:
 		status = "already_applied"
 	case meta.Base:
-		candidate, err := os.ReadFile(file)
-		if err != nil {
-			return a.fail(exitProject, "write", err)
-		}
 		if err := replaceFile(a.project, candidate); err != nil {
 			return a.fail(exitProject, "write", err)
 		}

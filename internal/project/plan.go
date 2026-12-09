@@ -3,6 +3,7 @@ package project
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -33,6 +34,11 @@ func AppendOps(src []byte, add []Op) ([]byte, error) {
 		return nil, err
 	}
 
+	if len(tree.Docs) > 0 {
+		if m, ok := tree.Docs[0].Body.(*ast.MappingNode); ok && m.IsFlowStyle {
+			return nil, errors.New("the project's top level is a flow mapping ({...}); write it as a block mapping to use edit plan")
+		}
+	}
 	lines := strings.SplitAfter(string(src), "\n")
 	first, last := len(lines), len(lines) // the lines of the old `ops` entry are [first, last)
 	if len(tree.Docs) > 0 {
