@@ -50,6 +50,16 @@ type VideoStream struct {
 	TickDen int64 `json:"tick_den,omitempty"`
 	// StartTime is the timestamp of the first frame, in seconds.
 	StartTime float64 `json:"start_s,omitempty"`
+	// PixFmt is the pixel format, such as yuv420p.
+	PixFmt string `json:"pix_fmt,omitempty"`
+}
+
+// HasAlpha reports whether the pixel format carries an alpha channel.
+func (v *VideoStream) HasAlpha() bool {
+	f := v.PixFmt
+	return strings.HasPrefix(f, "yuva") || strings.HasPrefix(f, "gbrap") || strings.HasPrefix(f, "ya") ||
+		strings.HasPrefix(f, "argb") || strings.HasPrefix(f, "abgr") || strings.HasPrefix(f, "rgba") ||
+		strings.HasPrefix(f, "bgra") || strings.HasPrefix(f, "pal8")
 }
 
 // AudioStream describes the first audio stream of a file.
@@ -99,7 +109,7 @@ func roundRatio(a, b int64) int {
 }
 
 // cacheVersion changes when Probe describes a file differently, so that older cache entries are not used.
-const cacheVersion = 5
+const cacheVersion = 6
 
 // Prober reads media files with ffprobe and keeps the results in an optional cache directory, keyed by absolute
 // path, size and modification time.
@@ -269,6 +279,7 @@ type probeOutput struct {
 		Width       int    `json:"width"`
 		Height      int    `json:"height"`
 		RFrameRate  string `json:"r_frame_rate"`
+		PixFmt      string `json:"pix_fmt"`
 		TimeBase    string `json:"time_base"`
 		Disposition struct {
 			AttachedPic int `json:"attached_pic"`
@@ -304,7 +315,7 @@ func parseProbe(path string, b []byte) (*MediaInfo, error) {
 			info.Video = &VideoStream{
 				Codec: s.CodecName, Width: s.Width, Height: s.Height,
 				RateNum: num, RateDen: den, Frames: frames, Duration: parseFloat(s.Duration),
-				StartTime: parseFloat(s.StartTime),
+				StartTime: parseFloat(s.StartTime), PixFmt: s.PixFmt,
 			}
 			tickNum, tickDen := parseRate(s.TimeBase)
 			info.Video.TickNum, info.Video.TickDen = int64(tickNum), int64(tickDen)

@@ -130,9 +130,18 @@ type PlacedClip struct {
 	// Volume is the level of that sound in dB; empty leaves it as it is.
 	Volume Curve
 	Effects
+	// Analysis is the stabilizing analysis of the clip, set by the command that ran it before the clip is compiled.
+	Analysis *Analysis
 	// SoundOffset is the time in the media file, in seconds from its start, of the clip's source time zero. On a
 	// video track source times count from the first picture; on an audio track, from the first sample.
 	SoundOffset float64
+}
+
+// Analysis is the result of the first pass of stabilizing: a motion file whose name and SHA-256 follow its content.
+type Analysis struct {
+	// File is relative to Timeline.Dir.
+	File   string
+	SHA256 string
 }
 
 // Length returns the clip length in frames.
@@ -386,6 +395,9 @@ func (r *resolver) resolveTracks(tl *Timeline) {
 			clips += len(t.Clips)
 			placed[i] = r.placeTrack(tl, p, t, ids)
 			tl.Tracks = append(tl.Tracks, placed[i])
+			if i > 0 {
+				r.noUpperStabilize(p, t, placed[i])
+			}
 		}
 	}
 	r.ducks(tl, tp, placed)
@@ -834,6 +846,22 @@ func (r *resolver) ducks(tl *Timeline, tp fieldPath, placed []*PlacedTrack) {
 		default:
 			placed[i].Duck = &PlacedDuck{Key: slices.Index(tl.Tracks, placed[key]), Amount: d.Amount,
 				Attack: cmp.Or(d.Attack, 20), Release: cmp.Or(d.Release, 400)}
+		}
+	}
+}
+
+// noUpperStabilize refuses stabilize on a clip of an upper track: its picture is composed over transparency, and
+// stabilizing works on opaque video only.
+func (r *resolver) noUpperStabilize(tp fieldPath, t Track, pt *PlacedTrack) {
+	for _, c := range pt.Clips {
+		if c.Stabilize == nil {
+			continue
+		}
+		for j, raw := range t.Clips {
+			if raw.ID == c.ID && c.Path == tp.child("clips").index(j).String() {
+				r.d.errorf(CodeEffect, tp.child("clips").index(j).child("effects"),
+					"clip %s is on an upper track; stabilize works on opaque video on the first track only", c.Name())
+			}
 		}
 	}
 }

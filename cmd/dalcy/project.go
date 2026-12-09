@@ -144,6 +144,9 @@ func (a *app) render(ctx context.Context) int {
 		return code
 	}
 
+	if code := a.stabilize(ctx, tools, tl); code != exitOK {
+		return code
+	}
 	var opts compile.Options
 	// ffmpeg runs in the project directory, so these names are relative to it.
 	graphName := filepath.Join(a.workDir(), "graph.txt")
