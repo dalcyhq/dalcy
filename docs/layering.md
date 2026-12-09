@@ -1,13 +1,18 @@
 # Layered effects through timeline edits
 
-Use clip effects for corrections to one shot. Add an ordered top-level `layers` list for effects on the finished
-picture. Give each layer a start and an exclusive end. Write a time to pin an end to the program clock, or name a
-clip edge to make it follow an edit. A layer without ends covers every video frame. A rectangle selects pixels
-on the full-size canvas before draft scaling and encoding.
+**Revised for an agent as the sole operator.** The owner describes the result and watches it. The agent
+should submit edits by ID, inspect what they would change, and apply the exact project it previewed. A split
+can leave perfectly valid YAML that ends a grade six frames early. Syntax validation alone misses that mistake.
+
+Keep a declarative project with clip effects and ordered picture layers. Store clip edges and clock times
+because a fresh agent can recover why a layer follows a shot or stays fixed. Change the editing interface:
+one batch of named operations, a resolved before/after report, and an inspectable candidate. Ship that path
+with the first shared layer. YAML is storage; JSON carries commands and results. Only the agent operates either.
 
 **Proposal for review.** The three file formats below are alternatives. Only the first is proposed for implementation.
-For file syntax, see *Three ways to write the edit*. For editing rules, see *What follows an edit*. For verification,
-see *The render check*. The changes to the roadmap are in [the main design](design.md#11-tasks).
+For the operator contract, see [How an agent makes the edit](#how-an-agent-makes-the-edit).
+For the competing file formats, see [Three ways to write the edit](#three-ways-to-write-the-edit).
+For measured pixel results, see [The render check](#the-render-check). The roadmap is in [the main design](design.md#11-tasks).
 
 ## One edit with three intentions
 
@@ -44,6 +49,19 @@ Make five edits in order. All ranges in the table are timeline frames, start inc
 | Shorten B’s incoming dissolve from four frames to two | [0,10) | [0,28) | [12,18) | X/B [16,18) | 36 |
 
 ## Three ways to write the edit
+
+Consider the agent’s next session, starting with only the saved project and the owner’s request.
+
+| Representation | What the agent can discover | What can go wrong on this edit |
+|---|---|---|
+| Clip edges and clock times | The scene ends with B. The corner’s end is a clock cue. | A split can leave a valid reference on the wrong half. The split operation must transfer that reference and report it. |
+| Timed adjustment tracks | Track height says which titles escape the grade. A ripple operation can maintain all numeric ranges. | A saved end at frame 24 gives no reason why the end coincided with B. An independent agent cannot infer where to retarget it after a move. |
+| Compound clip | Group membership says exactly which shots to move and grade together. | Inserting X beside the group or inside it can give the same timeline and different pixels. Crossing spans need additional scopes. |
+
+An operation log is also a plausible project format for an agent. It records that B was split, but a new
+reader must replay every prior operation with the original semantics just to find the current picture.
+Use operations as the input to one edit. Persist their resolved intent in the current project. Revisit
+adjustment tracks if the owner needs to exclude higher titles, and groups if the owner needs to move scenes as units.
 
 ### 1. Refer to clip edges from a layer
 
@@ -230,6 +248,123 @@ the outer corner keeps its times. Moving B outside the group removes its grade. 
 its contents together. Scopes that cross group boundaries require splitting groups or adding an outer timed
 effect. Nesting also adds a second clock to diagnostics and edit commands.
 
+## How an agent makes the edit
+
+### Identify the requested picture
+
+“Grade the whole conversation, including cutaways” means two clip edges. “Correct just these two cameras”
+means clip-local corrections. “Keep the cue at frame 12” means a clock time. If the request leaves two visibly
+different readings, the agent can show two stills and ask which picture the owner wants. The owner need never
+identify a clip ID or choose a file format.
+
+Read `dalcy check --json` first. On success it returns the project revision (SHA-256 of the exact YAML bytes),
+fps, video end, clips in track order with source and placed ranges, transitions with both participants and
+overlap frames, and layers in execution order with written endpoints, resolved frames, rectangle and effects.
+All reported ranges are integer project frames with exclusive ends. Arrays preserve order. Use clip instance
+and layer IDs for every write. A path or line number locates a diagnostic only. Generate IDs for new clips in
+`init`; an older unnamed clip still plays. For those files, plan a single `assign_ids` operation that fills
+missing IDs in file order with the lowest unused `clip-N` (N starts at 1), reports each path/ID pair, and
+leaves placement and references intact. Re-read the accepted project before issuing operations on those IDs.
+
+### Plan five edits in one request
+
+Proposed CLI: `dalcy edit plan --base REV --ops edits.json --json`. Supply the revision from `check`.
+The file below is the whole operation list for the worked example. Each operation sees the result of the
+previous one. Insertion names a neighbor on the same track; split takes a source boundary on the project
+frame grid and a new, unused ID. A track selector must match exactly one track. Reject unknown operations,
+fields, reused IDs and ambiguous destinations. `clip.set` replaces only named editable fields of a clip,
+preserving its ID and omitted fields.
+
+```json
+[
+  {"op":"clip.insert","track":"main","before":"b","clip":{"id":"x","media":"hand","in":"0f","out":"8f"}},
+  {"op":"clip.remove","id":"intro"},
+  {"op":"clip.split","id":"b","source_at":"6f","right_id":"b2"},
+  {"op":"clip.set","id":"a","fields":{"out":"10f"}},
+  {"op":"clip.set","id":"b","fields":{"transition":{"kind":"dissolve","length":"2f"}}}
+]
+```
+
+The command owns placement, reference rewrites and validation. Preserve YAML comments and unaffected list order
+when serializing a candidate. Insert and remove ripple through unpinned clips.
+Move by instance ID and destination track/neighbor. Reuse `clip.set` for supported clip parameters; reject speed
+until retiming is implemented. Use `layer.put` with a complete layer record to create or replace it (append new,
+preserve position on replacement), `layer.move` with a neighbor ID to change its order, and `layer.remove` by ID.
+For example, deleting B while preserving a grade requires an explicit replacement end in the same batch.
+Resolve and validate the final candidate before publishing the plan, so a batch can repair a reference it breaks.
+Check operation targets, new IDs and split boundaries at the operation that needs them.
+
+### Inspect the change, including valid surprises
+
+A successful plan returns a plan ID, base and candidate revisions, and a difference between the two resolved
+projects. Report added, removed and changed IDs, source cuts, track/list order, written and resolved endpoints,
+effect parameters, rectangles, transitions and video end. For each affected layer, report the before/after
+intersections of its span with placed video clips, including track and interval. These are scheduled inputs;
+an opaque upper track can hide one. Include a layer when those inputs change even if its own YAML and bounds
+are identical. A move or order change can affect overlapping objects with unchanged bounds. Preserve both
+orders in the report. All diagnostics have stable codes and object IDs where available.
+
+For this batch the agent should see `scene.to` move from B’s end to B2’s end, the scene change from [4,24)
+to [0,28), and the dissolve change from A/B [12,16) to X/B [16,18). The corner stays [12,18).
+Under the corner, A [12,16) and B [12,18) become X [12,18) and B [16,18). Those changed shots are grounds
+for inspection even though the corner passes validation. Compare the report to the requested picture.
+
+For example, this entry in the plan’s `changes.layers` array gives an agent the evidence for inspecting
+the fixed cue. The report includes input IDs, track and frame ranges on both sides of the edit:
+
+```json
+{"id":"corner",
+ "before":{"frames":[12,18],"inputs":[{"track":"main","id":"a","frames":[12,16]},{"track":"main","id":"b","frames":[12,18]}]},
+ "after":{"frames":[12,18],"inputs":[{"track":"main","id":"x","frames":[12,18]},{"track":"main","id":"b","frames":[16,18]}]}}
+```
+
+A rejected plan produces no applicable plan and exits 1. Example diagnostic from removing B alone in the
+original cut (the array index in `op` is zero-based):
+
+```json
+{"code":"missing_anchor","layer_id":"scene","path":"layers[0].to.clip","clip_id":"b","op":0}
+```
+
+Return all final-state diagnostics with path and YAML line where available. Omit `op` if the failure cannot
+be attributed to one operation. On a missing anchor, inspect B’s prior placement and the owner’s scope.
+Retarget or remove the layer explicitly, then plan again from the live revision. A reversed span reports both
+resolved frames. A stale base reports the current revision and requires reading and replanning.
+
+### View and accept the candidate
+
+The plan saves immutable candidate bytes under `.dalcy/plans/` alongside their digest, the base revision and
+project identity. Commands taking `--plan PLAN` verify that digest and resolve media relative to the original
+project. Give each preview invocation its own directory under the plan for all outputs, including a draft,
+full encode, graph, sheet and verify report. Override the live output destination even when it is absolute.
+Return the candidate revision and artifact paths in JSON. Inspect the final
+candidate with these proposed commands, substituting the returned plan ID:
+
+```sh
+dalcy still --plan PLAN --at 12f --without corner --json
+dalcy still --plan PLAN --at 12f --json
+dalcy render --plan PLAN --range 11f-19f --draft --json
+dalcy render --plan PLAN --json
+```
+
+Preserve distinct paths for the two stills. Compare frames 11/12 and 17/18 for the fixed cue, 15/16 for the
+incoming dissolve and 27/28 for the grade end. Use the bypassed still to isolate the corner and play the draft
+for the transition. Read the full render’s verify JSON and sheet. A valid graph and frame count can accompany
+the wrong shot, grade order or region. If the picture is wrong, discard the plan and revise the operations.
+
+`dalcy edit apply --plan PLAN --json` verifies project identity and the candidate digest, then compares the
+live project bytes with the plan’s base digest under the same exclusive writer lock used by every Dalcy edit.
+Atomically replace the project with the inspected candidate only on a base match. If the live bytes already
+match the candidate, return success with `already_applied`; otherwise a base mismatch returns `stale_base`
+without a write. Apply promotes the YAML only. The agent can present the inspected candidate render to the
+owner or render the accepted project to its configured output. This assumes the same input media across
+preview and delivery. The operation list, revisions, reports and previews are outside the project schema.
+
+Task 7 should exercise this path with real commands: start from the original project, feed the plan ID into
+still and render, inspect their outputs, apply, reload and compare to the edited project above. Test a valid
+split losing its end reference in a deliberately incorrect candidate, a rejected dangling reference, and two
+plans from one base. Require the correct split report, a stale-plan rejection and a harmless retry after success.
+These are acceptance tests for the proposed interface; the measured renders below exercised the filter graph.
+
 ## What follows an edit
 
 For the proposed `layers`, resolve tracks and transitions first. Then resolve endpoints to integer frames on
@@ -320,8 +455,8 @@ the output canvas. Report both resolved frames for a reversed or collapsed inter
 of the bad field. For an interval beyond the picture, include the requested range and `video_end`.
 An unresolved `layers[0].to.clip` names the missing ID in the diagnostic.
 
-A command that removes a referenced clip lists each dependent layer and endpoint. The user can retarget the
-endpoint or remove its layer in the same project edit. Validate the resulting file before replacing the old one;
+A command that removes a referenced clip lists each dependent layer and endpoint. The agent can retarget the
+endpoint or remove its layer in the same batch. Validate the resulting file before replacing the old one;
 a rejected trim, move, deletion or split leaves the original file intact. Do the same if a shorter picture would
 leave a fixed endpoint past the end. Direct file edits use the same validation through `dalcy check`.
 `still --without scene` skips just that layer; `--without a` skips A’s clip effects and still renders both layers.
@@ -347,6 +482,11 @@ In the edited graph these values are `0.083333333` and `0.666666667`; the scene 
 Use the three statements above and map the output to raw `yuv444p`. The study’s source files stay outside git.
 The product reader, edit commands, multitrack/range parity and audio remain implementation tests in the roadmap.
 
+A separate scratch reader consumed the documented JSON batch and reached the expected scene bounds after
+each of the five edits. Its resulting project matched the edited YAML snapshot and fed the capped renderer.
+All 331,776 samples matched again. Changing only the scene end from B2 back to B preserved the 36-frame
+duration and changed exactly frames 22–27. This is the visual failure the agent’s split check needs to catch.
+
 Two capped FFmpeg checks cover the preview and duration boundaries:
 
 - On a 4 × 4 neutral 4:4:4 frame at luma 96, apply contrast 0.5 to columns 1 and 2, then area-scale to 2 × 2.
@@ -357,9 +497,10 @@ Two capped FFmpeg checks cover the preview and duration boundaries:
 
 ## Choices for the owner
 
-1. **How should a grade follow an edit?** Use clip edges plus clock times so a hand edit to trim or order needs
-   no time updates. A split requires rewriting references to the old end. Adjustment tracks can spare titles
-   but need coordinated ripple writes. Compounds move members together but complicate grades across groups.
+1. **How should an agent carry the owner’s intent into the next session?** Store clip edges or clock times and
+   apply named operations to that state. The next agent can recover the intended anchor from the project alone.
+   Implementing plan, inspection and apply costs more than accepting raw YAML writes. A raw write can pass
+   validation while shortening a grade on split. Numeric adjustment tracks and compound clips have the tradeoffs above.
 2. **What can a layer affect initially?** Start with the final picture, scalar color and one hard rectangle.
    Two graph paths cover the worked edit. Titles in the span also change. Interleaved adjustment tracks and
    animated regions would add title control and moving windows at the cost of track selection and animation clocks.

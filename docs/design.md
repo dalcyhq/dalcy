@@ -2,13 +2,16 @@
 
 Status: proposal, 2026-12-09. No product code exists yet.
 
+The owner has chosen agents as the sole operators. The owner describes an edit and views the result.
+To catch changes that pass validation but alter the wrong frames, the proposal now ships edit planning,
+visual inspection and guarded application with the first shared video layers.
+
 ## Summary
 
 dalcy is a command-line video editor written in Go. The timeline lives in a YAML project file. `dalcy render`
 compiles that file into one ffmpeg command, runs it, and then checks the output: it measures duration, frame count,
-black frames, silence and loudness, and writes a contact sheet of stills. An AI agent edits the project file, runs
-the commands, reads their JSON output and looks at the stills. A person at a shell runs the same commands and reads
-the text output.
+black frames, silence and loudness, and writes a contact sheet of stills. An AI agent runs the commands, reads
+their JSON output, inspects the stills and presents the cut to the owner.
 
 The first version calls no AI model itself. The agent that drives it (Claude Code or another) does the deciding;
 dalcy gives it a timeline it can write as text, a renderer, and eyes. Speech-to-text comes in a later task through
@@ -64,21 +67,17 @@ The agent works in a loop:
 
 1. Look at the raw footage: `dalcy probe` for size, rate and length, `dalcy sheet` for a grid of stills,
    `dalcy scenes` and `dalcy silence` for cut points, later `dalcy transcribe` for words with times.
-2. Write or change `edit.dalcy.yaml`.
+2. Create a declarative project from the request. From task 7, change an existing edit through the
+   [agent editing interface](layering.md#how-an-agent-makes-the-edit).
 3. `dalcy check`: fix every reported problem. Each problem names its place in the file
    (`tracks[0].clips[2].out`) and the line number.
 4. `dalcy still --at 12.5s` or `dalcy render --range 10s-15s --draft` to look at one spot cheaply.
 5. `dalcy render`: full render plus checks. Read `out.verify.json` and open `out.sheet.png`.
-6. Repeat until the checks pass and the sheet shows what was asked.
+6. Revise a candidate that misses the request. From task 7, apply the inspected candidate. Show the owner the render.
 
-Every command takes `--json` and then prints one JSON object on stdout. Errors go to stderr as JSON too. Stills
-are PNG files, which the agent opens with its own image reader.
-
-### A person at a shell
-
-The same commands without `--json` print short text. The person edits the YAML in any editor, runs
-`dalcy render`, and plays `out.mp4` in any player. `dalcy graph` prints the ffmpeg command and graph, so a person
-can see, change and rerun exactly what dalcy would run.
+With `--json`, success returns one object on stdout. Failure returns one object containing a diagnostics array
+on stderr and a nonzero exit code. Media commands return paths to their artifacts. The agent opens PNGs with
+its image reader. The owner can compare two previews when a creative choice needs clarification.
 
 ### What dalcy does not do in the first version
 
@@ -185,8 +184,9 @@ tracks:
 - **Fitting.** A source whose size differs from `output.size` is scaled to fit inside it and centred, with black
   bars on the first track and transparent bars on later tracks. `fit: cover` fills the frame and crops instead;
   `fit: stretch` ignores the aspect ratio.
-- **IDs.** `id` is optional. When set it must be unique, and `check`, `verify` and edit commands refer to the clip
-  by it. Without one, the clip is named by its path, such as `tracks[1].clips[0]`.
+- **IDs.** An existing clip without an ID can render. New clips created by commands have unique IDs. Mutations
+  and layer anchors target IDs. A diagnostic can locate an unnamed clip by its path. The
+  [agent editing interface](layering.md#identify-the-requested-picture) defines how an agent assigns missing IDs.
 - **Strictness.** An unknown field is an error, so a misspelled `ease: inout` or `trnasition:` stops `check`
   instead of being ignored.
 
@@ -217,7 +217,8 @@ tracks:
 | `dalcy silence <file>` | Silent ranges in raw footage (`silencedetect`) | JSON | 8 |
 | `dalcy transcribe <file>` | Words with start and end times (whisper.cpp) | JSON | 8 |
 | `dalcy captions` | SRT from the transcripts of the clips on the timeline | SRT | 8 |
-| `dalcy clip add/split/trim/move/rm` | Edit the project file by command | file | 9 |
+| `dalcy edit plan --base REV --ops FILE` | Build an isolated candidate and report changes to clips and layers | plan ID, revisions, resolved changes | 7 |
+| `dalcy edit apply --plan PLAN` | Replace the matching base with the inspected candidate | revision and application status | 7 |
 | `dalcy init [dir]` | Write a starter `edit.dalcy.yaml` listing the media files found in `dir` | file | 9 |
 
 The project file is `edit.dalcy.yaml` in the current directory unless `-p <file>` says otherwise. Exit codes:
@@ -225,8 +226,9 @@ The project file is `edit.dalcy.yaml` in the current directory unless `-p <file>
 20 lines of stderr and the path of the full log.
 
 dalcy writes its working files next to the project in `.dalcy/`: the last graph and command (`graph.txt`,
-`render.sh`), ffmpeg logs, stills, and later transcripts. Deleting `.dalcy/` loses nothing that cannot be
-rebuilt.
+`render.sh`), ffmpeg logs, stills, and later transcripts. From task 7, this directory also holds unaccepted
+plans and their previews. Deleting a plan discards its ID. The agent can generate a new plan from the
+operation list and current project.
 
 ## 5. Compiling a render
 
@@ -464,14 +466,15 @@ version older than the one it is tested with (owner choice 4).
    - *External agent drives dalcy (recommended for now).* dalcy stays a plain tool with no API key, no network use
      and no prompt code. Claude Code already reads files, runs commands and looks at images. It costs a separate
      agent session to do AI editing.
-   - *dalcy calls the Claude API itself (`dalcy ask "cut a 30 s trailer"`).* One command does the whole job for a
-     person at a shell. It costs an API key, per-call spending, and prompt code to maintain inside dalcy.
+   - *dalcy calls the Claude API itself (`dalcy ask "cut a 30 s trailer"`).* An embedded agent can take the
+     owner’s request. It costs an API key, per-call spending, and prompt code to maintain inside dalcy.
    - I recommend the first now, because the first five tasks need no model calls, and adding `dalcy ask` later
      reuses every command unchanged.
 2. **Project file format.**
-   - *YAML (recommended).* People and agents write it easily, and comments are allowed. It costs YAML's surprises
-     (`no` read as false, indentation errors); strict decoding and quoting rules in `check` catch most.
-   - *JSON.* No surprises and every tool reads it. It costs readability for a person: no comments, many quotes.
+   - *Keep YAML for the project (recommended).* The existing examples and comments survive. Agents submit
+     edits as typed JSON operations. The loader still needs strict handling of YAML types and indentation.
+   - *Use JSON for both.* One encoding simplifies parsing. It requires converting the project examples and
+     loses YAML comments. Either encoding needs the same edit semantics, validation and resolved change report.
    - *TOML.* Good for flat settings, poor for long nested lists of clips and keys.
 3. **Time notation.**
    - *Seconds and frames, `2.5s` / `60f` (recommended).* Agents compute in seconds; frames are exact.
@@ -535,13 +538,16 @@ pass in CI.
    and still/range agreement against a full render. Place rectangle edges inside draft pixels and compare the
    draft with a downscaled full-size control using identical conversions. With 24 video frames and 48 frames’
    worth of sound, test an omitted end, the last valid frame, a layer crossing frame 24, one wholly in the tail
-   and a still at frame 24.
+   and a still at frame 24. Ship the first [agent edit operations](layering.md#plan-five-edits-in-one-request)
+   here. Test the five-edit batch through plan, candidate stills and render, apply and reload. Verify the
+   changed inputs under a fixed layer, reported end-anchor rewrite, unchanged project on rejection,
+   isolated artifacts, stale-base detection and apply retries. Verify that a plan assigning IDs to an older
+   project preserves its rendered frames.
 8. **Footage understanding.** `scenes`, `silence`, `transcribe` (whisper.cpp), `captions`. *Owner sees:* an
    agent-made cut of an interview clip that removes the pauses, with burned-in captions.
-9. **Edit commands.** `init`, `clip add/split/trim/move/rm`, keeping comments and order in the YAML. *Owner sees:* the
-   task 1 edit rebuilt from a shell script of commands. Replay the [five layer edits](layering.md#one-edit-with-three-intentions)
-   and compare the result with the hand-edited file. Test split ID rewrites and a rejected deletion or reversed
-   move leaving the file intact. When speed changes arrive after task 10, test edge resolution after retiming.
+9. **Project setup.** Add `init` with stable clip IDs. *Owner sees:* the task 1 cut rebuilt by the agent from
+   the starter project and an operation list. When speed changes arrive after task 10, test edge resolution
+   after retiming.
 10. **Audio finishing.** `audio_eq`, `denoise`, `duck`, two-pass loudness. *Owner sees:* the edit with music
     that dips under speech and a measured -16 LUFS.
 
