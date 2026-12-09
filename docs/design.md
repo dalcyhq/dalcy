@@ -510,8 +510,8 @@ pass in CI.
 2. **Eyes.** `still`, `sheet`, `graph`, `--range`, `--draft`. *Owner sees:* a labelled contact sheet of the task 1 edit,
    and a 3 s draft render with the time it took.
 3. **Checks.** `measure`, `verify`, `out.verify.json`, the `AGENTS.md` instructions for agents. *Owner sees:* a
-   render that exits 0 but fails verify on purpose (a clip graded to black with `color: {exposure: -10}`, which
-   the black check flags where a visible clip plays) and the message it gives.
+   deliberately truncated copy of the task 1 output (`ffmpeg -t 8 -c copy`) failing `verify` on length and frame
+   count with exit code 3, and the message it gives.
 4. **More tracks.** Upper video tracks, audio tracks, gaps, image and color clips, `amix`. *Owner sees:* the edit
    with a logo in the corner and music under it.
 5. **Transitions.** `xfade`, `acrossfade`, offsets, frame-exact tests. *Owner sees:* the same edit with
