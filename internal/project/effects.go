@@ -386,8 +386,10 @@ func (r *resolver) effect(tl *Timeline, p fieldPath, name string, body any, pc *
 		return r.stabilize(tl, p, fields, pc)
 	case "chroma_key":
 		return r.chromaKey(p, fields, pc)
+	case "luma_key":
+		return r.lumaKey(p, fields, pc)
 	default:
-		r.d.errorf(CodeEffect, p, "unknown effect %q; use transform, opacity, color, curves, lut, chroma_key, stabilize, fade_in, fade_out, audio_eq or denoise", name)
+		r.d.errorf(CodeEffect, p, "unknown effect %q; use transform, opacity, color, curves, lut, chroma_key, luma_key, stabilize, fade_in, fade_out, audio_eq or denoise", name)
 		return false
 	}
 	return ok

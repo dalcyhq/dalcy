@@ -471,6 +471,7 @@ and its test. The first version has these:
 | `volume` (clip field) | **dB** | `volume` with `eval=frame` |
 | `audio_eq` | `bands`: up to 8 of `type` (`highpass`, `lowpass`, `peak`), `freq` Hz, and for `peak` `gain` dB and `q` | `equalizer`, `highpass`, `lowpass` |
 | `chroma_key` | `color` (#RRGGBB), `similarity` (0.01 to 0.5, default 0.1), `softness` (0 to 0.5, default 0.05), `spill` (0 to 1, default 0) | `chromakey`, `despill` |
+| `luma_key` | `luma` (0 to 1), `tolerance` (0 to 1, default 0.1), `softness` (0 to 1, default 0.05) | `lumakey` |
 | `stabilize` | `smoothing` (time, default 0.5s, at most 5s and 1000 frames), `zoom` (`auto`, or percent from 0 to 50) | `vidstabdetect`, `vidstabtransform` |
 | `denoise` | `strength` (0.01 to 1), `floor` dB (-80 to -20, default -50) | `afftdn` |
 | `duck` (track) | `key` track name, `amount` dB (1 to 40), `attack` ms (default 20), `release` ms (default 400) | `compand`, `sidechaincompress` |
@@ -544,7 +545,8 @@ stay below 2^53, which a double holds exactly.
 
 ### Keying
 
-`chroma_key` makes the pixels of a clip's picture that are near one color transparent, so the tracks below show through:
+`chroma_key` and `luma_key` make part of a clip's picture transparent, so the tracks below show through. `chroma_key`
+clears the pixels that are near one color:
 
 ```yaml
 - name: over
@@ -562,6 +564,13 @@ cleared too and a dark pixel with no color is kept. `spill` takes the key color'
 `despill` of type `green` or `blue`, whichever the key color is mainly, with `spill` as its `mix`. The key values are
 constants.
 
+`luma_key: {luma, tolerance, softness}` clears the pixels whose luma is near `luma`: `lumakey` with `luma` as its threshold.
+It reads the picture converted to full-range BT.601 (the conversion described after this paragraph), so 0 is the black and 1
+the white of the source whether it is coded in limited range (16 and 235) or full range, and the luma of a saturated color is
+its BT.601 luma whatever matrix the source is coded in. `luma` is required. `tolerance` is how far from `luma` a pixel is still cleared and `softness` the width of
+the ramp past that. `luma: 0` with a tolerance clears the shadows of a shot on black, and `luma: 1` the highlights of one on
+white. A luma key is constant too and has no spill.
+
 The key works on the clip's fitted picture, after the speed and the scale and before the bars and the grades, so the
 grades, `transform`, `opacity` and the fades act on the picture that is left, and the bars and gaps stay transparent. The
 picture keeps the format and chroma resolution of its source until the key. It is then converted to full-range 4:4:4 in
@@ -575,7 +584,7 @@ clip, which has no picture from a file; on a source that is not YUV, or whose co
 `bt470bg` (both BT.601) or `bt709`, or whose range is not tagged `tv` or `pc` (these are the codings rendered and tested; BT.2020
 and an untagged file are refused; `probe` shows the tags, and a file is tagged when it is encoded); on a file with an alpha channel (by pixel format or the `alpha_mode` tag), whose
 own transparency the key would mix with its own; together with `stabilize`, which works on the first track only; and
-together with a masked grade, which merges in 4:2:0 and is not defined on transparency. A clip takes one key. `spill` is
+together with a masked grade, which merges in 4:2:0 and is not defined on transparency. A clip takes one key, chroma or luma. `spill` is
 refused when the key color is neither mainly green nor mainly blue, and a list of keyframes for a key value is refused.
 
 ### Stabilizing

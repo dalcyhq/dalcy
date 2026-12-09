@@ -6,8 +6,14 @@ import (
 	"strings"
 )
 
-// ClipKey makes part of a clip's picture transparent. A chroma key clears the pixels near one color.
+// ClipKey makes part of a clip's picture transparent. A chroma key clears the pixels near one color, a luma key those
+// near one brightness.
 type ClipKey struct {
+	// Luma is true for a luma key, which has Level and Tolerance and uses Softness; a chroma key has the rest.
+	Luma bool
+	// Level is the luma, from 0 (black) to 1 (white) on the picture's full-range scale, that is cleared, and Tolerance how
+	// far from it a pixel still is.
+	Level, Tolerance float64
 	// Matrix (`bt601`, `bt709` or `bt2020`) and Range (`tv` or `pc`) are how the source picture is coded. The key works on
 	// the picture converted to BT.601 full range, and its result is converted back.
 	Matrix, Range string
@@ -70,20 +76,7 @@ func (r *resolver) chromaKey(p fieldPath, fields map[string]any, pc *PlacedClip)
 		to     *float64
 		lo, hi float64
 	}{{"similarity", &k.Similarity, 0.01, MaxSimilarity}, {"softness", &k.Softness, 0, MaxSoftness}, {"spill", &k.Spill, 0, 1}} {
-		v, set := fields[f.name]
-		if !set {
-			continue
-		}
-		n, good := number(v)
-		if _, list := v.([]any); list {
-			r.d.errorf(CodeEffect, p.child(f.name), "a key's values are constant; write one number, not a list of keys")
-			ok = false
-		} else if !good || n < f.lo || n > f.hi {
-			r.d.errorf(CodeEffect, p.child(f.name), "write a number from %g to %g", f.lo, f.hi)
-			ok = false
-		} else {
-			*f.to = n
-		}
+		ok = r.keyNumber(p.child(f.name), fields, f.name, f.to, f.lo, f.hi) && ok
 	}
 	if ok && k.Spill > 0 && k.SpillColor() == "" {
 		r.d.errorf(CodeEffect, p.child("spill"), "spill removes a green or blue cast; the key color %s is neither", k.Color)
@@ -116,6 +109,51 @@ func (r *resolver) keyCoding(p fieldPath, k *ClipKey, pc *PlacedClip) bool {
 		return false
 	}
 	k.Matrix, k.Range = matrix, v.ColorRange
+	return true
+}
+
+// lumaKey reads `luma_key: {luma, tolerance, softness}` of a clip. `luma` is required.
+func (r *resolver) lumaKey(p fieldPath, fields map[string]any, pc *PlacedClip) bool {
+	if !r.onlyFields(p, fields, "luma", "tolerance", "softness") || !r.keyable(p, "luma_key", pc) {
+		return false
+	}
+	k := &ClipKey{Luma: true, Tolerance: DefaultSimilarity, Softness: DefaultSoftness}
+	if !r.keyCoding(p, k, pc) {
+		return false
+	}
+	if _, set := fields["luma"]; !set {
+		r.d.errorf(CodeRequired, p.child("luma"), "luma_key takes the luma to clear, from 0 (black) to 1 (white)")
+		return false
+	}
+	ok := true
+	for _, f := range []struct {
+		name   string
+		to     *float64
+		lo, hi float64
+	}{{"luma", &k.Level, 0, 1}, {"tolerance", &k.Tolerance, 0, 1}, {"softness", &k.Softness, 0, 1}} {
+		ok = r.keyNumber(p.child(f.name), fields, f.name, f.to, f.lo, f.hi) && ok
+	}
+	pc.Key = k
+	return ok
+}
+
+// keyNumber reads the constant value of a key field into to when the field is present, and says why it is wrong when it
+// is: a field written as null is wrong, not absent.
+func (r *resolver) keyNumber(p fieldPath, fields map[string]any, name string, to *float64, lo, hi float64) bool {
+	v, set := fields[name]
+	if !set {
+		return true
+	}
+	if _, list := v.([]any); list {
+		r.d.errorf(CodeEffect, p, "a key's values are constant; write one number, not a list of keys")
+		return false
+	}
+	n, good := number(v)
+	if !good || n < lo || n > hi {
+		r.d.errorf(CodeEffect, p, "write a number from %g to %g", lo, hi)
+		return false
+	}
+	*to = n
 	return true
 }
 
