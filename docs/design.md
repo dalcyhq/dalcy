@@ -87,6 +87,11 @@ later `dalcy ask` command that would call the Claude API.
 
 ## 3. Project file
 
+The proposed `layers` field applies ordered effects to the completed picture. A layer can follow clip edges,
+stay at fixed program times, or cover the whole program. Clip-local `effects` still correct a shot before its
+transition. The format, edit rules, alternatives and owner choices are in [Layered effects through timeline
+edits](layering.md).
+
 ### Sample
 
 ```yaml
@@ -204,7 +209,7 @@ tracks:
 | `dalcy render` | Compile, run ffmpeg, save the graph and command; from task 3 also run `verify` and write a sheet | `out.mp4`; later `out.verify.json`, `out.sheet.png` | 1; checks in 3 |
 | `dalcy graph` | Print the ffmpeg command and filter graph without running it | text | 2 |
 | `dalcy render --range A-B --draft` | Render only part of the timeline, at 480p with a fast preset | file | 2 |
-| `dalcy still --at T` | One frame of the timeline as PNG (`--without <clip-id>` for before/after) | PNG | 2 |
+| `dalcy still --at T` | One frame; `--without <id>` bypasses a clip’s effects or a single layer | PNG | 2; layers in 7 |
 | `dalcy sheet` | Grid of stills of the timeline or a file, each labelled with its time | PNG | 2 |
 | `dalcy measure <file>` | Loudness, true peak, silence, black frames, cuts, brightness per second | JSON | 3 |
 | `dalcy verify <file>` | Compare a render with the timeline: pass or fail per check | JSON, exit 3 on failure | 3 |
@@ -269,6 +274,9 @@ A track becomes one video stream and one audio stream:
 - Later video tracks are built in `yuva420p` so their gaps and text backgrounds stay transparent.
 
 The graph then has one `overlay` per upper video track, not one per clip.
+
+When a project has `layers`, resolve their endpoints after placement. Process the stacked video in layer list
+order before encoding. [Render order and limits](layering.md#render-order-and-limits) defines the filter paths.
 
 ### Stacking, mixing and output
 
@@ -358,7 +366,8 @@ pass (audio inputs are small), then joined without re-encoding the video. That t
 ### Eyes
 
 - `dalcy still --at T` compiles only the clips that cover time T and renders one frame. `--without <id>` renders
-  the same frame with that clip's effects removed, for before/after.
+  the same frame with that clip's effects removed, for before/after. From task 7 it can also skip one named
+  layer. Stills and ranges resolve layer times against the full project before selecting frames.
 - `dalcy sheet` renders a grid of stills, by default one every second up to 48, each labelled with its timeline
   time and the clip id under it. An agent finds a wrong cut or an empty frame here without watching the video.
 - `dalcy render --range A-B --draft` renders a few seconds at 480p with `-preset ultrafast`, for checking motion
@@ -519,11 +528,16 @@ pass in CI.
 6. **Keyframes.** Formula builder, `sendcmd` path, `transform`, `opacity`, `volume` keys, `fade_in/out`.
    *Owner sees:* a title that slides in and fades out, music that fades at the end.
 7. **Color and titles.** `color`, `curves`, `lut`, text clips, `scope`. *Owner sees:* a graded version beside
-   the ungraded one in one sheet.
+   the ungraded one in one sheet. Add the [proposed layer format](layering.md#what-follows-an-edit) and
+   its validation to `check`, `graph`, `render`, `still` and `--range`. Render the shared grade and fixed corner
+   over a dissolve. Compare both orders, inside/outside pixels, boundary frames, upper titles, unchanged audio
+   and still/range agreement against a full render. Check a nonzero rectangle origin and draft scaling.
 8. **Footage understanding.** `scenes`, `silence`, `transcribe` (whisper.cpp), `captions`. *Owner sees:* an
    agent-made cut of an interview clip that removes the pauses, with burned-in captions.
 9. **Edit commands.** `init`, `clip add/split/trim/move/rm`, keeping comments and order in the YAML. *Owner sees:* the
-   task 1 edit rebuilt from a shell script of commands.
+   task 1 edit rebuilt from a shell script of commands. Replay the [five layer edits](layering.md#one-edit-with-three-intentions)
+   and compare the result with the hand-edited file. Test split ID rewrites and a rejected deletion or reversed
+   move leaving the file intact. When speed changes arrive after task 10, test edge resolution after retiming.
 10. **Audio finishing.** `audio_eq`, `denoise`, `duck`, two-pass loudness. *Owner sees:* the edit with music
     that dips under speech and a measured -16 LUFS.
 
