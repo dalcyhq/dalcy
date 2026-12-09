@@ -1,5 +1,9 @@
 # Editing as Code
 
+An agent edits video by writing a file, and the file is what makes that work. A project file is text that an agent
+can write and change in checked steps, that dalcy can check before and after a render, and that stays behind as the
+record of the edit.
+
 Editing as Code (EaC) brings the idea of Infrastructure as Code to video editing. Instead of cutting by hand on a
 timeline, you write the edit in a YAML file: the footage, the part of each shot to use, grades, titles,
 transitions and the output format. dalcy checks the file, renders it, and checks the render against it. The file

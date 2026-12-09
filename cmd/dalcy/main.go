@@ -1,4 +1,5 @@
-// Command dalcy is a headless video editor: it checks a project file and renders it with FFmpeg.
+// Command dalcy is a video editor that an agent drives: the agent writes a project file, and dalcy checks the file,
+// renders it with ffmpeg and checks the render.
 package main
 
 import (
