@@ -75,6 +75,38 @@ func TestTextIsLiteral(t *testing.T) {
 	require.Greater(t, lit(img, image.Rect(0, 92, 320, 130)), 100, "second line")
 }
 
+// Spaces at either end of a text move the letters, as they do in the middle.
+func TestTextKeepsEdgeSpaces(t *testing.T) {
+	left := func(text string) int {
+		dir := textProject(t, `  - {name: main, kind: video, clips: [{text: "`+text+`", length: 24f, style: {size: 24}}]}
+`)
+		img := stillAt(t, dir, "0f")
+		for x := range 320 {
+			if lit(img, image.Rect(x, 0, x+1, 180)) > 0 {
+				return x
+			}
+		}
+		t.Fatalf("no letters drawn for %q", text)
+		return 0
+	}
+	plain := left("ABC")
+	require.Greater(t, left("      ABC"), plain+10, "leading spaces")
+	require.Less(t, left("ABC      "), plain-10, "trailing spaces")
+}
+
+// A grade colors the letters of a title and not the black around them.
+func TestGradedTextOnFirstTrack(t *testing.T) {
+	dir := textProject(t, `  - name: main
+    kind: video
+    clips:
+      - {text: "HELLO", length: 24f, style: {size: 48}, effects: [{lut: {file: invert.cube}}]}
+`)
+	invertCube(t, filepath.Join(dir, "invert.cube"))
+	img := stillAt(t, dir, "0f")
+	requireColor(t, img, 10, 10, 0, 0, 0, "the corner stays black")
+	require.Less(t, lit(img, middle), 50, "the white letters are inverted")
+}
+
 // The style part of a font name is used, not only its family.
 func TestTextBold(t *testing.T) {
 	weight := func(font string) int {
