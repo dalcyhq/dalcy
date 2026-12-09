@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"time"
 
 	"github.com/dalcyhq/dalcy/internal/project"
 )
@@ -57,7 +58,7 @@ func (a *app) planPath(id string) (string, error) {
 	if !planIDRe.MatchString(id) {
 		return "", fmt.Errorf("%q is not a plan id", id)
 	}
-	return filepath.Join(filepath.Dir(a.project), workDir, plansDir, id), nil
+	return filepath.Join(a.dir(), workDir, plansDir, id), nil
 }
 
 // readPlan reads a plan and checks that its candidate is the one that was planned.
@@ -75,7 +76,7 @@ func (a *app) readPlan(id string) (meta planFile, file string, candidate []byte,
 	}
 	file = filepath.Join(dir, "edit.dalcy.yaml")
 	candidate, err = os.ReadFile(file)
-	if err != nil || project.Revision(candidate) != meta.Candidate {
+	if err != nil || meta.ID != id || project.Revision(candidate) != meta.Candidate || project.PlanID(meta.Base, meta.Candidate) != id {
 		return meta, "", nil, fmt.Errorf("the candidate of plan %s has changed since it was planned", id)
 	}
 	return meta, file, candidate, nil
@@ -152,17 +153,12 @@ func (a *app) editPlan(ctx context.Context) int {
 	if tl == nil {
 		return code
 	}
-	// A plan already published under this ID stands only if it is whole; a damaged one is replaced. The rename is the
-	// only step that publishes, and it fails while another plan holds the name.
-	for try := 0; ; try++ {
-		if err := os.Rename(scratch, dir); err == nil {
-			break
-		} else if _, _, _, bad := a.readPlan(id); bad == nil {
-			break
-		} else if try == 3 {
-			return a.fail(exitProject, "write", err)
+	// A plan already published under this ID stands only if it is whole. A damaged one is left alone, never replaced:
+	// the rename fails while the name is taken.
+	if err := os.Rename(scratch, dir); err != nil {
+		if _, _, _, bad := a.readPlan(id); bad != nil {
+			return a.fail(exitProject, "plan", fmt.Errorf("%s holds a damaged plan (%v); remove it and plan again", dir, bad))
 		}
-		_ = os.RemoveAll(dir)
 	}
 	for i := range ds {
 		ds[i].File = filepath.Join(dir, "edit.dalcy.yaml")
@@ -186,16 +182,11 @@ func (a *app) editApply() int {
 		return a.fail(exitProject, "plan", err)
 	}
 	// Only one apply changes the project at a time.
-	lock := filepath.Join(filepath.Dir(a.project), workDir, "apply.lock")
-	if err := os.MkdirAll(filepath.Dir(lock), 0o755); err != nil {
-		return a.fail(exitProject, "write", err)
-	}
-	held, err := os.OpenFile(lock, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644)
+	unlock, err := lockFile(filepath.Join(filepath.Dir(a.project), workDir, "apply.lock"))
 	if err != nil {
-		return a.fail(exitProject, "locked", fmt.Errorf("another apply holds %s; remove it if none is running: %w", lock, err))
+		return a.fail(exitProject, "locked", err)
 	}
-	_ = held.Close()
-	defer func() { _ = os.Remove(lock) }()
+	defer unlock()
 
 	live, err := os.ReadFile(a.project)
 	if err != nil {
@@ -274,4 +265,23 @@ func planSteps(tl *project.Timeline, first int) []planStep {
 		steps = append(steps, step)
 	}
 	return steps
+}
+
+// lockFile takes the lock file at path, waiting a little for another holder, and returns the function that frees it.
+func lockFile(path string) (func(), error) {
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return nil, err
+	}
+	for range 100 {
+		f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644)
+		if err == nil {
+			_ = f.Close()
+			return func() { _ = os.Remove(path) }, nil
+		}
+		if !errors.Is(err, os.ErrExist) {
+			return nil, err
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	return nil, fmt.Errorf("%s is held; remove it if no other dalcy is running", path)
 }
