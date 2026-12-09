@@ -419,6 +419,9 @@ func (g *graph) audioRun(r run, label string) string {
 	return label
 }
 
+// denoiseMax is the noise reduction in dB of a denoise strength of 1.
+const denoiseMax = 40
+
 // volumeBlock is the most samples that share one level of a keyed volume.
 const volumeBlock = 64
 
@@ -440,6 +443,19 @@ func (g *graph) audioPiece(p piece, label string) {
 	// apad comes before atrim: it fills the sound out to the clip's end when the source sound stops early, so the
 	// trim has samples even when the clip starts after the sound has stopped.
 	fmt.Fprintf(g, "apad=whole_len=%d,", start+length)
+	// The equalizer and denoiser also work on the source's samples, before the trim, so that a piece cut from a clip
+	// has the sound of the whole clip. They come before the fades and the volume.
+	for _, b := range c.EQ {
+		switch b.Type {
+		case "peak":
+			fmt.Fprintf(g, "equalizer=f=%g:t=q:w=%g:g=%g,", b.Freq, b.Q, b.Gain)
+		default:
+			fmt.Fprintf(g, "%s=f=%g,", b.Type, b.Freq)
+		}
+	}
+	if c.Denoise > 0 {
+		fmt.Fprintf(g, "afftdn=nr=%g:nf=%g,", c.Denoise*denoiseMax, c.DenoiseFloor)
+	}
 	// Fades are placed on the source's samples, before the trim, so a piece cut from a clip fades as the clip does.
 	if c.FadeIn > 0 {
 		fmt.Fprintf(g, "afade=t=in:ss=%d:ns=%d,", at(c.In), at(c.Start+c.FadeIn)-at(c.Start))

@@ -92,7 +92,22 @@ type Effects struct {
 	FadeIn, FadeOut int
 	// Grades are applied to the source picture in this order.
 	Grades []Grade
+	// EQ is applied to the clip's source sound in this order, then Denoise (0 for none, up to 1), before the fades and
+	// the volume.
+	EQ []Band
+	// Denoise is the strength, and DenoiseFloor the noise level in dB that it is set for.
+	Denoise, DenoiseFloor float64
 }
+
+// Band is one filter of an `audio_eq` effect: a `highpass` or `lowpass` at Freq Hz, or a `peak` at Freq Hz that
+// changes the level by Gain dB over a width given by Q.
+type Band struct {
+	Type          string
+	Freq, Gain, Q float64
+}
+
+// maxBands is the most bands one audio_eq has.
+const maxBands = 8
 
 // Transformed reports whether the clip's picture is moved, resized or turned.
 func (e *Effects) Transformed() bool {
@@ -235,7 +250,7 @@ func (r *resolver) effects(tl *Timeline, trackKind string, p fieldPath, c Clip, 
 				continue
 			}
 			seen[name] = struct{}{}
-			if trackKind == KindAudio && name != "fade_in" && name != "fade_out" {
+			if trackKind == KindAudio && name != "fade_in" && name != "fade_out" && name != "audio_eq" && name != "denoise" {
 				r.d.errorf(CodeEffect, ep, "%s changes the picture; an audio track has none", name)
 				ok = false
 				continue
@@ -294,8 +309,31 @@ func (r *resolver) effect(tl *Timeline, p fieldPath, name string, body any, pc *
 		} else {
 			pc.FadeOut = length
 		}
+	case "audio_eq":
+		return r.audioEQ(tl, p, fields, pc)
+	case "denoise":
+		if !r.onlyFields(p, fields, "strength", "floor") {
+			return false
+		}
+		s, good := number(fields["strength"])
+		if !good || s <= 0 || s > 1 {
+			r.d.errorf(CodeEffect, p.child("strength"), "write a strength above 0 and up to 1")
+			return false
+		}
+		pc.DenoiseFloor = -50
+		if v, set := fields["floor"]; set {
+			if pc.DenoiseFloor, good = number(v); !good || pc.DenoiseFloor < -80 || pc.DenoiseFloor > -20 {
+				r.d.errorf(CodeEffect, p.child("floor"), "write the noise level in dB, from -80 to -20")
+				return false
+			}
+		}
+		if !pc.Audio {
+			r.d.errorf(CodeEffect, p, "the clip plays no sound to clean")
+			return false
+		}
+		pc.Denoise = s
 	default:
-		r.d.errorf(CodeEffect, p, "unknown effect %q; use transform, opacity, color, curves, lut, fade_in or fade_out", name)
+		r.d.errorf(CodeEffect, p, "unknown effect %q; use transform, opacity, color, curves, lut, fade_in, fade_out, audio_eq or denoise", name)
 		return false
 	}
 	return ok
@@ -394,4 +432,54 @@ func (r *resolver) readable(file string) bool {
 	}
 	st, err := os.Stat(file)
 	return err == nil && st.Mode().IsRegular()
+}
+
+// audioEQ reads `audio_eq: {bands: [{type, freq, gain, q}]}`.
+func (r *resolver) audioEQ(tl *Timeline, p fieldPath, fields map[string]any, pc *PlacedClip) bool {
+	bands, _ := fields["bands"].([]any)
+	if !r.onlyFields(p, fields, "bands") || len(bands) == 0 || len(bands) > maxBands {
+		r.d.errorf(CodeEffect, p, "audio_eq takes bands: a list of 1 to %d", maxBands)
+		return false
+	}
+	if !pc.Audio {
+		r.d.errorf(CodeEffect, p, "the clip plays no sound to equalize")
+		return false
+	}
+	ok := true
+	for i, item := range bands {
+		bp := p.child("bands").index(i)
+		m, _ := item.(map[string]any)
+		b := Band{Q: 1}
+		b.Type, _ = m["type"].(string)
+		names := []string{"type", "freq"}
+		if b.Type == "peak" {
+			names = append(names, "gain", "q")
+		}
+		if (b.Type != "peak" && b.Type != "highpass" && b.Type != "lowpass") || !r.onlyFields(bp, m, names...) {
+			r.d.errorf(CodeEffect, bp, "a band has type peak, highpass or lowpass, and freq (peak also gain and q)")
+			ok = false
+			continue
+		}
+		for _, f := range []struct {
+			name     string
+			to       *float64
+			lo, hi   float64
+			required bool
+		}{{"freq", &b.Freq, 20, float64(tl.AudioRate)/2 - 1, true}, {"gain", &b.Gain, -24, 24, b.Type == "peak"},
+			{"q", &b.Q, 0.1, 20, false}} {
+			v, set := m[f.name]
+			if !set && !f.required {
+				continue
+			}
+			n, good := number(v)
+			if !good || n < f.lo || n > f.hi {
+				r.d.errorf(CodeEffect, bp.child(f.name), "write a number from %g to %g", f.lo, f.hi)
+				ok = false
+				continue
+			}
+			*f.to = n
+		}
+		pc.EQ = append(pc.EQ, b)
+	}
+	return ok
 }
