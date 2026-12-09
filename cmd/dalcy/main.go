@@ -26,32 +26,73 @@ const (
 	exitVerify  = 3 // a verify check failed
 )
 
-const usage = `usage:
-  dalcy probe [--json] <file>...
-  dalcy check [-p project] [--plan ID] [--json]
-  dalcy render [-p project] [--plan ID] [--range A-B] [--draft] [--chunks N [--jobs J]] [--full-decode] [--json]
-  dalcy graph [-p project] [--plan ID] [--full-decode] [--json]
-  dalcy still --at T [-p project] [--plan ID] [--full-decode] [--json]
-  dalcy sheet [-p project] [--plan ID] [--full-decode] [--json] [<file>]
-  dalcy scope --at T [-p project] [--plan ID] [--json]
-  dalcy measure [-p project] [--json] <file>
-  dalcy verify [-p project] [--json] <file>
-  dalcy scenes [--threshold N] [-p project] [--json] <file>
-  dalcy silence [--noise DB] [--min SECONDS] [-p project] [--json] <file>
-  dalcy transcribe [--model FILE] [--language CODE] [-p project] [--json] <file>
-  dalcy init [--force] [--size WxH] [-o FILE] [dir [file...]] [--json]
-  dalcy captions [--model FILE] [--language CODE] [-o FILE] [-p project] [--json]
-  dalcy captions import [-o FILE] [-p project] [--json] <file.srt|file.vtt>
-  dalcy edit plan --base REVISION --ops FILE [-p project] [--json]
-  dalcy edit apply --plan ID [-p project] [--json]
-  dalcy export otio [-o FILE] [--force] [-p project] [--plan ID] [--json]
+// command is one subcommand: its name and the usage lines that `dalcy help` and `dalcy guide commands` print.
+type command struct {
+	name     string
+	synopsis string
+}
 
+// commands lists every subcommand in the order the help text shows them. run, the help text and guide read this table.
+var commands = []command{
+	{"probe", "dalcy probe [--json] <file>..."},
+	{"check", "dalcy check [-p project] [--plan ID] [--json]"},
+	{"render", "dalcy render [-p project] [--plan ID] [--range A-B] [--draft] [--chunks N [--jobs J]] [--full-decode] [--json]"},
+	{"graph", "dalcy graph [-p project] [--plan ID] [--full-decode] [--json]"},
+	{"still", "dalcy still --at T [-p project] [--plan ID] [--full-decode] [--json]"},
+	{"sheet", "dalcy sheet [-p project] [--plan ID] [--full-decode] [--json] [<file>]"},
+	{"scope", "dalcy scope --at T [-p project] [--plan ID] [--json]"},
+	{"measure", "dalcy measure [-p project] [--json] <file>"},
+	{"verify", "dalcy verify [-p project] [--json] <file>"},
+	{"scenes", "dalcy scenes [--threshold N] [-p project] [--json] <file>"},
+	{"silence", "dalcy silence [--noise DB] [--min SECONDS] [-p project] [--json] <file>"},
+	{"transcribe", "dalcy transcribe [--model FILE] [--language CODE] [-p project] [--json] <file>"},
+	{"init", "dalcy init [--force] [--size WxH] [-o FILE] [dir [file...]] [--json]"},
+	{"captions", "dalcy captions [--model FILE] [--language CODE] [-o FILE] [-p project] [--json]\n" +
+		"dalcy captions import [-o FILE] [-p project] [--json] <file.srt|file.vtt>"},
+	{"edit", "dalcy edit plan --base REVISION --ops FILE [-p project] [--json]\n" +
+		"dalcy edit apply --plan ID [-p project] [--json]"},
+	{"export", "dalcy export otio [-o FILE] [--force] [-p project] [--plan ID] [--json]"},
+	{"guide", "dalcy guide [--list] [topic...]"},
+}
+
+// usage is the help text.
+var usage = buildUsage()
+
+func buildUsage() string {
+	var b strings.Builder
+	b.WriteString("usage:\n")
+	for _, c := range commands {
+		for _, line := range strings.Split(c.synopsis, "\n") {
+			b.WriteString("  ")
+			b.WriteString(line)
+			b.WriteString("\n")
+		}
+	}
+	b.WriteString(`
 A clip with seek: true opens its file near its start when checks show the same frames, for a source of one frame format
 and constant rate. The sampling check is a safeguard, not proof; on sources whose format changes mid-file it can miss a
 short flash, so leave seek off for them.
 
 The project file is ` + project.DefaultFile + ` in the current directory unless -p names another.
-`
+An agent that edits video with dalcy runs "dalcy guide" for its instructions.
+`)
+	return b.String()
+}
+
+// refusedPlan lists the commands that read the --plan flag only to refuse it, with the reason. The guide leaves the
+// flag out of their entries.
+var refusedPlan = map[string]string{
+	"captions": "captions writes beside the project, so it takes no --plan",
+}
+
+// commandNames returns the names in the commands table.
+func commandNames() []string {
+	names := make([]string, len(commands))
+	for i, c := range commands {
+		names[i] = c.name
+	}
+	return names
+}
 
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
@@ -90,6 +131,8 @@ type app struct {
 	base, ops, plan string
 	// planRevision is the revision the candidate of plan must have when it is loaded.
 	planRevision string
+	// list is guide's --list.
+	list bool
 	// origin is the directory of the original project while a plan's candidate is the project; it is empty otherwise.
 	origin string
 }
@@ -137,58 +180,19 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return exitProject
 	}
 	command := args[0]
-	switch command {
-	case "probe", "check", "render", "graph", "still", "sheet", "scope", "measure", "verify", "edit", "scenes", "silence", "transcribe", "captions", "init", "export":
-	case "help", "-h", "-help", "--help":
+	switch {
+	case slices.Contains(commandNames(), command):
+	case command == "help" || command == "-h" || command == "-help" || command == "--help":
 		fmt.Fprint(stdout, usage)
 		return exitOK
 	default:
 		a.json = wantsJSON(args)
-		return a.fail(exitProject, "usage", fmt.Errorf("unknown command %q; use probe, check, render, graph, still, sheet, scope, measure, verify, edit, scenes, silence, transcribe, captions, init or export", command))
+		names := commandNames()
+		return a.fail(exitProject, "usage", fmt.Errorf("unknown command %q; use %s or %s", command,
+			strings.Join(names[:len(names)-1], ", "), names[len(names)-1]))
 	}
 
-	fs := flag.NewFlagSet(command, flag.ContinueOnError)
-	fs.SetOutput(io.Discard)
-	fs.BoolVar(&a.json, "json", false, "print JSON")
-	if command != "probe" {
-		fs.StringVar(&a.project, "p", project.DefaultFile, "project file")
-	}
-	if slices.Contains([]string{"render", "graph", "still", "sheet"}, command) {
-		fs.BoolVar(&a.fullDecode, "full-decode", false, "decode every source from its first frame, without seeking")
-	}
-	switch command {
-	case "init":
-		fs.BoolVar(&a.force, "force", false, "replace an existing project")
-		fs.StringVar(&a.size, "size", "", "output size WxH (default: the first video file)")
-		fs.StringVar(&a.output, "o", "", "output file of the project (default out.mp4)")
-	case "export":
-		fs.BoolVar(&a.force, "force", false, "replace an existing file")
-		fs.StringVar(&a.output, "o", "", "file to write, relative to the project; default <project name>.otio")
-	case "edit":
-		fs.StringVar(&a.base, "base", "", "revision the ops apply to")
-		fs.StringVar(&a.ops, "ops", "", "JSON file of ops")
-	case "render":
-		fs.StringVar(&a.span, "range", "", "part of the timeline, as START-END")
-		fs.BoolVar(&a.draft, "draft", false, "480p with a fast preset")
-		fs.IntVar(&a.chunks, "chunks", 0, "render the picture in N parts and join them")
-		fs.IntVar(&a.jobs, "jobs", 1, "parts rendered at once with --chunks")
-	case "scenes":
-		fs.Float64Var(&a.threshold, "threshold", defaultSceneThreshold, "scdet score of a cut")
-	case "silence":
-		fs.Float64Var(&a.noise, "noise", defaultSilenceNoise, "level in dB below which sound is silent")
-		fs.Float64Var(&a.minSilence, "min", defaultSilenceMin, "shortest silence in seconds")
-	case "transcribe", "captions":
-		fs.StringVar(&a.model, "model", "", "whisper model file")
-		fs.StringVar(&a.language, "language", "", "spoken language, such as en or ja; default en, or the project's captions.language")
-		if command == "captions" {
-			fs.StringVar(&a.output, "o", "", "SRT file to write, relative to the project; default the project's captions.file, else captions.srt")
-		}
-	case "still", "scope":
-		fs.StringVar(&a.at, "at", "", "timeline time")
-	}
-	if command != "probe" && command != "measure" && command != "verify" && !a.rawFile(command) && command != "init" {
-		fs.StringVar(&a.plan, "plan", "", "read the candidate of a plan")
-	}
+	fs := a.newFlags(command)
 	operands, err := parseArgs(fs, args[1:])
 	if errors.Is(err, flag.ErrHelp) {
 		fmt.Fprint(stdout, usage)
@@ -198,18 +202,21 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		a.json = wantsJSON(args)
 		return a.fail(exitProject, "usage", err)
 	}
+	if command == "guide" {
+		return a.guide(operands)
+	}
 	if command == "sheet" && len(operands) > 1 {
 		return a.fail(exitProject, "usage", errors.New("sheet takes at most one file"))
 	}
 	if (command == "measure" || command == "verify" || a.rawFile(command)) && len(operands) != 1 {
 		return a.fail(exitProject, "usage", fmt.Errorf("%s takes one file", command))
 	}
-	if command == "captions" && a.plan != "" {
-		return a.fail(exitProject, "usage", errors.New("captions writes beside the project, so it takes no --plan"))
-	}
 	importing := command == "captions" && len(operands) > 0 && operands[0] == "import"
 	if importing && len(operands) != 2 {
 		return a.fail(exitProject, "usage", errors.New("captions import takes one .srt or .vtt file"))
+	}
+	if reason, refused := refusedPlan[command]; refused && a.plan != "" {
+		return a.fail(exitProject, "usage", errors.New(reason))
 	}
 	if command == "edit" && len(operands) != 1 {
 		return a.fail(exitProject, "usage", errors.New("edit takes plan or apply"))
@@ -257,6 +264,57 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	default:
 		return a.render(ctx)
 	}
+}
+
+// newFlags returns the flag set of command, bound to a. The guide reads it to list each command's flags.
+func (a *app) newFlags(command string) *flag.FlagSet {
+	fs := flag.NewFlagSet(command, flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	if command == "guide" {
+		fs.BoolVar(&a.list, "list", false, "list the topics instead of printing them")
+		return fs
+	}
+	fs.BoolVar(&a.json, "json", false, "print JSON")
+	if command != "probe" {
+		fs.StringVar(&a.project, "p", project.DefaultFile, "project file")
+	}
+	if slices.Contains([]string{"render", "graph", "still", "sheet"}, command) {
+		fs.BoolVar(&a.fullDecode, "full-decode", false, "decode every source from its first frame, without seeking")
+	}
+	switch command {
+	case "init":
+		fs.BoolVar(&a.force, "force", false, "replace an existing project")
+		fs.StringVar(&a.size, "size", "", "output size WxH (default: the first video file)")
+		fs.StringVar(&a.output, "o", "", "output file of the project (default out.mp4)")
+	case "export":
+		fs.BoolVar(&a.force, "force", false, "replace an existing file")
+		fs.StringVar(&a.output, "o", "", "file to write, relative to the project; default <project name>.otio")
+	case "edit":
+		fs.StringVar(&a.base, "base", "", "revision the ops apply to")
+		fs.StringVar(&a.ops, "ops", "", "JSON file of ops")
+	case "render":
+		fs.StringVar(&a.span, "range", "", "part of the timeline, as START-END")
+		fs.BoolVar(&a.draft, "draft", false, "480p with a fast preset")
+		fs.IntVar(&a.chunks, "chunks", 0, "render the picture in N parts and join them")
+		fs.IntVar(&a.jobs, "jobs", 1, "parts rendered at once with --chunks")
+	case "scenes":
+		fs.Float64Var(&a.threshold, "threshold", defaultSceneThreshold, "scdet score of a cut")
+	case "silence":
+		fs.Float64Var(&a.noise, "noise", defaultSilenceNoise, "level in dB below which sound is silent")
+		fs.Float64Var(&a.minSilence, "min", defaultSilenceMin, "shortest silence in seconds")
+	case "transcribe", "captions":
+		fs.StringVar(&a.model, "model", "", "whisper model file")
+		fs.StringVar(&a.language, "language", "", "spoken language, such as en or ja; default en, or the project's captions.language")
+		if command == "captions" {
+			fs.StringVar(&a.output, "o", "", "SRT file to write, relative to the project; default the project's captions.file, else captions.srt")
+		}
+	case "still", "scope":
+		fs.StringVar(&a.at, "at", "", "timeline time")
+	}
+	if command != "probe" && command != "measure" && command != "verify" && !a.rawFile(command) && command != "init" {
+		fs.StringVar(&a.plan, "plan", "", "read the candidate of a plan")
+	}
+	return fs
 }
 
 // parseArgs parses flags placed before, between and after the operands, and returns the operands.

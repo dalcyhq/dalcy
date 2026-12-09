@@ -1,0 +1,246 @@
+package main
+
+import (
+	"embed"
+	"errors"
+	"flag"
+	"fmt"
+	"reflect"
+	"strings"
+
+	"github.com/dalcyhq/dalcy/internal/inspect"
+	"github.com/dalcyhq/dalcy/internal/project"
+)
+
+// guideFiles holds the prose topics. They are the only copy of the agent instructions; `dalcy guide` prints them.
+//
+//go:embed guide/*.md
+var guideFiles embed.FS
+
+// topic is one section of the guide. text returns its body.
+type topic struct {
+	name, summary string
+	text          func() (string, error)
+}
+
+// guideTopics lists the topics in the order `dalcy guide` prints them.
+func guideTopics() []topic {
+	file := func(name string) func() (string, error) {
+		return func() (string, error) {
+			b, err := guideFiles.ReadFile("guide/" + name + ".md")
+			return string(b), err
+		}
+	}
+	return []topic{
+		{"workflow", "the editing loop: look, check, preview, render, verify", file("workflow")},
+		{"project", "the project file: an example, then every field, effect, transition kind and op", withText(file("project"), schemaText)},
+		{"checks", "every check verify runs, then how to compare the sheet with the request", withText(checksText, file("checks"))},
+		{"commands", "every command with its flags", commandsText},
+	}
+}
+
+// withText joins the output of two text sources.
+func withText(first, second func() (string, error)) func() (string, error) {
+	return func() (string, error) {
+		a, err := first()
+		if err != nil {
+			return "", err
+		}
+		b, err := second()
+		return a + "\n" + b, err
+	}
+}
+
+// exitCodes lists the exit codes with their meaning, for the commands topic.
+var exitCodes = []struct {
+	code    int
+	meaning string
+}{
+	{exitOK, "success"},
+	{exitProject, "the request or the project has problems"},
+	{exitFFmpeg, "ffmpeg or ffprobe is missing or failed"},
+	{exitVerify, "a verify check failed"},
+}
+
+// checksText lists the checks of a verify report from the table the checks are written against.
+func checksText() (string, error) {
+	var b strings.Builder
+	b.WriteString("Each check below shows the status a problem gives it. A check marked " +
+		"\"runs only with\" is absent from a report unless that setting is on.\n\n")
+	for _, c := range inspect.Catalog() {
+		fmt.Fprintf(&b, "- `%s` (%s)", c.Name, c.Status)
+		if c.Needs != "" {
+			fmt.Fprintf(&b, ", runs only with %s", c.Needs)
+		}
+		fmt.Fprintf(&b, ": reported when %s.\n", c.Problem)
+	}
+	return b.String(), nil
+}
+
+// schemaText lists every field the project file takes. It reads the yaml tags of project.File, because the tags are
+// the field list the loader accepts and no other table holds it; reflect is the only way to walk them.
+func schemaText() (string, error) {
+	var b strings.Builder
+	b.WriteString("## Fields\n\nAn unknown field is an error. A name in a list item section is written as `[]`.\n\n")
+	schemaStruct(&b, "", reflect.TypeFor[project.File]())
+	b.WriteString("\n## Effects\n\nEach clip lists `effects`, one effect per item, applied in order.\n\n")
+	for _, name := range project.EffectNames {
+		fields := project.EffectFields(name)
+		if len(fields) == 0 {
+			fmt.Fprintf(&b, "- `%s`: a value or keyframes\n", name)
+			continue
+		}
+		fmt.Fprintf(&b, "- `%s`: %s\n", name, backticked(fields))
+	}
+	fmt.Fprintf(&b, "\nA keyframe's `ease` is one of %s.\n\n", backticked(project.Easings()))
+	for _, n := range []string{"keyframe", "audio_eq.band", "mask", "mask.qualifier", "mask.window", "layer.color"} {
+		fmt.Fprintf(&b, "- `%s` takes %s\n", n, backticked(project.NestedFields(n)))
+	}
+	fmt.Fprintf(&b, "\n## Transition kinds\n\n%s\n\n## Ops\n\n%s\n\n## Track kinds\n\n%s\n",
+		backticked(project.TransitionKinds()), backticked(project.OpNames),
+		backticked([]string{project.KindVideo, project.KindAudio}))
+	return b.String(), nil
+}
+
+func backticked(names []string) string {
+	quoted := make([]string, len(names))
+	for i, n := range names {
+		quoted[i] = "`" + n + "`"
+	}
+	return strings.Join(quoted, ", ")
+}
+
+// schemaStruct writes the fields of struct type t, then those of the structs inside it.
+func schemaStruct(b *strings.Builder, path string, t reflect.Type) {
+	type nested struct {
+		path string
+		t    reflect.Type
+	}
+	var inner []nested
+	title := path
+	if title == "" {
+		title = "(top level)"
+	}
+	fmt.Fprintf(b, "### %s\n\n", title)
+	for i := range t.NumField() {
+		f := t.Field(i)
+		name, _, _ := strings.Cut(f.Tag.Get("yaml"), ",")
+		if name == "" || name == "-" {
+			continue
+		}
+		elem, kind := f.Type, ""
+		for elem.Kind() == reflect.Pointer || elem.Kind() == reflect.Slice || elem.Kind() == reflect.Map {
+			switch elem.Kind() {
+			case reflect.Slice:
+				kind += "list of "
+			case reflect.Map:
+				kind += "map of "
+			}
+			elem = elem.Elem()
+		}
+		switch elem.Kind() {
+		case reflect.Struct:
+			sub := name
+			if path != "" {
+				sub = path + "." + name
+			}
+			if strings.HasSuffix(kind, "list of ") {
+				sub += "[]"
+			}
+			kind += "mapping, see " + sub
+			inner = append(inner, nested{sub, elem})
+		case reflect.Interface:
+			kind += "value or list"
+		case reflect.Float32, reflect.Float64:
+			kind += "number"
+		case reflect.Int, reflect.Int64:
+			kind += "integer"
+		default:
+			kind += elem.Kind().String()
+		}
+		fmt.Fprintf(b, "- `%s`: %s\n", name, kind)
+	}
+	b.WriteString("\n")
+	for _, n := range inner {
+		schemaStruct(b, n.path, n.t)
+	}
+}
+
+// commandsText describes every command from the commands table and the flags each one registers.
+func commandsText() (string, error) {
+	var b strings.Builder
+	b.WriteString("Exit codes:\n\n")
+	for _, e := range exitCodes {
+		fmt.Fprintf(&b, "- `%d`: %s\n", e.code, e.meaning)
+	}
+	b.WriteString("\n")
+	for _, c := range commands {
+		fmt.Fprintf(&b, "## %s\n\n", c.name)
+		for line := range strings.SplitSeq(c.synopsis, "\n") {
+			fmt.Fprintf(&b, "    %s\n", line)
+		}
+		b.WriteString("\n")
+		(&app{}).newFlags(c.name).VisitAll(func(f *flag.Flag) {
+			if _, refused := refusedPlan[c.name]; refused && f.Name == "plan" {
+				return
+			}
+			dash := "--"
+			if len(f.Name) == 1 {
+				dash = "-"
+			}
+			fmt.Fprintf(&b, "- `%s%s`: %s", dash, f.Name, f.Usage)
+			if f.DefValue != "" && f.DefValue != "false" && f.DefValue != "0" {
+				fmt.Fprintf(&b, " (default %s)", f.DefValue)
+			}
+			b.WriteString("\n")
+		})
+		b.WriteString("\n")
+	}
+	return b.String(), nil
+}
+
+// guide prints the named topics, or all of them, or with --list the topic names.
+func (a *app) guide(names []string) int {
+	topics := guideTopics()
+	if a.list {
+		for _, t := range topics {
+			fmt.Fprintf(a.stdout, "%s\t%s\n", t.name, t.summary)
+		}
+		return exitOK
+	}
+	var chosen []topic
+	for _, name := range names {
+		i := indexOfTopic(topics, name)
+		if i < 0 {
+			valid := make([]string, len(topics))
+			for j, t := range topics {
+				valid[j] = t.name
+			}
+			return a.fail(exitProject, "usage", fmt.Errorf("unknown topic %q; use %s", name, strings.Join(valid, ", ")))
+		}
+		chosen = append(chosen, topics[i])
+	}
+	if len(chosen) == 0 {
+		chosen = topics
+	}
+	for i, t := range chosen {
+		body, err := t.text()
+		if err != nil {
+			return a.fail(exitProject, "guide", errors.New("cannot read topic "+t.name+": "+err.Error()))
+		}
+		if i > 0 {
+			fmt.Fprintln(a.stdout)
+		}
+		fmt.Fprintf(a.stdout, "# %s\n\n%s", t.name, strings.TrimRight(body, "\n")+"\n")
+	}
+	return exitOK
+}
+
+func indexOfTopic(topics []topic, name string) int {
+	for i, t := range topics {
+		if t.name == name {
+			return i
+		}
+	}
+	return -1
+}

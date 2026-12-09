@@ -44,18 +44,18 @@ type Report struct {
 	Measured *Measurement `json:"measured"`
 }
 
-func (r *Report) add(name string, status Status, format string, args ...any) {
-	r.Checks = append(r.Checks, Check{Name: name, Status: status, Message: fmt.Sprintf(format, args...)})
+func (r *Report) add(name CheckName, status Status, format string, args ...any) {
+	r.Checks = append(r.Checks, Check{Name: string(name), Status: status, Message: fmt.Sprintf(format, args...)})
 	if status == StatusFail {
 		r.Pass = false
 	}
 }
 
 // expect records a failing check when ok is false, and a passing one otherwise.
-func (r *Report) expect(ok bool, name, format string, args ...any) {
-	status := StatusFail
-	if ok {
-		status = StatusPass
+func (r *Report) expect(ok bool, name CheckName, format string, args ...any) {
+	status := StatusPass
+	if !ok {
+		status = catalogStatus(name)
 	}
 	r.add(name, status, format, args...)
 }
@@ -66,17 +66,17 @@ func Verify(ctx context.Context, tools *ffmpeg.Tools, tl *project.Timeline, file
 	frame := 1 / float64(tl.FPS)
 	want := float64(tl.Frames()) * frame
 
-	r.expect(math.Abs(m.Duration-want) <= frame+1e-6, "video_length",
+	r.expect(math.Abs(m.Duration-want) <= lengthFrames*frame+1e-6, CheckVideoLength,
 		"picture is %.3fs; the timeline is %.3fs", m.Duration, want)
 	mix := float64(tl.SoundFrames()) * frame
-	r.expect(math.Abs(m.AudioDuration-mix) <= frame+aacFrame, "audio_length",
+	r.expect(math.Abs(m.AudioDuration-mix) <= lengthFrames*frame+aacFrame, CheckAudioLength,
 		"sound is %.3fs; the timeline's mix is %.3fs", m.AudioDuration, mix)
-	r.expect(m.Frames == tl.Frames(), "frame_count", "%d frames; the timeline has %d", m.Frames, tl.Frames())
+	r.expect(m.Frames == tl.Frames(), CheckFrameCount, "%d frames; the timeline has %d", m.Frames, tl.Frames())
 
 	got := fmt.Sprintf("%s %g fps %s, %s %d Hz", m.Size, m.FPS, m.VideoCodec, m.AudioCodec, m.SampleRate)
 	expected := fmt.Sprintf("%dx%d %d fps %s, %s %d Hz", tl.Width, tl.Height, tl.FPS, tl.Output.VideoCodec,
 		tl.Output.AudioCodec, tl.AudioRate)
-	r.expect(got == expected, "format", "file is %s; output says %s", got, expected)
+	r.expect(got == expected, CheckFormat, "file is %s; output says %s", got, expected)
 
 	r.checkBlack(tl, m)
 	if err := r.checkSilence(ctx, tools, tl, m); err != nil {
@@ -106,13 +106,13 @@ func (r *Report) checkBlack(tl *project.Timeline, m *Measurement) {
 				if length(seen) >= RangeSeconds-1e-6 {
 					found = true
 					from, to := extent(seen)
-					r.add("black", StatusWarn, "black picture from %.2fs to %.2fs, where clip %s plays", from, to, c.Name())
+					r.add(CheckBlack, StatusWarn, "black picture from %.2fs to %.2fs, where clip %s plays", from, to, c.Name())
 				}
 			}
 		}
 	}
 	if !found {
-		r.add("black", StatusPass, "no black picture of %gs or more under a clip", RangeSeconds)
+		r.add(CheckBlack, StatusPass, "no black picture of %gs or more under a clip", RangeSeconds)
 	}
 }
 
@@ -160,12 +160,12 @@ func (r *Report) checkSilence(ctx context.Context, tools *ffmpeg.Tools, tl *proj
 			}
 			found = true
 			from, to := extent(heard)
-			r.add("silence", StatusWarn, "silent from %.2fs to %.2fs, where clip %s has sound up to %.1f dB",
+			r.add(CheckSilence, StatusWarn, "silent from %.2fs to %.2fs, where clip %s has sound up to %.1f dB",
 				from, to, c.Name(), loudest)
 		}
 	}
 	if !found {
-		r.add("silence", StatusPass, "no silence where a source has sound")
+		r.add(CheckSilence, StatusPass, "no silence where a source has sound")
 	}
 	return nil
 }
@@ -190,15 +190,15 @@ func (r *Report) checkCuts(tl *project.Timeline, m *Measurement) {
 		at := float64(start) * frame
 		seen := false
 		for _, cut := range m.Cuts {
-			seen = seen || math.Abs(cut-at) <= frame+1e-6
+			seen = seen || math.Abs(cut-at) <= lengthFrames*frame+1e-6
 		}
 		if !seen {
 			found = true
-			r.add("cuts", StatusWarn, "no cut seen at %.2fs, where clip %s starts", at, next.Name())
+			r.add(CheckCuts, StatusWarn, "no cut seen at %.2fs, where clip %s starts", at, next.Name())
 		}
 	}
 	if !found {
-		r.add("cuts", StatusPass, "a cut is seen at every visible change of media")
+		r.add(CheckCuts, StatusPass, "a cut is seen at every visible change of media")
 	}
 }
 
@@ -332,7 +332,7 @@ const LoudnessTolerance = 1.0
 // checkLoudness compares the integrated loudness of the render with output.loudness, when the project sets it.
 func (r *Report) checkLoudness(tl *project.Timeline, m *Measurement) {
 	if tl.Output.Limiter && m.Loudness != nil {
-		r.expect(m.Loudness.TruePeak <= TruePeakLimit, "true_peak", "true peak is %.1f dBTP; output.limiter holds it under %g",
+		r.expect(m.Loudness.TruePeak <= TruePeakLimit, CheckTruePeak, "true peak is %.1f dBTP; output.limiter holds it under %g",
 			m.Loudness.TruePeak, TruePeakLimit)
 	}
 	if tl.Output.Loudness == nil {
@@ -340,9 +340,9 @@ func (r *Report) checkLoudness(tl *project.Timeline, m *Measurement) {
 	}
 	want := *tl.Output.Loudness
 	if m.Loudness == nil || m.Loudness.Integrated <= -70 {
-		r.add("loudness", StatusWarn, "the render has no sound to measure; output.loudness is %g LUFS", want)
+		r.add(CheckLoudness, StatusWarn, "the render has no sound to measure; output.loudness is %g LUFS", want)
 		return
 	}
-	r.expect(math.Abs(m.Loudness.Integrated-want) <= LoudnessTolerance, "loudness",
+	r.expect(math.Abs(m.Loudness.Integrated-want) <= LoudnessTolerance, CheckLoudness,
 		"integrated loudness is %.1f LUFS; output.loudness is %g, within %g LU", m.Loudness.Integrated, want, LoudnessTolerance)
 }

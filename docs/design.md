@@ -41,6 +41,7 @@ The driving agent makes creative decisions. Speech-to-text runs in a separate wh
 
 The agent works in a loop:
 
+0. Read `dalcy guide`, the instructions of the installed program.
 1. Look at the raw footage: `dalcy probe` for size, rate and length, `dalcy sheet` for a grid of stills,
    `dalcy scenes` and `dalcy silence` for cut points, later `dalcy transcribe` for words with times.
 2. Create a declarative project from the request. From task 7, change an existing edit through the
@@ -276,6 +277,7 @@ and frames, and the frames of the program.
 | `dalcy replay BUNDLE --media-dir DIR --out DIR --json` | Rebuild a delivered cut in a fresh directory and compare it with the recorded result | stage and hash comparisons | 7 |
 | `dalcy init [dir]` | Write a starter `edit.dalcy.yaml` listing the media files found in `dir` | file | 9 |
 | `dalcy export otio` | Write the program as an OpenTimelineIO file | `.otio` JSON | 18 |
+| `dalcy guide [--list] [topic...]` | Print the agent instructions of this binary: `workflow`, `project`, `checks`, `commands` | text | 23 |
 
 The project file is `edit.dalcy.yaml` in the current directory unless `-p <file>` says otherwise. Exit codes:
 0 success, 1 project problems, 2 ffmpeg failed, 3 a verify check failed. When ffmpeg fails, dalcy prints its last
@@ -891,7 +893,7 @@ and writes JSON:
 
 A full `render` always writes `out.verify.json` and `out.sheet.png`, the sheet showing frames of the rendered
 file. It exits 3 when a check fails. Renders with `--range` or `--draft` are not verified. The agent's
-instructions (`AGENTS.md`) require it to inspect both artifacts. A render can pass every numeric check and still show the wrong shot.
+instructions (`dalcy guide`) require it to inspect both artifacts. A render can pass every numeric check and still show the wrong shot.
 
 ### Test footage for dalcy itself
 
@@ -972,7 +974,7 @@ pass in CI.
    sound at `examples/tos/out.mp4` and its `render.sh`.
 2. **Eyes.** `still`, `sheet`, `graph`, `--range`, `--draft`. *Owner sees:* a labelled contact sheet of the task 1 edit,
    and a 3 s draft render with the time it took.
-3. **Checks.** `measure`, `verify`, `out.verify.json`, the `AGENTS.md` instructions for agents. *Owner sees:* a
+3. **Checks.** `measure`, `verify`, `out.verify.json`, the agent instructions printed by `dalcy guide`. *Owner sees:* a
    deliberately truncated copy of the task 1 output (`ffmpeg -t 8 -c copy`) failing `verify` on length and frame
    count with exit code 3, and the message it gives.
 4. **More tracks.** Upper video tracks, audio tracks, gaps, image and color clips, `amix`. *Owner sees:* the edit

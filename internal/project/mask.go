@@ -54,7 +54,7 @@ func (r *resolver) splitMask(tl *Timeline, p fieldPath, fields map[string]any) (
 
 func (r *resolver) mask(tl *Timeline, p fieldPath, v any) (*Mask, bool) {
 	fields, _ := v.(map[string]any)
-	if len(fields) == 0 || !r.onlyFields(p, fields, "qualifier", "window", "invert") {
+	if len(fields) == 0 || !r.onlyFields(p, fields, fieldSets["mask"]...) {
 		if len(fields) == 0 {
 			r.d.errorf(CodeEffect, p, "mask takes qualifier, window and invert")
 		}
@@ -88,7 +88,7 @@ func (r *resolver) mask(tl *Timeline, p fieldPath, v any) (*Mask, bool) {
 
 func (r *resolver) qualifier(p fieldPath, v any) (*Qualifier, bool) {
 	fields, _ := v.(map[string]any)
-	if !r.onlyFields(p, fields, "hue", "sat", "luma", "soft") {
+	if !r.onlyFields(p, fields, fieldSets["mask.qualifier"]...) {
 		return nil, false
 	}
 	q := &Qualifier{}
@@ -134,7 +134,7 @@ func (r *resolver) qualifier(p fieldPath, v any) (*Qualifier, bool) {
 
 func (r *resolver) window(tl *Timeline, p fieldPath, v any) (*Window, bool) {
 	fields, _ := v.(map[string]any)
-	if !r.onlyFields(p, fields, "shape", "x", "y", "w", "h", "feather") {
+	if !r.onlyFields(p, fields, fieldSets["mask.window"]...) {
 		return nil, false
 	}
 	win := &Window{}

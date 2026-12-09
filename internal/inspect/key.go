@@ -54,10 +54,10 @@ func (r *Report) checkKeys(ctx context.Context, tools *ffmpeg.Tools, tl *project
 	switch {
 	case keyed == 0:
 	case len(odd) > 0:
-		r.add("key_coverage", StatusWarn, "%s; a key should clear part of the picture, between %.0f%% and %.0f%%",
+		r.add(CheckKeyCoverage, StatusWarn, "%s; a key should clear part of the picture, between %.0f%% and %.0f%%",
 			strings.Join(odd, "; "), minCleared*100, maxCleared*100)
 	default:
-		r.add("key_coverage", StatusPass, "every key clears between %.0f%% and %.0f%% of the picture", minCleared*100, maxCleared*100)
+		r.add(CheckKeyCoverage, StatusPass, "every key clears between %.0f%% and %.0f%% of the picture", minCleared*100, maxCleared*100)
 	}
 	return nil
 }
