@@ -4,11 +4,17 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
+	"errors"
 	"fmt"
+	"math"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 
 	"github.com/dalcyhq/dalcy/internal/compile"
 	"github.com/dalcyhq/dalcy/internal/ffmpeg"
@@ -34,7 +40,7 @@ func (a *app) chunkedRender(ctx context.Context, tools *ffmpeg.Tools, tl *projec
 	if err != nil {
 		return err
 	}
-	common, err := a.chunkIdentity(tl, loudness)
+	common, err := a.chunkIdentity(tools, tl, loudness)
 	if err != nil {
 		return err
 	}
@@ -88,8 +94,11 @@ func (a *app) chunkedRender(ctx context.Context, tools *ffmpeg.Tools, tl *projec
 	if err := tools.Run(ctx, tl.Dir, args, log, nil); err != nil {
 		return err
 	}
+	if err := checkJoin(ctx, tools, dir, output, tl, windows); err != nil {
+		return err
+	}
 	for _, j := range jobs {
-		os.Remove(resolve(dir, j.final))
+		_ = os.Remove(resolve(dir, j.final))
 	}
 	return nil
 }
@@ -139,7 +148,7 @@ func (a *app) runChunkJob(ctx context.Context, tools *ffmpeg.Tools, dir string, 
 		return fmt.Errorf("failed to write the filter graph of %s: %w", j.label, err)
 	}
 	if err := tools.Run(ctx, dir, j.args, j.log, nil); err != nil {
-		os.Remove(resolve(dir, j.tmp))
+		_ = os.Remove(resolve(dir, j.tmp))
 		return err
 	}
 	if err := os.Rename(resolve(dir, j.tmp), resolve(dir, j.final)); err != nil {
@@ -160,32 +169,122 @@ func (a *app) progress(format string, args ...any) {
 	fmt.Fprintf(a.stderr, format+"\n", args...)
 }
 
-// chunkIdentity is the part of a part's name that the graph and arguments do not hold: the bytes of the project and the
-// size and time of every file it reads. A file whose bytes change without either leaves a stale part.
-func (a *app) chunkIdentity(tl *project.Timeline, loudness *compile.Loudness) (string, error) {
+// chunkIdentity is the part of a part's name that the graph and arguments do not hold: the bytes of the project, the
+// FFmpeg, and the size and time of every file the render reads. A file whose bytes change without either leaves a
+// stale part.
+func (a *app) chunkIdentity(tools *ffmpeg.Tools, tl *project.Timeline, loudness *compile.Loudness) (string, error) {
 	b, err := os.ReadFile(a.project)
 	if err != nil {
 		return "", fmt.Errorf("failed to read the project: %w", err)
 	}
-	var sb strings.Builder
-	fmt.Fprintf(&sb, "%x\n%v\n", sha256.Sum256(b), loudness)
-	files := map[string]struct{}{}
+	names := map[string]struct{}{}
 	for _, t := range tl.Tracks {
 		for _, c := range t.Clips {
-			if c.File != "" {
-				files[c.File] = struct{}{}
+			names[c.File] = struct{}{}
+			if project.FontIsFile(c.Font) {
+				names[c.Font] = struct{}{}
+			}
+			for _, g := range c.Grades {
+				names[g.LUT] = struct{}{}
 			}
 		}
 	}
 	if tl.Captions != nil {
-		files[tl.Captions.File] = struct{}{}
+		names[tl.Captions.File] = struct{}{}
+		if project.FontIsFile(tl.Captions.Font) {
+			names[tl.Captions.Font] = struct{}{}
+		}
 	}
-	for f := range files {
+	delete(names, "")
+	files := map[string]compile.FileStamp{}
+	for f := range names {
 		st, err := os.Stat(resolve(tl.Dir, f))
 		if err != nil {
 			return "", fmt.Errorf("failed to read %s: %w", f, err)
 		}
-		fmt.Fprintf(&sb, "%s %d %d\n", f, st.Size(), st.ModTime().UnixNano())
+		files[f] = compile.FileStamp{Size: st.Size(), ModTime: st.ModTime().UnixNano()}
 	}
-	return sb.String(), nil
+	return compile.RenderIdentity(b, tools.Version, loudness, files), nil
+}
+
+// chunkLock takes the lock of the work directory's chunked render, which refuses a second run there: parts, graphs and
+// the join list are shared by name. The lock is a file holding the owner's process ID, and a file whose owner has
+// ended is taken over. release removes it.
+func chunkLock(path string) (release func(), err error) {
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return nil, fmt.Errorf("failed to create %s: %w", filepath.Dir(path), err)
+	}
+	for range 2 {
+		f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644)
+		if err == nil {
+			_, werr := fmt.Fprintf(f, "%d\n", os.Getpid())
+			if cerr := errors.Join(werr, f.Close()); cerr != nil {
+				_ = os.Remove(path)
+				return nil, fmt.Errorf("failed to write %s: %w", path, cerr)
+			}
+			return func() { _ = os.Remove(path) }, nil
+		}
+		if !errors.Is(err, os.ErrExist) {
+			return nil, fmt.Errorf("failed to take the chunk lock %s: %w", path, err)
+		}
+		b, rerr := os.ReadFile(path)
+		pid, perr := strconv.Atoi(strings.TrimSpace(string(b)))
+		if rerr == nil && perr == nil && processAlive(pid) {
+			return nil, fmt.Errorf("another chunked render is running in this directory (process %d, lock %s)", pid, path)
+		}
+		// The owner is gone, or the file is unreadable: take it over.
+		if rerr := os.Remove(path); rerr != nil && !errors.Is(rerr, os.ErrNotExist) {
+			return nil, fmt.Errorf("failed to remove the stale chunk lock %s: %w", path, rerr)
+		}
+	}
+	return nil, fmt.Errorf("failed to take the chunk lock %s", path)
+}
+
+func processAlive(pid int) bool {
+	p, err := os.FindProcess(pid)
+	return err == nil && p.Signal(syscall.Signal(0)) == nil
+}
+
+// checkPartLength refuses a window of less than two seconds. FFmpeg's concat reader estimates the length of a part
+// from its packets, and it compresses the time of a part of a few frames.
+func checkPartLength(tl *project.Timeline, windows []compile.Window) error {
+	for i, w := range windows {
+		if w.To-w.From < 2*tl.FPS {
+			return fmt.Errorf("chunks %d gives part %d only %d frames (%.2f s); each part needs at least 2 seconds, %d frames",
+				len(windows), i, w.To-w.From, float64(w.To-w.From)/float64(tl.FPS), 2*tl.FPS)
+		}
+	}
+	return nil
+}
+
+// checkJoin compares the joined file with the parts it was made from and names the parts when they differ.
+func checkJoin(ctx context.Context, tools *ffmpeg.Tools, dir, output string, tl *project.Timeline,
+	windows []compile.Window) error {
+	out, err := exec.CommandContext(ctx, tools.FFprobe, "-v", "error", "-count_packets", "-select_streams", "v:0",
+		"-show_entries", "stream=nb_read_packets,duration", "-of", "json", resolve(dir, output)).Output()
+	if err != nil {
+		return fmt.Errorf("failed to read the joined file: %w", err)
+	}
+	var got struct {
+		Streams []struct {
+			Packets  string `json:"nb_read_packets"`
+			Duration string `json:"duration"`
+		} `json:"streams"`
+	}
+	if err := json.Unmarshal(out, &got); err != nil || len(got.Streams) != 1 {
+		return fmt.Errorf("failed to read the joined file: no picture stream")
+	}
+	frames := windows[len(windows)-1].To
+	packets, _ := strconv.Atoi(got.Streams[0].Packets)
+	duration, _ := strconv.ParseFloat(got.Streams[0].Duration, 64)
+	want := float64(frames) / float64(tl.FPS)
+	if packets == frames && math.Abs(duration-want) <= 1/float64(tl.FPS) {
+		return nil
+	}
+	var parts []string
+	for i, w := range windows {
+		parts = append(parts, fmt.Sprintf("part-%d frames %d-%d", i, w.From, w.To))
+	}
+	return fmt.Errorf("the joined %s has %d picture frames and lasts %.3f s; its parts have %d frames and last %.3f s (%s)",
+		output, packets, duration, frames, want, strings.Join(parts, ", "))
 }

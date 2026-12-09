@@ -172,6 +172,14 @@ func (a *app) render(ctx context.Context) int {
 		if windows, err = compile.Splits(tl, a.chunks); err != nil {
 			return a.fail(exitProject, "chunks", err)
 		}
+		if err := checkPartLength(tl, windows); err != nil {
+			return a.fail(exitProject, "chunks", err)
+		}
+		release, err := chunkLock(resolve(tl.Dir, filepath.Join(a.workDir(), "chunks.lock")))
+		if err != nil {
+			return a.fail(exitProject, "chunks", err)
+		}
+		defer release()
 	}
 
 	if code := a.stabilize(ctx, tools, tl); code != exitOK {

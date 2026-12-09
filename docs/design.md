@@ -771,12 +771,16 @@ pictures stay close.
 `--chunks` refuses a project with transitions, because a part that starts inside a chain of transitions and ends in the
 clip after it can give that clip's first frames other chroma than the whole render (12 frames in the test), and a
 project with ops, because the ops count frames from the start of the program and
-every window would compose all of it. It cannot be used with `--range` or `--draft`.
+every window would compose all of it. It cannot be used with `--range` or `--draft`, and it refuses a count that gives a
+part of less than 2 seconds of picture, because FFmpeg's concat reader estimates the length of a part from its
+packets and compresses the time of one of a few frames. After the join, dalcy checks the picture's packet count and
+duration against the sum of the parts and stops with exit 2, naming the parts, when they differ.
 
 Each part is written under `.dalcy/chunks/` as a temporary file and renamed when ffmpeg finishes, and its name is a
 hash of the project, the size and time of every file it reads, its filter graph and its arguments. A run that stops
 leaves the finished parts, and the next run with the same project renders only the others. A successful run removes
-the parts. A media file or lookup table whose bytes change without its size or time changing leaves a stale part.
+the parts. The name also holds the FFmpeg version, and a lock file `.dalcy/chunks.lock` holding the process ID
+refuses a second chunked render in the same work directory; a lock whose process has ended is taken over. A media file or lookup table whose bytes change without its size or time changing leaves a stale part.
 
 ## 6. How the AI sees and checks results
 
