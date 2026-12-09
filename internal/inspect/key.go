@@ -107,6 +107,11 @@ func clearedShare(ctx context.Context, tools *ffmpeg.Tools, tl *project.Timeline
 
 // sourceFrame decodes frame j of clip c at the output size, through the filter text `then`, and returns its raw bytes.
 func sourceFrame(ctx context.Context, tools *ffmpeg.Tools, tl *project.Timeline, c *project.PlacedClip, j int, then string) ([]byte, error) {
+	return sourceOutput(ctx, tools, tl, c, j, then, "-f", "rawvideo")
+}
+
+// sourceOutput is sourceFrame written with the given output arguments, such as a picture format that carries its size.
+func sourceOutput(ctx context.Context, tools *ffmpeg.Tools, tl *project.Timeline, c *project.PlacedClip, j int, then string, format ...string) ([]byte, error) {
 	frame := c.In + j
 	if c.Retime != nil {
 		first, _ := c.Retime.SourceFrames(j, j+1)
@@ -119,8 +124,8 @@ func sourceFrame(ctx context.Context, tools *ffmpeg.Tools, tl *project.Timeline,
 	if !filepath.IsAbs(file) {
 		file = filepath.Join(tl.Dir, file)
 	}
-	out, err := exec.CommandContext(ctx, tools.FFmpeg, "-hide_banner", "-v", "error", "-nostdin", "-i", file, "-an", "-map", "0:v:0", "-vf", chain,
-		"-frames:v", "1", "-f", "rawvideo", "-").Output()
+	args := append([]string{"-hide_banner", "-v", "error", "-nostdin", "-i", file, "-an", "-map", "0:v:0", "-vf", chain, "-frames:v", "1"}, format...)
+	out, err := exec.CommandContext(ctx, tools.FFmpeg, append(args, "-")...).Output()
 	if err != nil || len(out) == 0 {
 		return nil, fmt.Errorf("failed to measure clip %s: %w", c.Name(), err)
 	}

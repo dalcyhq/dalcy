@@ -1,8 +1,10 @@
 package inspect
 
 import (
+	"bytes"
 	"context"
 	"fmt"
+	"image/png"
 	"math"
 	"strings"
 
@@ -30,9 +32,7 @@ func (r *Report) checkGradeEffects(ctx context.Context, tools *ffmpeg.Tools, tl 
 			if c.Kind != project.ClipMedia || len(frames) == 0 { // a color clip has no file to decode
 				continue
 			}
-			decode := func(then string) ([]byte, error) {
-				return sourceFrame(ctx, tools, tl, c, frames[1], then+"format=rgb24")
-			}
+			decode := func(then string) (picture, error) { return decodePicture(ctx, tools, tl, c, frames[1], then) }
 			for _, gr := range c.Grades {
 				switch {
 				case compile.GradeFilters(gr) == "":
@@ -41,7 +41,7 @@ func (r *Report) checkGradeEffects(ctx context.Context, tools *ffmpeg.Tools, tl 
 					skipped = append(skipped, c.Name())
 					continue
 				}
-				problem, err := gradeProblem(tl, gr, decode)
+				problem, err := gradeProblem(gr, decode)
 				if err != nil {
 					return err
 				}
@@ -71,7 +71,7 @@ func (r *Report) checkGradeEffects(ctx context.Context, tools *ffmpeg.Tools, tl 
 // gradeProblem says how the frame with a balance or vignette differs from the frame without it, or "" when it is as
 // asked. decode returns the clip's frame after the filter text it is given. Each zone of a balance is measured alone,
 // so opposite offsets in two zones cannot cancel.
-func gradeProblem(tl *project.Timeline, gr project.Grade, decode func(string) ([]byte, error)) (string, error) {
+func gradeProblem(gr project.Grade, decode func(string) (picture, error)) (string, error) {
 	before, err := decode("")
 	if err != nil {
 		return "", err
@@ -81,11 +81,7 @@ func gradeProblem(tl *project.Timeline, gr project.Grade, decode func(string) ([
 		if err != nil {
 			return "", err
 		}
-		w, h, ok := fitSize(len(before), tl.Width, tl.Height)
-		if !ok || len(after) != len(before) {
-			return fmt.Sprintf("the vignette could not be measured: a frame of %d bytes does not fit %dx%d", len(before), tl.Width, tl.Height), nil
-		}
-		b, a := cornerRatio(w, h, before), cornerRatio(w, h, after)
+		b, a := cornerRatio(before), cornerRatio(after)
 		if a < b*(1-minVignetteDrop) {
 			return "", nil
 		}
@@ -102,19 +98,17 @@ func gradeProblem(tl *project.Timeline, gr project.Grade, decode func(string) ([
 		if err != nil {
 			return "", err
 		}
-		if len(after) != len(before) {
-			return "a balance could not be measured: the frames differ in size", nil
-		}
+
 		for j, color := range project.BalanceColors {
 			want := alone.Offsets[i][j]
 			if want == 0 {
 				continue
 			}
 			var shift float64
-			for p := j; p < len(before); p += 3 {
-				shift += float64(after[p]) - float64(before[p])
+			for p := j; p < len(before.rgb); p += 3 {
+				shift += float64(after.rgb[p]) - float64(before.rgb[p])
 			}
-			if shift /= float64(len(before) / 3); shift*want <= 0 || math.Abs(shift) < minBalanceShift {
+			if shift /= float64(len(before.rgb) / 3); shift*want <= 0 || math.Abs(shift) < minBalanceShift {
 				bad = append(bad, fmt.Sprintf("%s %s %+g moved the mean by %+.1f of 255", zone, color, want, shift))
 			}
 		}
@@ -122,23 +116,9 @@ func gradeProblem(tl *project.Timeline, gr project.Grade, decode func(string) ([
 	return strings.Join(bad, ", "), nil
 }
 
-// fitSize returns the size of a picture of n rgb24 bytes that was fitted into w by h: one side is the frame's own.
-func fitSize(n, w, h int) (int, int, bool) {
-	if n%3 != 0 {
-		return 0, 0, false
-	}
-	px := n / 3
-	switch {
-	case px%w == 0 && px/w <= h:
-		return w, px / w, true
-	case px%h == 0 && px/h <= w:
-		return px / h, h, true
-	}
-	return 0, 0, false
-}
-
-// cornerRatio is the mean brightness of the four corner eighths of an rgb24 picture over that of its middle quarter.
-func cornerRatio(w, h int, rgb []byte) float64 {
+// cornerRatio is the mean brightness of the four corner eighths of a picture over that of its middle quarter.
+func cornerRatio(pic picture) float64 {
+	w, h, rgb := pic.w, pic.h, pic.rgb
 	mean := func(x0, y0, x1, y1 int) (sum, n float64) {
 		for y := y0; y < y1; y++ {
 			for x := x0; x < x1; x++ {
@@ -159,4 +139,32 @@ func cornerRatio(w, h int, rgb []byte) float64 {
 		return 1
 	}
 	return (cs / cn) / (ms / mn)
+}
+
+// picture is a decoded frame with the size the decoder gave it.
+type picture struct {
+	w, h int
+	rgb  []byte
+}
+
+// decodePicture decodes frame j of clip c through the filter text `then` (empty for none) as a PNG, so the picture
+// carries its own size: a source of another aspect ratio than the output is fitted, and its size is read, not guessed.
+func decodePicture(ctx context.Context, tools *ffmpeg.Tools, tl *project.Timeline, c *project.PlacedClip, j int, then string) (picture, error) {
+	out, err := sourceOutput(ctx, tools, tl, c, j, then+"format=rgb24", "-f", "image2pipe", "-c:v", "png")
+	if err != nil {
+		return picture{}, err
+	}
+	img, err := png.Decode(bytes.NewReader(out))
+	if err != nil {
+		return picture{}, fmt.Errorf("failed to read the frame of clip %s: %w", c.Name(), err)
+	}
+	b := img.Bounds()
+	pic := picture{w: b.Dx(), h: b.Dy(), rgb: make([]byte, 0, 3*b.Dx()*b.Dy())}
+	for y := b.Min.Y; y < b.Max.Y; y++ {
+		for x := b.Min.X; x < b.Max.X; x++ {
+			r, g, bl, _ := img.At(x, y).RGBA()
+			pic.rgb = append(pic.rgb, byte(r>>8), byte(g>>8), byte(bl>>8))
+		}
+	}
+	return pic, nil
 }
