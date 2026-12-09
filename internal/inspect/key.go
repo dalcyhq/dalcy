@@ -1,0 +1,119 @@
+package inspect
+
+import (
+	"context"
+	"fmt"
+	"os/exec"
+	"path/filepath"
+	"strings"
+
+	"github.com/dalcyhq/dalcy/internal/compile"
+	"github.com/dalcyhq/dalcy/internal/ffmpeg"
+	"github.com/dalcyhq/dalcy/internal/project"
+)
+
+// A key that clears less than minCleared of the picture found nothing to key, and one that clears more than maxCleared
+// removed the shot.
+const (
+	minCleared = 0.02
+	maxCleared = 0.98
+)
+
+// checkKeys warns about a keyed clip whose key clears almost nothing or almost everything at its first, middle or last
+// frame. The share is measured on the clip's source frames through the filters the render used, so it holds whatever is
+// laid over or under the clip. The result of a key is in the picture and the sheet; this says when it is not what a key
+// is for.
+func (r *Report) checkKeys(ctx context.Context, tools *ffmpeg.Tools, tl *project.Timeline) error {
+	keyed, odd := 0, []string{}
+	for _, t := range tl.Tracks {
+		for _, c := range t.Clips {
+			if c.Key == nil {
+				continue
+			}
+			frames := shown(tl, c)
+			if len(frames) == 0 {
+				continue // the program cuts the whole clip
+			}
+			keyed++
+			var shares []string
+			bad := false
+			for _, j := range frames {
+				share, err := clearedShare(ctx, tools, tl, c, j)
+				if err != nil {
+					return err
+				}
+				shares = append(shares, fmt.Sprintf("%.0f%%", share*100))
+				bad = bad || share < minCleared || share > maxCleared
+			}
+			if bad {
+				odd = append(odd, fmt.Sprintf("clip %s clears %s of the picture at its first, middle and last frame",
+					c.Name(), strings.Join(shares, ", ")))
+			}
+		}
+	}
+	switch {
+	case keyed == 0:
+	case len(odd) > 0:
+		r.add("key_coverage", StatusWarn, "%s; a key should clear part of the picture, between %.0f%% and %.0f%%",
+			strings.Join(odd, "; "), minCleared*100, maxCleared*100)
+	default:
+		r.add("key_coverage", StatusPass, "every key clears between %.0f%% and %.0f%% of the picture", minCleared*100, maxCleared*100)
+	}
+	return nil
+}
+
+// shown returns the first, middle and last frame of clip c that the program still shows, as frames of the clip. A
+// range cut can remove any part of the clip, and the frames it removes do not count.
+func shown(tl *project.Timeline, c *project.PlacedClip) []int {
+	type part struct{ from, n int }
+	var parts []part
+	total := 0
+	for _, g := range tl.Segments() {
+		from, to := max(g.From, c.Start), min(g.To, c.End())
+		if to > from {
+			parts = append(parts, part{from - c.Start, to - from})
+			total += to - from
+		}
+	}
+	if total == 0 {
+		return nil
+	}
+	// nth returns the nth shown frame of the clip.
+	nth := func(n int) int {
+		for _, p := range parts {
+			if n < p.n {
+				return p.from + n
+			}
+			n -= p.n
+		}
+		return 0
+	}
+	return []int{nth(0), nth(total / 2), nth(total - 1)}
+}
+
+// clearedShare returns how much of the picture the key of clip c clears at its frame j, from 0 to 1: the mean of the
+// alpha the key makes, taken from 1.
+func clearedShare(ctx context.Context, tools *ffmpeg.Tools, tl *project.Timeline, c *project.PlacedClip, j int) (float64, error) {
+	frame := c.In + j
+	if c.Retime != nil {
+		first, _ := c.Retime.SourceFrames(j, j+1)
+		frame = c.In + first
+	}
+	chain := fmt.Sprintf("setpts=PTS-STARTPTS,fps=%d,trim=start_frame=%d:end_frame=%d,setpts=PTS-STARTPTS,"+
+		"scale=%d:%d:force_original_aspect_ratio=decrease:force_divisible_by=2:reset_sar=1,%s,alphaextract,format=gray",
+		tl.FPS, frame, frame+1, tl.Width, tl.Height, compile.KeyFilters(c.Key))
+	file := c.File
+	if !filepath.IsAbs(file) {
+		file = filepath.Join(tl.Dir, file)
+	}
+	out, err := exec.CommandContext(ctx, tools.FFmpeg, "-hide_banner", "-v", "error", "-nostdin", "-i", file, "-an", "-map", "0:v:0", "-vf", chain,
+		"-frames:v", "1", "-f", "rawvideo", "-").Output()
+	if err != nil || len(out) == 0 {
+		return 0, fmt.Errorf("failed to measure the key of clip %s: %w", c.Name(), err)
+	}
+	var sum int
+	for _, b := range out {
+		sum += int(b)
+	}
+	return 1 - float64(sum)/float64(255*len(out)), nil
+}

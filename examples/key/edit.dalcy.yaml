@@ -1,0 +1,28 @@
+# A green-screen shot keyed over a shot of the soldier on the balcony. Both shots are from Tears of Steel, (c) Blender Foundation,
+# mango.blender.org, CC BY 3.0. The media are not committed; fetch.sh writes them into media/.
+dalcy: 1
+
+output:
+  file: out.mp4
+  size: 1280x720
+  fps: 24
+
+media:
+  balcony: media/balcony.mp4
+  actor: media/actor.mp4
+
+tracks:
+  - name: main
+    kind: video
+    clips:
+      - {id: balcony, media: balcony, in: 0f, out: 72f, audio: false}
+  - name: over
+    kind: video
+    clips:
+      - id: actor
+        media: actor
+        in: 0f
+        out: 72f
+        audio: false
+        effects:
+          - chroma_key: {color: "#3f9649", similarity: 0.06, softness: 0.02, spill: 0.5}
