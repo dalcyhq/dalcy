@@ -41,3 +41,15 @@ go run ./cmd/dalcy render -p examples/tos/edit.dalcy.yaml --range 2s-5s --draft
 ```
 
 These write into `examples/tos/.dalcy/preview/`. Sheet labels need a font that FFmpeg can find through fontconfig.
+
+## License
+
+This project is **source-available**, and is licensed under the
+[PolyForm Noncommercial License 1.0.0](LICENSE).
+
+* **The license terms control.** The [license](LICENSE) lists the permitted purposes and the conditions.
+  Noncommercial uses it permits, such as personal, research, educational and nonprofit use, cost nothing.
+* **Commercial use requires a separate license.** To obtain a commercial license, reach out on Bluesky
+  at [@lestrrat.bsky.social](https://bsky.app/profile/lestrrat.bsky.social).
+* **The example clips keep their own license.** The *Tears of Steel* shots that `examples/tos/fetch.sh` downloads are
+  © Blender Foundation and stay under [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/).
