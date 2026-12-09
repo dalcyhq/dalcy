@@ -22,7 +22,7 @@ func LoudnessFilter(tl *project.Timeline, m *Loudness) string {
 	if tl.Output.Loudness != nil {
 		target = *tl.Output.Loudness
 	}
-	f := fmt.Sprintf("loudnorm=I=%g:TP=-1.5:LRA=11", target)
+	f := fmt.Sprintf("loudnorm=I=%g:TP=%g:LRA=%g", target, loudnessCeiling, loudnessRange)
 	if m == nil {
 		return f + ":print_format=json"
 	}
@@ -59,3 +59,25 @@ func ParseLoudness(log string) (*Loudness, error) {
 	}
 	return &m, nil
 }
+
+// LinearError says why the mix cannot be brought to the project's target by a steady gain, or returns "" when it can.
+// loudnorm, asked to, goes over to adjusting the level as it plays when the gain would take the true peak over
+// the ceiling or the mix is wider than the loudness range it is given, and that would change the mix's dynamics.
+func LinearError(tl *project.Timeline, m *Loudness) string {
+	gain := *tl.Output.Loudness - m.Integrated
+	switch {
+	case m.TruePeak+gain > loudnessCeiling+1e-9:
+		return fmt.Sprintf("the mix is %.1f LUFS with a true peak of %.1f dBTP, so a gain of %+.1f dB to reach %g LUFS "+
+			"would put the peak at %.1f dBTP, over the %g dBTP limit; lower output.loudness or tame the peak",
+			m.Integrated, m.TruePeak, gain, *tl.Output.Loudness, m.TruePeak+gain, loudnessCeiling)
+	case m.Range > loudnessRange:
+		return fmt.Sprintf("the mix has a loudness range of %.1f LU, over the %g LU that a steady gain keeps", m.Range, loudnessRange)
+	}
+	return ""
+}
+
+// loudnessCeiling is the true peak in dBTP, and loudnessRange the loudness range in LU, that the second pass is given.
+const (
+	loudnessCeiling = -1.5
+	loudnessRange   = 11.0
+)

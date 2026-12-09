@@ -328,7 +328,7 @@ func (r *Report) checkLoudness(tl *project.Timeline, m *Measurement) {
 		return
 	}
 	want := *tl.Output.Loudness
-	if m.Loudness == nil || m.Loudness.Integrated <= -69.9 {
+	if m.Loudness == nil || m.Loudness.Integrated <= -70 {
 		r.add("loudness", StatusWarn, "the render has no sound to measure; output.loudness is %g LUFS", want)
 		return
 	}

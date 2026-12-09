@@ -420,7 +420,8 @@ func (g *graph) sound(w Window, label string) {
 // duck lowers each ducked track's stream under its key track's, and updates streams. The key stream is split so that
 // it still goes to the mix. The key is first made into a steady signal that is full level whenever there is sound
 // above -45 dB and silent otherwise, so that sidechaincompress at ratio 20 lowers the track by close to the amount
-// whatever the level of the key: the threshold is where a full-level key is that many dB over it.
+// whatever the level of the key: the threshold is where a full-level key is that many dB over it. The key is padded with
+// silence, because sidechaincompress ends with its shorter input and the track must play out and recover.
 func (g *graph) duck(streams map[int]string) {
 	byKey := map[int][]int{}
 	for i, t := range g.tl.Tracks {
@@ -440,7 +441,7 @@ func (g *graph) duck(streams map[int]string) {
 		for n, i := range byKey[key] {
 			d := g.tl.Tracks[i].Duck
 			threshold := math.Max(0.000976, math.Pow(10, -d.Amount/duckGain/20))
-			g.chain("[t%da_k%d]compand=attacks=0.02:decays=0.3:points=-60/-115|-45/-115|-44/0|0/0:soft-knee=0.01[t%da_key]",
+			g.chain("[t%da_k%d]compand=attacks=0.002:decays=0.05:points=-60/-115|-45/-115|-44/0|0/0:soft-knee=0.01,apad[t%da_key]",
 				key, n, i)
 			g.chain("[%s][t%da_key]sidechaincompress=threshold=%g:ratio=20:attack=%g:release=%g:makeup=1[t%da_d]",
 				streams[i], i, threshold, d.Attack, d.Release, i)

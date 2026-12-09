@@ -484,14 +484,18 @@ plays sound, and lets it back over `release`. The key is another track that has 
 mix at its own level. dalcy turns the key into a steady full-level signal (`compand` passes anything above -45 dB as
 0 dB), so that `sidechaincompress` at ratio 20 lowers the track by the same amount at any key level; the threshold
 is set from `amount`, and the result was measured to within about 1 dB at 6, 12 and 20 dB. A window where the key or
-the ducked track has no sound is not ducked.
+the ducked track has no sound is not ducked. A key shorter than the ducked track is padded with silence, so the
+track plays out and recovers. The key is named by the track name, which must be unique among tracks.
 
 `output.loudness` (LUFS, -70 to -5) turns on two-pass loudness normalization of a full render. The first pass plays
-the whole mix through `loudnorm` in measuring mode to nowhere (`.dalcy/loudness.log`, graph
-`.dalcy/loudness.graph.txt`); the render then runs `loudnorm` with those numbers and `linear=true` at -1.5 dBTP, so
-the mix keeps its dynamics, and the graph holds the measured numbers. `graph` runs the first pass too. A draft or a
+the whole mix through `loudnorm` in measuring mode to nowhere, with a graph and log of its own in a directory
+under `.dalcy/` that is removed afterwards; the render then runs `loudnorm` with those numbers and `linear=true` at
+-1.5 dBTP, so the mix keeps its dynamics, and the graph holds the measured numbers. `loudnorm` goes over to changing
+the level as it plays when the gain would take the true peak over -1.5 dBTP or the mix is wider than 11 LU, so dalcy
+checks both after the first pass and stops with exit 1 and the numbers, rendering nothing, when a steady gain cannot
+reach the target. `graph` runs the first pass too. A draft or a
 `--range` is not normalized. A mix with no sound is left as it is. `verify` gets a `loudness` check that fails when the
-file is more than 1 LU from the target, and warns when there is no sound to measure.
+file is more than 1 LU from the target, and warns only when the meter has nothing to measure (-70 LUFS).
 
 ### Filter constraints
 

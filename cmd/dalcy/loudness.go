@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 
@@ -17,8 +18,18 @@ func (a *app) measureLoudness(ctx context.Context, tools *ffmpeg.Tools, tl *proj
 	if tl.Output.Loudness == nil {
 		return nil, exitOK
 	}
-	graphName := filepath.Join(a.workDir(), "loudness.graph.txt")
-	logName := filepath.Join(a.workDir(), "loudness.log")
+	// Each measurement has a directory of its own, so that a graph and a render, or two edits of the project, do not
+	// share a graph or a log.
+	if err := os.MkdirAll(filepath.Join(tl.Dir, a.workDir()), 0o755); err != nil {
+		return nil, a.fail(exitProject, "write", err)
+	}
+	dir, err := os.MkdirTemp(filepath.Join(tl.Dir, a.workDir()), "loudness-")
+	if err != nil {
+		return nil, a.fail(exitProject, "write", err)
+	}
+	defer func() { _ = os.RemoveAll(dir) }()
+	graphName := filepath.Join(a.workDir(), filepath.Base(dir), "graph.txt")
+	logName := filepath.Join(a.workDir(), filepath.Base(dir), "ffmpeg.log")
 	plan, err := compile.Build(tl, graphName, compile.Options{MeasureLoudness: true})
 	if err != nil {
 		return nil, a.fail(exitProject, "compile", err)
@@ -36,6 +47,11 @@ func (a *app) measureLoudness(ctx context.Context, tools *ffmpeg.Tools, tl *proj
 	m, err := compile.ParseLoudness(string(log))
 	if err != nil {
 		return nil, a.fail(exitFFmpeg, "loudnorm", err)
+	}
+	if m != nil {
+		if why := compile.LinearError(tl, m); why != "" {
+			return nil, a.fail(exitProject, "loudness", errors.New(why))
+		}
 	}
 	return m, exitOK
 }
