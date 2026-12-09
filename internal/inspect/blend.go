@@ -2,6 +2,7 @@ package inspect
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"math"
 	"os"
@@ -42,7 +43,13 @@ func (r *Report) checkBlend(ctx context.Context, tools *ffmpeg.Tools, tl *projec
 				continue
 			}
 			j := frames[1]
-			where := fmt.Sprintf("track %s %s clip %s at frame %d", t.Name, t.Blend, c.Name(), c.Start+j)
+			// compile.Picture counts frames of the program, after the cuts; a clip counts them in the base.
+			f, ok := programFrame(tl, c.Start+j)
+			if !ok {
+				skipped = append(skipped, fmt.Sprintf("track %s clip %s: no frame is shown", t.Name, c.Name()))
+				continue
+			}
+			where := fmt.Sprintf("track %s %s clip %s at frame %d", t.Name, t.Blend, c.Name(), f)
 			switch {
 			case compile.OpacityAt(c, j) < minBlendOpacity:
 				skipped = append(skipped, fmt.Sprintf("%s: the clip is under %g%% opaque there", where, minBlendOpacity*100))
@@ -51,7 +58,12 @@ func (r *Report) checkBlend(ctx context.Context, tools *ffmpeg.Tools, tl *projec
 				skipped = append(skipped, fmt.Sprintf("%s: picture %dx%d is under %dx%d", where, tl.Width, tl.Height, minBlendSide, minBlendSide))
 				continue
 			}
-			d, err := blendChange(ctx, tools, tl, i, c.Start+j)
+			d, err := blendChange(ctx, tools, tl, i, f)
+			var unbuilt *unbuiltError
+			if errors.As(err, &unbuilt) {
+				skipped = append(skipped, fmt.Sprintf("%s: %s", where, unbuilt.reason))
+				continue
+			}
 			if err != nil {
 				return err
 			}
@@ -74,6 +86,23 @@ func (r *Report) checkBlend(ctx context.Context, tools *ffmpeg.Tools, tl *projec
 	}
 	return nil
 }
+
+// programFrame returns the frame of the program that shows frame f of the base, and false when a cut removed it.
+func programFrame(tl *project.Timeline, f int) (int, bool) {
+	for _, g := range tl.Segments() {
+		if f >= g.From && f < g.To {
+			return g.At + f - g.From, true
+		}
+	}
+	return 0, false
+}
+
+// unbuiltError says the picture graph cannot be built for this timeline as loaded, for example because the first pass of
+// a stabilized clip has not run. A render prepares what its graph needs; a standalone verify has not, so the check says
+// it did not measure instead of failing the report.
+type unbuiltError struct{ reason string }
+
+func (e *unbuiltError) Error() string { return e.reason }
 
 // blendChange returns how far the picture at timeline frame f is from the one with track i stacked normally: the mean
 // absolute difference of the colour values, on a scale of 0 to 255.
@@ -105,7 +134,7 @@ func blendChange(ctx context.Context, tools *ffmpeg.Tools, tl *project.Timeline,
 func renderFrame(ctx context.Context, tools *ffmpeg.Tools, tl *project.Timeline, f int) ([]byte, error) {
 	args, graph, err := compile.Picture(tl, compile.Window{From: f, To: f + 1}, "outv")
 	if err != nil {
-		return nil, err
+		return nil, &unbuiltError{"the picture graph cannot be built here: " + err.Error()}
 	}
 	dir, err := os.MkdirTemp("", "dalcy-blend-")
 	if err != nil {
