@@ -60,7 +60,7 @@ const (
 	PartAll Part = iota
 	// PartPicture writes the Window's picture alone.
 	PartPicture
-	// PartSound writes the sound of the whole timeline alone.
+	// PartSound writes the sound of the whole timeline alone and ignores Window.
 	PartSound
 )
 
@@ -84,6 +84,11 @@ func Build(tl *project.Timeline, graphFile string, o Options) (*Plan, error) {
 		g.programSound(Window{To: tl.SoundFrames()}, "mixa")
 		g.chain("[mixa]%s[outa]", LoudnessFilter(tl, nil))
 		return &Plan{Graph: g.String(), Args: append(g.inputArgs(), "-/filter_complex", graphFile, "-map", "[outa]", "-f", "null", "-")}, nil
+	}
+	if o.Part == PartSound {
+		// The sound of the whole timeline, whatever window the caller set.
+		o.Window = Window{}
+		sound = Window{To: tl.SoundFrames()}
 	}
 	picture := "outv"
 	preset := tl.Output.Preset
