@@ -5,10 +5,10 @@ timeline, and dalcy renders it with ffmpeg.
 
 The name comes from Jeanne d'Alcy, actress and wife of Georges Méliès.
 
-`probe`, `check`, `render`, `graph`, `still`, `sheet`, `measure` and `verify` work for cuts, dissolves and wipes on
-video and audio tracks, with gaps, image and color clips, keyframed position, size, rotation, opacity and volume,
-fades, and color, tone curve and lookup table changes. `AGENTS.md` tells an agent how to edit with them. `docs/design.md`
-describes the project file and the whole editor.
+`probe`, `check`, `render`, `graph`, `still`, `sheet`, `scope`, `measure` and `verify` work for cuts, dissolves and
+wipes on video and audio tracks, with gaps, image, color and text clips, keyframed position, size, rotation, opacity
+and volume, fades, and color, tone curve and lookup table changes. `AGENTS.md` tells an agent how to edit with them.
+`docs/design.md` describes the project file and the whole editor.
 
 ## Requirements
 
@@ -36,6 +36,7 @@ To look at the edit without a full render (`--range`'s end is not included):
 ```sh
 go run ./cmd/dalcy sheet -p examples/tos/edit.dalcy.yaml              # a still every second, labelled
 go run ./cmd/dalcy still -p examples/tos/edit.dalcy.yaml --at 3s      # one frame as a PNG
+go run ./cmd/dalcy scope -p examples/tos/edit.dalcy.yaml --at 3s      # its waveform and vectorscope
 go run ./cmd/dalcy render -p examples/tos/edit.dalcy.yaml --range 2s-5s --draft
 ```
 

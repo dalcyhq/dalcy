@@ -31,6 +31,7 @@ const usage = `usage:
   dalcy graph [-p project] [--json]
   dalcy still --at T [-p project] [--json]
   dalcy sheet [-p project] [--json] [<file>]
+  dalcy scope --at T [-p project] [--json]
   dalcy measure [-p project] [--json] <file>
   dalcy verify [-p project] [--json] <file>
 
@@ -73,13 +74,13 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	}
 	command := args[0]
 	switch command {
-	case "probe", "check", "render", "graph", "still", "sheet", "measure", "verify":
+	case "probe", "check", "render", "graph", "still", "sheet", "scope", "measure", "verify":
 	case "help", "-h", "-help", "--help":
 		fmt.Fprint(stdout, usage)
 		return exitOK
 	default:
 		a.json = wantsJSON(args)
-		return a.fail(exitProject, "usage", fmt.Errorf("unknown command %q; use probe, check, render, graph, still, sheet, measure or verify", command))
+		return a.fail(exitProject, "usage", fmt.Errorf("unknown command %q; use probe, check, render, graph, still, sheet, scope, measure or verify", command))
 	}
 
 	fs := flag.NewFlagSet(command, flag.ContinueOnError)
@@ -92,7 +93,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	case "render":
 		fs.StringVar(&a.span, "range", "", "part of the timeline, as START-END")
 		fs.BoolVar(&a.draft, "draft", false, "480p with a fast preset")
-	case "still":
+	case "still", "scope":
 		fs.StringVar(&a.at, "at", "", "timeline time")
 	}
 	operands, err := parseArgs(fs, args[1:])
@@ -126,6 +127,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return a.still(ctx)
 	case "sheet":
 		return a.sheet(ctx, operands)
+	case "scope":
+		return a.scope(ctx)
 	case "measure":
 		return a.measure(ctx, operands[0])
 	case "verify":

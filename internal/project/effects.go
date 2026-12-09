@@ -328,8 +328,8 @@ func (r *resolver) color(tl *Timeline, p fieldPath, fields map[string]any, pc *P
 
 var channels = []string{"master", "red", "green", "blue"}
 
-// curveSteps is the number of input steps of a curve, which is applied to 8-bit color. FFmpeg refuses two points
-// on one step.
+// curveSteps scales an input of a curve, which is applied to 8-bit color, to its index. FFmpeg refuses two points
+// with one index.
 const curveSteps = 255
 
 func (r *resolver) toneCurves(p fieldPath, fields map[string]any, pc *PlacedClip) bool {
@@ -361,7 +361,7 @@ func (r *resolver) toneCurves(p fieldPath, fields map[string]any, pc *PlacedClip
 			points = append(points, [2]float64{x, y})
 		}
 		if len(list) < 2 || len(points) != len(list) {
-			r.d.errorf(CodeEffect, p.child(name), "write two or more [in, out] points from 0 to 1, with each `in` at least a step of 1/%d above the last", curveSteps)
+			r.d.errorf(CodeEffect, p.child(name), "write two or more [in, out] points from 0 to 1, with each `in` rising to a distinct 8-bit index (in times %d, cut to a whole number)", curveSteps)
 			return false
 		}
 		out = append(out, Channel{Name: name, Points: points})
@@ -379,14 +379,19 @@ func (r *resolver) lut(p fieldPath, fields map[string]any, pc *PlacedClip) bool 
 		r.d.errorf(CodeRequired, p.child("file"), "lut takes a `file`, such as a .cube table")
 		return false
 	}
-	full := file
-	if !filepath.IsAbs(full) {
-		full = filepath.Join(r.dir, full)
-	}
-	if st, err := os.Stat(full); err != nil || !st.Mode().IsRegular() {
-		r.d.errorf(CodeMediaFile, p.child("file"), "lookup table %s is not a readable file", full)
+	if !r.readable(file) {
+		r.d.errorf(CodeMediaFile, p.child("file"), "lookup table %s is not a readable file", file)
 		return false
 	}
 	pc.Grades = append(pc.Grades, Grade{LUT: filepath.Clean(file)})
 	return true
+}
+
+// readable reports whether a file named in the project, relative to its directory unless absolute, can be used.
+func (r *resolver) readable(file string) bool {
+	if !filepath.IsAbs(file) {
+		file = filepath.Join(r.dir, file)
+	}
+	st, err := os.Stat(file)
+	return err == nil && st.Mode().IsRegular()
 }

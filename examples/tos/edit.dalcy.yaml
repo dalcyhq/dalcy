@@ -13,27 +13,46 @@ media:
   celia: media/celia.mp4
   thom: media/thom.mp4
   logo: media/logo.png
-  title: media/title.png
   music: media/music.mp3
 
 tracks:
   - name: main
     kind: video
     clips:
-      - {id: open, media: ship, in: 0.5s, out: 3.5s}
-      - {id: celia, media: celia, in: 1s, out: 4s, transition: {kind: dissolve, length: 12f}}
-      - {id: thom, media: thom, in: 2s, out: 5s, transition: {kind: wiperight, length: 12f}}
-      - {id: close, media: ship, in: 2s, out: 4s, transition: {kind: dissolve, length: 12f}}
+      - id: open
+        media: ship
+        in: 0.5s
+        out: 3.5s
+        effects: [{color: {contrast: 1.15, saturation: 0.8, temperature: 8500}}]
+      - id: celia
+        media: celia
+        in: 1s
+        out: 4s
+        transition: {kind: dissolve, length: 12f}
+        effects: [{color: {temperature: 5200, saturation: 1.15}}]
+      - id: thom
+        media: thom
+        in: 2s
+        out: 5s
+        transition: {kind: wiperight, length: 12f}
+        effects: [{curves: {master: [[0, 0], [0.25, 0.2], [0.75, 0.82], [1, 1]]}}]
+      - id: close
+        media: ship
+        in: 2s
+        out: 4s
+        transition: {kind: dissolve, length: 12f}
+        effects: [{color: {contrast: 1.15, saturation: 0.8, temperature: 8500}}]
   - name: titles
     kind: video
     clips:
       - id: title
-        media: title
+        text: "TEARS OF STEEL"
+        style: {font: "DejaVu Sans:bold", size: 110, color: white}
         at: 0.5s
         length: 2.5s
         effects:
           - transform:
-              y: [{at: 0s, value: 160}, {at: 1s, value: 0, ease: out}]
+              y: [{at: 0s, value: 440}, {at: 1s, value: 280, ease: out}]
           - opacity: [{at: 0s, value: 0}, {at: 0.5s, value: 1}, {at: 1.75s, value: 1}, {at: 2.5s, value: 0}]
   - name: logo
     kind: video

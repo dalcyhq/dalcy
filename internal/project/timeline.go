@@ -74,6 +74,7 @@ const (
 	ClipMedia ClipKind = "media"
 	ClipImage ClipKind = "image"
 	ClipColor ClipKind = "color"
+	ClipText  ClipKind = "text"
 )
 
 // PlacedClip is a clip with its source range and timeline position in frames at Timeline.FPS.
@@ -86,8 +87,12 @@ type PlacedClip struct {
 	// File is the media path relative to Timeline.Dir unless absolute; it is empty for a color clip.
 	File string
 	Info *ffmpeg.MediaInfo
-	// Color is the `#RRGGBB` of a color clip.
+	// Color is the `#RRGGBB` of a color clip, or of a text clip's letters.
 	Color string
+	// Text is the writing of a text clip. Font is a fontconfig name such as `DejaVu Sans:bold`, or the path of a font
+	// file, relative to Timeline.Dir unless absolute. Size is in pixels of the output picture.
+	Text, Font string
+	Size       int
 	// In and Out are source frames after converting the source to Timeline.FPS; Out is not included. For an image
 	// or color clip In is 0 and Out is the clip length.
 	In, Out int
@@ -410,6 +415,8 @@ func (r *resolver) join(tl *Timeline, p fieldPath, c Clip, pc, prev *PlacedClip,
 func (r *resolver) placeClip(tl *Timeline, kind string, p fieldPath, c Clip, prevEnd int) *PlacedClip {
 	pc := &PlacedClip{ID: c.ID, Path: p.String(), Kind: ClipMedia, Media: c.Media, Color: c.Color}
 	switch {
+	case c.Text != "":
+		pc.Kind = ClipText
 	case c.Color != "":
 		pc.Kind = ClipColor
 	case isImage(r.file.Media[c.Media]):
@@ -417,6 +424,11 @@ func (r *resolver) placeClip(tl *Timeline, kind string, p fieldPath, c Clip, pre
 	}
 	if kind == KindAudio && pc.Kind != ClipMedia {
 		r.d.errorf(CodeInvalid, p, "an audio track takes media clips with sound, not %s clips", pc.Kind)
+		return nil
+	}
+
+	if c.Style != nil && pc.Kind != ClipText {
+		r.d.errorf(CodeInvalid, p.child("style"), "only a text clip takes `style`")
 		return nil
 	}
 
@@ -534,17 +546,19 @@ func (r *resolver) fits(info *ffmpeg.MediaInfo, kind, name string) bool {
 	return false
 }
 
-// stillRange resolves an image or color clip, which has a `length` instead of a source range.
+// stillRange resolves an image, color or text clip, which has a `length` instead of a source range.
 func (r *resolver) stillRange(tl *Timeline, p fieldPath, c Clip, pc *PlacedClip) bool {
 	ok := true
 	if c.In != "" || c.Out != "" || c.Audio != nil {
-		r.d.errorf(CodeInvalid, p, "an image or color clip takes `length`, without `in`, `out` or `audio`")
+		r.d.errorf(CodeInvalid, p, "an image, color or text clip takes `length`, without `in`, `out` or `audio`")
 		ok = false
 	}
 	switch {
 	case pc.Kind == ClipImage:
 		pc.Info, pc.File = r.probeMedia(c.Media, p.child("media"))
 		ok = pc.Info != nil && r.fits(pc.Info, "image", c.Media) && ok
+	case pc.Kind == ClipText:
+		ok = r.textStyle(tl, p, c, pc) && ok
 	case c.Media != "":
 		r.d.errorf(CodeInvalid, p.child("media"), "a color clip takes no media")
 		ok = false
@@ -562,6 +576,54 @@ func (r *resolver) stillRange(tl *Timeline, p fieldPath, c Clip, pc *PlacedClip)
 	}
 	pc.Out = length
 	return ok
+}
+
+// textStyle fills in how a text clip's letters look.
+func (r *resolver) textStyle(tl *Timeline, p fieldPath, c Clip, pc *PlacedClip) bool {
+	if c.Media != "" || c.Color != "" {
+		r.d.errorf(CodeInvalid, p, "a text clip takes no `media` or `color`; the letters' color goes in `style`")
+		return false
+	}
+	s := TextStyle{}
+	if c.Style != nil {
+		s = *c.Style
+	}
+	pc.Text, pc.Font, pc.Size = c.Text, s.Font, s.Size
+	if pc.Font == "" {
+		pc.Font = "Sans"
+	}
+	if s.Size == 0 {
+		pc.Size = max(1, tl.Height/12)
+	}
+	switch s.Color {
+	case "", "white":
+		pc.Color = "#ffffff"
+	case "black":
+		pc.Color = "#000000"
+	default:
+		pc.Color = s.Color
+	}
+	sp := p.child("style")
+	switch {
+	case s.Size < 0 || s.Size > 2000:
+		r.d.errorf(CodeInvalid, sp.child("size"), "size is in pixels, from 1 to 2000")
+	case !colorRe.MatchString(pc.Color):
+		r.d.errorf(CodeInvalid, sp.child("color"), "invalid color %q; write #RRGGBB, white or black", s.Color)
+	case FontIsFile(pc.Font) && !r.readable(pc.Font):
+		r.d.errorf(CodeMediaFile, sp.child("font"), "font file %s is not a readable file", pc.Font)
+	default:
+		return true
+	}
+	return false
+}
+
+// FontIsFile reports whether a text clip's font names a file rather than a fontconfig font.
+func FontIsFile(font string) bool {
+	switch strings.ToLower(filepath.Ext(font)) {
+	case ".ttf", ".otf", ".ttc":
+		return true
+	}
+	return false
 }
 
 // isImage reports whether a media file is a still image, by its name.

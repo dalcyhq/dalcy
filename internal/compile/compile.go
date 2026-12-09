@@ -318,6 +318,11 @@ func (g *graph) plainPiece(p piece, base bool, label string) {
 		return
 	}
 
+	if p.clip.Kind == project.ClipText {
+		g.textPiece(p, base, label)
+		return
+	}
+
 	c := p.clip
 	var head string
 	if c.Kind == project.ClipImage {

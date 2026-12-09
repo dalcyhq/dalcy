@@ -1,7 +1,7 @@
 # dalcy design
 
-The `probe`, `check`, `render`, `graph`, `still`, `sheet`, `measure` and `verify` commands work for cuts, transitions, keyframes,
-fades and color changes on several video and audio tracks ([tasks 1 to 6](#11-tasks)).
+The `probe`, `check`, `render`, `graph`, `still`, `sheet`, `scope`, `measure` and `verify` commands work for cuts, transitions, keyframes,
+fades, color changes and text on several video and audio tracks ([tasks 1 to 6](#11-tasks)).
 See [Project file](#3-project-file) for the timeline format,
 [Recording and replaying a delivery](#recording-and-replaying-a-delivery) for reproducibility, and
 [Tasks](#11-tasks) for implementation milestones.
@@ -172,9 +172,15 @@ tracks:
 |---|---|---|
 | Media clip | `media`, `in`, `out` | the file, one input per clip |
 | Image clip | `media` (PNG/JPEG), `length` | the file with `-loop 1` |
-| Text clip | `text`, `length`, `style` | `drawtext` on a transparent `color` source |
+| Text clip | `text`, `length`, `style` | `drawtext` on a `color` source: black on the first track, clear above |
 | Color clip | `color: "#202020"`, `length` | `color` source |
 | Silence / gap | omit the clip and pin the next one with `at` | `color` black or transparent, `anullsrc` |
+
+A text clip draws its `text` in the middle of the picture, with each line centred, exactly as written. `transform`
+moves it from there. `style` takes `font` (a fontconfig name such as `DejaVu Sans:bold`, or a `.ttf`, `.otf` or
+`.ttc` file), `size` in output pixels (a twelfth of the picture height if unset) and `color` (`#RRGGBB`, `white` or
+`black`). Fontconfig replaces a name it does not know with another font without an error, so `check` cannot catch a
+misspelled name; a font file is checked.
 
 ## 4. Commands
 
@@ -395,7 +401,7 @@ and its test. The first version has these:
 | `opacity` | **value** | `format=yuva420p`, `colorchannelmixer` `aa` |
 | `crop` | w, h, **x**, **y** | `crop` |
 | `color` | **exposure** (stops), **contrast**, **saturation**, **gamma**, **temperature** (kelvin) | `exposure`, `colortemperature`, `eq` with `eval=frame` |
-| `curves` | `master`, `red`, `green`, `blue`: `[in, out]` points from 0 to 1, each `in` at least 1/255 above the last | `curves` |
+| `curves` | `master`, `red`, `green`, `blue`: `[in, out]` points from 0 to 1, each `in` rising to a distinct 8-bit index (`in` × 255, cut to a whole number) | `curves` |
 | `lut` | `file` | `lut3d` |
 | `fade_in`, `fade_out` | length | alpha as for `opacity`, `afade` |
 | `volume` (clip field) | **dB** | `volume` with `eval=frame` |
@@ -446,7 +452,8 @@ re-encoding the video. That task starts only when a real project reaches the lim
   `dalcy sheet <file>` shows the frame on screen at each time of a raw file.
 - `dalcy render --range A-B --draft` renders a few seconds at 480p with `-preset ultrafast`, for checking motion
   and sound.
-- `dalcy scope --at T` (task 7) writes waveform and vectorscope images for color work.
+- `dalcy scope --at T` writes two images of one frame for color work: a waveform (brightness from left to right) and
+  a vectorscope (which colors, and how strong).
 
 ### Numbers
 

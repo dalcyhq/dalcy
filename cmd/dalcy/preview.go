@@ -76,21 +76,9 @@ type stillResult struct {
 }
 
 func (a *app) still(ctx context.Context) int {
-	if a.at == "" {
-		return a.fail(exitProject, "usage", errors.New("still needs --at, such as --at 12.5s"))
-	}
-	at, err := project.ParseTime(a.at)
-	if err != nil {
-		return a.fail(exitProject, project.CodeTime, err)
-	}
-	tools, tl, ds, code := a.load(ctx)
+	tools, tl, frame, ds, code := a.frameFor(ctx, "still")
 	if tl == nil {
 		return code
-	}
-	frame, warnings := frameAt(tl, at)
-	ds = append(ds, warnings...)
-	if frame >= tl.Frames() {
-		return a.fail(exitProject, project.CodeRange, fmt.Errorf("%s is frame %d; the timeline ends before frame %d", a.at, frame, tl.Frames()))
 	}
 	name := fmt.Sprintf("still-%d", frame)
 	graphName := filepath.Join(previewDir, name+".graph.txt")
@@ -108,6 +96,61 @@ func (a *app) still(ctx context.Context) int {
 	a.warn(ds)
 	fmt.Fprintln(a.stdout, output)
 	return exitOK
+}
+
+type scopeResult struct {
+	Waveform    string               `json:"waveform"`
+	Vectorscope string               `json:"vectorscope"`
+	Frame       int                  `json:"frame"`
+	Diagnostics []project.Diagnostic `json:"diagnostics"`
+}
+
+func (a *app) scope(ctx context.Context) int {
+	tools, tl, frame, ds, code := a.frameFor(ctx, "scope")
+	if tl == nil {
+		return code
+	}
+	name := fmt.Sprintf("scope-%d", frame)
+	graphName := filepath.Join(previewDir, name+".graph.txt")
+	vector := filepath.Join(previewDir, name+"-vectorscope.png")
+	plan, err := inspect.Scope(tl, frame, graphName, filepath.Join(previewDir, name+"-waveform.png"), vector)
+	if err != nil {
+		return a.fail(exitProject, "compile", err)
+	}
+	waveform, code := a.runPreview(ctx, tools, tl.Dir, name, graphName, plan)
+	if code != exitOK {
+		return code
+	}
+	vector = filepath.Join(filepath.Dir(waveform), filepath.Base(vector))
+	if a.json {
+		return a.emit(scopeResult{Waveform: waveform, Vectorscope: vector, Frame: frame, Diagnostics: ds})
+	}
+	a.warn(ds)
+	fmt.Fprintln(a.stdout, waveform)
+	fmt.Fprintln(a.stdout, vector)
+	return exitOK
+}
+
+// frameFor loads the project and finds the frame named by --at. The timeline is nil when it cannot, and the code is
+// then the exit code.
+func (a *app) frameFor(ctx context.Context, command string) (*ffmpeg.Tools, *project.Timeline, int, []project.Diagnostic, int) {
+	if a.at == "" {
+		return nil, nil, 0, nil, a.fail(exitProject, "usage", fmt.Errorf("%s needs --at, such as --at 12.5s", command))
+	}
+	at, err := project.ParseTime(a.at)
+	if err != nil {
+		return nil, nil, 0, nil, a.fail(exitProject, project.CodeTime, err)
+	}
+	tools, tl, ds, code := a.load(ctx)
+	if tl == nil {
+		return nil, nil, 0, nil, code
+	}
+	frame, warnings := frameAt(tl, at)
+	if frame >= tl.Frames() {
+		return nil, nil, 0, nil, a.fail(exitProject, project.CodeRange,
+			fmt.Errorf("%s is frame %d; the timeline ends before frame %d", a.at, frame, tl.Frames()))
+	}
+	return tools, tl, frame, append(ds, warnings...), exitOK
 }
 
 // runPreview writes the graph of plan and runs it in dir. It returns the absolute path of the output.
