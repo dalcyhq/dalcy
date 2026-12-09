@@ -80,7 +80,11 @@ func (r *resolver) resolveCaptions(tl *Timeline) {
 	if out.Language == "" {
 		out.Language = "en"
 	}
-	font, ferr := cjkFont(out.Language)
+	var font string
+	var ferr error
+	if r.fonts {
+		font, ferr = cjkFont(out.Language)
+	}
 	out.Font = font
 	lerr := CheckLanguage(out.Language)
 	switch {

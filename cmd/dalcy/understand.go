@@ -83,6 +83,7 @@ func (a *app) understand(ctx context.Context, command, file string) int {
 
 // captions writes an SRT file from the transcripts of the media the timeline plays, at program time.
 func (a *app) captions(ctx context.Context) int {
+	a.textOnly = true
 	tools, tl, _, code := a.load(ctx)
 	if tl == nil {
 		return code

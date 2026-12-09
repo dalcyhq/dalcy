@@ -52,20 +52,19 @@ func CaptionLines(tl *project.Timeline, words map[string][]Word, lang string) []
 			if strings.HasPrefix(w.Text, "[") || strings.HasSuffix(w.Text, "]") || strings.HasPrefix(w.Text, "(") {
 				continue
 			}
-			// Speech in sound that runs past the picture has no caption.
-			from, to, room, ok := tl.ProgramSpan(c, w.From, w.To)
-			if !ok || from >= picture {
-				continue
+			// A long sentence is cut in file time, so that a cut or the clip's start removes only the lines it covers.
+			parts := []Word{w}
+			if rs := []rune(w.Text); wide && len(rs) > captionWide {
+				parts = nil
+				for _, cut := range splitWide(rs) {
+					parts = append(parts, Word{From: w.From + (w.To-w.From)*float64(cut[0])/float64(len(rs)),
+						To: w.From + (w.To-w.From)*float64(cut[1])/float64(len(rs)), Text: string(rs[cut[0]:cut[1]])})
+				}
 			}
-			to, room = min(to, picture), min(room, picture)
-			if !wide || utf8.RuneCountInString(w.Text) <= captionWide {
-				all = append(all, timed{from, to, room, w.Text})
-				continue
-			}
-			rs := []rune(w.Text)
-			for _, cut := range splitWide(rs) {
-				a, b := from+(to-from)*float64(cut[0])/float64(len(rs)), from+(to-from)*float64(cut[1])/float64(len(rs))
-				all = append(all, timed{a, b, room, string(rs[cut[0]:cut[1]])})
+			for _, p := range parts {
+				if from, to, room, ok := tl.ProgramSpan(c, p.From, p.To); ok && from < picture { // speech in sound that runs past the picture has no caption
+					all = append(all, timed{from, min(to, picture), min(room, picture), p.Text})
+				}
 			}
 		}
 	}

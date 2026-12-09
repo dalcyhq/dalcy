@@ -547,8 +547,8 @@ Three commands read one raw file and print JSON, before any project exists:
 - `dalcy transcribe <file> [--model FILE] [--language CODE]` lists the words with start and end times in seconds. It
   runs ffmpeg's `whisper` filter on the CPU with `max_len=1`, the model named by `--model` or `DALCY_WHISPER_MODEL`
   and the language `--language` names (a two or three letter code, `en` by default). `auto` is refused, because whisper
-  then guesses per chunk and can write another language. A model whose file name has `.en.` reads English only, and
-  `transcribe` stops with exit 1 when it is given another language. Use `ggml-base.en.bin` for English and
+  then guesses per chunk and can write another language. A model whose GGML header gives 51864 words (the English-only size; the multilingual models have 51865 or more) reads
+  English only, whatever the file is called, and `transcribe` stops with exit 1 when it is given another language. Use `ggml-base.en.bin` for English and
   `ggml-small.bin` for Japanese.
   Transcription needs an ffmpeg built with `--enable-whisper`, which the pinned CI archive lacks and some local builds lack; without the filter
   `transcribe` fails and names the missing build. The filter gives some words the same start and end; they are kept as given. The words are kept in
@@ -566,12 +566,13 @@ up to four characters to a nearby `、` or `。`. The parts share the sentence's
 Against the sound of the Japanese example, the whisper sentence starts were 0.2 to 1.8 s from the speech, and the two
 cuts at a `、` that could be checked were within 0.2 s of the pause. The language is `--language`, else the project's
 `captions.language`, else `en`. Run it again after the edit changes. The default output is the project's `captions.file`, else `captions.srt`;
-`captions` takes no `--plan`.
+`captions` takes no `--plan`. A sentence is cut in file time, before the clip and the ops are applied, so a cut removes
+only the lines it covers.
 
 The project field `captions: {file, size, color, margin, language}` burns that file into the picture with the `subtitles`
 filter at render, still and sheet time. `size` and `margin` are pixels of the output picture, `color` is `#RRGGBB`,
 `white` or `black`, and `language` is the spoken language (`en` by default). For `ja`, `zh`, `yue` and `ko`, `check`
-looks for an installed font with those glyphs through `fc-list` and fails on `captions.language` when there is none (the
+looks for an installed font with those glyphs through `fc-list` and fails on `captions.language` when there is none (`dalcy captions` writes the SRT without one) (the
 `fonts-noto-cjk` package has one); the burn-in then names that family. A missing file is a warning on `check`, so that `captions` can make it.
 
 An agent finds the pauses of an interview with `silence`, or from the gaps between words, then cuts them with `edit plan`.

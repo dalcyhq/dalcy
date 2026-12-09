@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"crypto/sha256"
+	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -15,7 +16,6 @@ import (
 	"path/filepath"
 	"regexp"
 	"strconv"
-	"strings"
 
 	"github.com/dalcyhq/dalcy/internal/compile"
 	"github.com/dalcyhq/dalcy/internal/ffmpeg"
@@ -110,9 +110,24 @@ func HasWhisper(ctx context.Context, tools *ffmpeg.Tools) bool {
 	return err == nil && regexp.MustCompile(`(?m)^\s*\S+\s+whisper\s`).Match(out)
 }
 
-// CheckModel reports an English-only model (a file name with ".en.") used for another language.
+// CheckModel reports an English-only model used for another language. A whisper.cpp model file starts with the
+// magic "ggml" and the vocabulary size as little-endian 32-bit numbers, and the English-only models have 51864 words
+// where the multilingual ones have 51865 or more, so a renamed file is found too. A file that is not a GGML model is
+// left to whisper to refuse.
 func CheckModel(model, lang string) error {
-	if lang != "en" && strings.Contains(filepath.Base(model), ".en.") {
+	if lang == "en" {
+		return nil
+	}
+	f, err := os.Open(model)
+	if err != nil {
+		return nil
+	}
+	defer func() { _ = f.Close() }()
+	var head [8]byte
+	if _, err := io.ReadFull(f, head[:]); err != nil || binary.LittleEndian.Uint32(head[:4]) != 0x67676d6c {
+		return nil
+	}
+	if binary.LittleEndian.Uint32(head[4:]) == 51864 {
 		return fmt.Errorf("model %s is English-only and cannot read language %q; use a multilingual model such as ggml-small.bin",
 			filepath.Base(model), lang)
 	}

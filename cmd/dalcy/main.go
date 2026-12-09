@@ -68,8 +68,10 @@ type app struct {
 	// threshold, noise, minSilence and model are the flags of scenes, silence and transcribe.
 	threshold, noise, minSilence float64
 	model, output, language      string
-	force                        bool
-	size                         string
+	// textOnly makes load skip the font search, for a command that writes caption text and draws none.
+	textOnly bool
+	force    bool
+	size     string
 	// base, ops and plan are edit's --base, --ops and --plan; plan also selects the candidate that check, graph,
 	// render, still, sheet and scope read.
 	base, ops, plan string
