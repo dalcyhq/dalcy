@@ -84,3 +84,20 @@ func (t Time) Frame(fps int) (int64, bool) {
 	q := new(big.Int).Quo(x.Num(), x.Denom())
 	return q.Int64(), false
 }
+
+// ParseSpan parses `A-B`, a range of two times such as `10s-15s` or `240f-360f`.
+func ParseSpan(s string) (Time, Time, error) {
+	a, b, ok := strings.Cut(s, "-")
+	if !ok {
+		return Time{}, Time{}, fmt.Errorf("invalid range %q; write START-END, such as 10s-15s", s)
+	}
+	from, err := ParseTime(a)
+	if err != nil {
+		return Time{}, Time{}, fmt.Errorf("range %q: %w", s, err)
+	}
+	to, err := ParseTime(b)
+	if err != nil {
+		return Time{}, Time{}, fmt.Errorf("range %q: %w", s, err)
+	}
+	return from, to, nil
+}

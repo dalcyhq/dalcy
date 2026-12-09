@@ -26,7 +26,10 @@ const (
 const usage = `usage:
   dalcy probe [--json] <file>...
   dalcy check [-p project] [--json]
-  dalcy render [-p project] [--json]
+  dalcy render [-p project] [--range A-B] [--draft] [--json]
+  dalcy graph [-p project] [--json]
+  dalcy still --at T [-p project] [--json]
+  dalcy sheet [-p project] [--json] [<file>]
 
 The project file is ` + project.DefaultFile + ` in the current directory unless -p names another.
 `
@@ -45,6 +48,11 @@ type app struct {
 	json   bool
 	// project is the project file named with -p.
 	project string
+	// span and draft are render's --range and --draft.
+	span  string
+	draft bool
+	// at is still's --at.
+	at string
 }
 
 // diagnostic is a project diagnostic, with the ffmpeg log details when ffmpeg failed.
@@ -62,13 +70,13 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	}
 	command := args[0]
 	switch command {
-	case "probe", "check", "render":
+	case "probe", "check", "render", "graph", "still", "sheet":
 	case "help", "-h", "-help", "--help":
 		fmt.Fprint(stdout, usage)
 		return exitOK
 	default:
 		a.json = wantsJSON(args)
-		return a.fail(exitProject, "usage", fmt.Errorf("unknown command %q; use probe, check or render", command))
+		return a.fail(exitProject, "usage", fmt.Errorf("unknown command %q; use probe, check, render, graph, still or sheet", command))
 	}
 
 	fs := flag.NewFlagSet(command, flag.ContinueOnError)
@@ -76,6 +84,13 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	fs.BoolVar(&a.json, "json", false, "print JSON")
 	if command != "probe" {
 		fs.StringVar(&a.project, "p", project.DefaultFile, "project file")
+	}
+	switch command {
+	case "render":
+		fs.StringVar(&a.span, "range", "", "part of the timeline, as START-END")
+		fs.BoolVar(&a.draft, "draft", false, "480p with a fast preset")
+	case "still":
+		fs.StringVar(&a.at, "at", "", "timeline time")
 	}
 	operands, err := parseArgs(fs, args[1:])
 	if errors.Is(err, flag.ErrHelp) {
@@ -86,7 +101,10 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		a.json = wantsJSON(args)
 		return a.fail(exitProject, "usage", err)
 	}
-	if command != "probe" && len(operands) > 0 {
+	if command == "sheet" && len(operands) > 1 {
+		return a.fail(exitProject, "usage", errors.New("sheet takes at most one file"))
+	}
+	if command != "probe" && command != "sheet" && len(operands) > 0 {
 		return a.fail(exitProject, "usage", fmt.Errorf("%s takes no arguments; name the project with -p", command))
 	}
 
@@ -95,6 +113,12 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return a.probe(ctx, operands)
 	case "check":
 		return a.check(ctx)
+	case "graph":
+		return a.graph(ctx)
+	case "still":
+		return a.still(ctx)
+	case "sheet":
+		return a.sheet(ctx, operands)
 	default:
 		return a.render(ctx)
 	}
