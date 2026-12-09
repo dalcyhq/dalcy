@@ -470,6 +470,7 @@ and its test. The first version has these:
 | `fade_in`, `fade_out` | length | alpha as for `opacity`, `afade` |
 | `volume` (clip field) | **dB** | `volume` with `eval=frame` |
 | `audio_eq` | `bands`: up to 8 of `type` (`highpass`, `lowpass`, `peak`), `freq` Hz, and for `peak` `gain` dB and `q` | `equalizer`, `highpass`, `lowpass` |
+| `chroma_key` | `color` (#RRGGBB), `similarity` (0.01 to 0.5, default 0.1), `softness` (0 to 0.5, default 0.05), `spill` (0 to 1, default 0) | `chromakey`, `despill` |
 | `stabilize` | `smoothing` (time, default 0.5s, at most 5s and 1000 frames), `zoom` (`auto`, or percent from 0 to 50) | `vidstabdetect`, `vidstabtransform` |
 | `denoise` | `strength` (0.01 to 1), `floor` dB (-80 to -20, default -50) | `afftdn` |
 | `duck` (track) | `key` track name, `amount` dB (1 to 40), `attack` ms (default 20), `release` ms (default 400) | `compand`, `sidechaincompress` |
@@ -540,6 +541,42 @@ least 2 frames apart; `check` refuses a shorter one, because the first frames of
 of each source frame.
 A speed key may be at most 50,000 output frames from the clip's start, so that the whole numbers that the graph compares
 stay below 2^53, which a double holds exactly.
+
+### Keying
+
+`chroma_key` makes the pixels of a clip's picture that are near one color transparent, so the tracks below show through:
+
+```yaml
+- name: over
+  kind: video
+  clips:
+    - id: actor
+      media: greenshot
+      effects:
+        - chroma_key: {color: "#348f3e", similarity: 0.1, softness: 0.03, spill: 0.5}
+```
+
+`similarity` is how far from `color` a pixel is still cleared, and `softness` is the width of the ramp from cleared to
+kept past that. The distance is in the picture's chroma (U and V) alone, so a darker or lighter shade of the key color is
+cleared too and a dark pixel with no color is kept. `spill` takes the key color's cast out of the pixels that are kept:
+`despill` of type `green` or `blue`, whichever the key color is mainly, with `spill` as its `mix`. The key values are
+constants.
+
+The key works on the clip's fitted picture, after the speed and the scale and before the bars and the grades, so the
+grades, `transform`, `opacity` and the fades act on the picture that is left, and the bars and gaps stay transparent. The
+picture keeps the format and chroma resolution of its source until the key. It is then converted to full-range 4:4:4 in
+BT.601, with the matrix and range the source is coded in named to the converter, so that the key sees the chroma at full
+resolution and the key color means the color it says (the filters read an RGB color as BT.601 full range). The result is
+converted back to the source's matrix and range, in the 4:2:0 that an upper track is padded and encoded in. A transition on
+the keyed clip blends its transparency as it does any upper-track clip's.
+
+`check` refuses a key on a clip on the first video track (nothing is below it to show through); on an image, text or color
+clip, which has no picture from a file; on a source that is not YUV, or whose color matrix is not tagged `smpte170m`,
+`bt470bg` (both BT.601) or `bt709`, or whose range is not tagged `tv` or `pc` (these are the codings rendered and tested; BT.2020
+and an untagged file are refused; `probe` shows the tags, and a file is tagged when it is encoded); on a file with an alpha channel (by pixel format or the `alpha_mode` tag), whose
+own transparency the key would mix with its own; together with `stabilize`, which works on the first track only; and
+together with a masked grade, which merges in 4:2:0 and is not defined on transparency. A clip takes one key. `spill` is
+refused when the key color is neither mainly green nor mainly blue, and a list of keyframes for a key value is refused.
 
 ### Stabilizing
 
@@ -826,7 +863,7 @@ pass in CI.
 10. **Audio finishing.** `audio_eq`, `denoise`, `duck`, two-pass loudness. *Owner sees:* the edit with music
     that dips under speech and a measured -16 LUFS.
 
-After task 10, in order of expected use: qualifiers, keying, speed
+After task 10, in order of expected use: qualifiers, speed
 ramps, stabilizing, input seeking for long sources (checked frame by frame against decoding from the start),
 chunked rendering for long timelines, `dalcy ask` (if chosen), OTIO export, external
 tracking and mattes.

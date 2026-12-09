@@ -371,8 +371,9 @@ func (g *graph) plainPiece(p piece, base bool, label string) {
 		if c.Retime != nil {
 			head = retimeHead(c, p.from-c.Start, p.to-c.Start, tl.FPS)
 		}
-		if !base {
-			// A masked clip keeps the source's chroma resolution until the mask has read it.
+		if !base && c.Key == nil {
+			// A masked clip keeps the source's chroma resolution until the mask has read it. A keyed clip keeps the
+			// source's format whole, chroma and coding, until the key has read it.
 			head += "format=" + sourceFormat(c, true) + ","
 			if !slices.ContainsFunc(c.Grades, func(gr project.Grade) bool { return gr.Mask != nil }) {
 				head = strings.TrimSuffix(head, sourceFormat(c, true)+",") + "yuva420p,"
@@ -384,6 +385,9 @@ func (g *graph) plainPiece(p piece, base bool, label string) {
 	if c.Stabilize != nil {
 		// Stabilizing needs the clip's whole range, as analyzed, whatever part of it this piece shows.
 		scale = fmt.Sprintf("[%d:v:0]%s,%s", g.input(c), stabSource(tl, c), stabilize(tl, c, p.from-c.Start, frames))
+	}
+	if c.Key != nil {
+		scale += "," + keyFilters(c.Key)
 	}
 	place := fmt.Sprintf("pad=%d:%d:-1:-1:%s,setsar=1,format=%s[%s]", tl.Width, tl.Height, bars, format, label)
 	if len(c.Grades) == 0 {

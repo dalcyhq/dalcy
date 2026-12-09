@@ -1,0 +1,173 @@
+package project
+
+import (
+	"slices"
+	"strconv"
+	"strings"
+)
+
+// ClipKey makes part of a clip's picture transparent. A chroma key clears the pixels near one color.
+type ClipKey struct {
+	// Matrix (`bt601`, `bt709` or `bt2020`) and Range (`tv` or `pc`) are how the source picture is coded. The key works on
+	// the picture converted to BT.601 full range, and its result is converted back.
+	Matrix, Range string
+	// Color is the key color, `#RRGGBB`.
+	Color string
+	// Similarity is how far from Color, as a fraction of the color range, a pixel is cleared. Softness is the width of the
+	// ramp from cleared to kept past that distance.
+	Similarity, Softness float64
+	// Spill is how much of the key color's cast, on the pixels that are kept, is taken out: 0 for none, 1 for all that
+	// despill removes.
+	Spill float64
+}
+
+// Defaults and limits of a chroma key.
+const (
+	DefaultSimilarity = 0.1
+	DefaultSoftness   = 0.05
+	MaxSimilarity     = 0.5
+	MaxSoftness       = 0.5
+)
+
+// SpillColor returns the cast that despill takes out, `green` or `blue`, from the key color's strongest channel, or an
+// empty string when the color is neither mainly green nor mainly blue.
+func (k *ClipKey) SpillColor() string {
+	r, g, b := k.rgb()
+	switch {
+	case g > r && g >= b:
+		return "green"
+	case b > r && b > g:
+		return "blue"
+	}
+	return ""
+}
+
+func (k *ClipKey) rgb() (r, g, b uint64) {
+	v, _ := strconv.ParseUint(k.Color[1:], 16, 32)
+	return v >> 16 & 255, v >> 8 & 255, v & 255
+}
+
+// chromaKey reads `chroma_key: {color, similarity, softness, spill}` of a clip.
+func (r *resolver) chromaKey(p fieldPath, fields map[string]any, pc *PlacedClip) bool {
+	if !r.onlyFields(p, fields, "color", "similarity", "softness", "spill") {
+		return false
+	}
+	if !r.keyable(p, "chroma_key", pc) {
+		return false
+	}
+	k := &ClipKey{Similarity: DefaultSimilarity, Softness: DefaultSoftness}
+	if !r.keyCoding(p, k, pc) {
+		return false
+	}
+	k.Color, _ = fields["color"].(string)
+	if !colorRe.MatchString(k.Color) {
+		r.d.errorf(CodeRequired, p.child("color"), "chroma_key takes the color to clear as `color: \"#RRGGBB\"`")
+		return false
+	}
+	ok := true
+	for _, f := range []struct {
+		name   string
+		to     *float64
+		lo, hi float64
+	}{{"similarity", &k.Similarity, 0.01, MaxSimilarity}, {"softness", &k.Softness, 0, MaxSoftness}, {"spill", &k.Spill, 0, 1}} {
+		v, set := fields[f.name]
+		if !set {
+			continue
+		}
+		n, good := number(v)
+		if _, list := v.([]any); list {
+			r.d.errorf(CodeEffect, p.child(f.name), "a key's values are constant; write one number, not a list of keys")
+			ok = false
+		} else if !good || n < f.lo || n > f.hi {
+			r.d.errorf(CodeEffect, p.child(f.name), "write a number from %g to %g", f.lo, f.hi)
+			ok = false
+		} else {
+			*f.to = n
+		}
+	}
+	if ok && k.Spill > 0 && k.SpillColor() == "" {
+		r.d.errorf(CodeEffect, p.child("spill"), "spill removes a green or blue cast; the key color %s is neither", k.Color)
+		ok = false
+	}
+	pc.Key = k
+	return ok
+}
+
+// keyMatrices and keyRanges are the codings a key renders on the pinned FFmpeg, by the names ffprobe gives them; each is
+// tested. Any other value, including every BT.2020 variant and an unspecified one, is refused.
+var (
+	keyMatrices = map[string]string{"smpte170m": "bt601", "bt470bg": "bt601", "bt709": "bt709"}
+	keyRanges   = []string{"tv", "pc"}
+)
+
+// keyCoding sets the matrix and range of the key from the source's probed coding, and refuses a source whose coding is not
+// plain YUV in an accepted matrix and range: the key color means the color it names only when the picture is read with the
+// matrix and range it was made with.
+func (r *resolver) keyCoding(p fieldPath, k *ClipKey, pc *PlacedClip) bool {
+	v := pc.Info.Video
+	if !strings.HasPrefix(v.PixFmt, "yuv") {
+		r.d.errorf(CodeEffect, p, "clip %s plays %s, coded as %s; a key works on YUV video", pc.Name(), pc.Media, v.PixFmt)
+		return false
+	}
+	matrix, ok := keyMatrices[v.ColorSpace]
+	if !ok || !slices.Contains(keyRanges, v.ColorRange) {
+		r.d.errorf(CodeEffect, p, "clip %s plays %s, whose color matrix is %q and range %q; a key accepts the matrices smpte170m, bt470bg and bt709 "+
+			"with the range tv or pc (tag the file, for example `-colorspace bt709 -color_range tv`)", pc.Name(), pc.Media, v.ColorSpace, v.ColorRange)
+		return false
+	}
+	k.Matrix, k.Range = matrix, v.ColorRange
+	return true
+}
+
+// keyable reports whether a clip can take a key, and says why not when it cannot: it needs a video file's picture, with
+// no transparency of its own, and at most one key.
+func (r *resolver) keyable(p fieldPath, name string, pc *PlacedClip) bool {
+	switch {
+	case pc.Kind != ClipMedia || pc.Info == nil || pc.Info.Video == nil:
+		r.d.errorf(CodeEffect, p, "%s needs a clip of a video file; an image, text or color clip has no picture to key", name)
+	case pc.Info.Video.HasAlpha():
+		r.d.errorf(CodeEffect, p, "clip %s plays %s, which has an alpha channel (%s); %s works on opaque video only",
+			pc.Name(), pc.Media, pc.Info.Video.PixFmt, name)
+	case pc.Key != nil:
+		r.d.errorf(CodeEffect, p, "the clip already has a key; a clip takes one")
+	default:
+		return true
+	}
+	return false
+}
+
+// noKeyClash refuses the effects a key does not work with.
+func (r *resolver) noKeyClash(p fieldPath, pc *PlacedClip) bool {
+	switch {
+	case pc.Key == nil:
+		return true
+	case pc.Stabilize != nil:
+		r.d.errorf(CodeEffect, p, "clip %s has a key and stabilize; stabilize works on opaque video on the first track", pc.Name())
+	case hasMaskedGrade(pc):
+		r.d.errorf(CodeEffect, p, "clip %s has a key and a masked grade; a mask is not defined on keyed transparency", pc.Name())
+	default:
+		return true
+	}
+	return false
+}
+
+func hasMaskedGrade(pc *PlacedClip) bool {
+	for _, g := range pc.Grades {
+		if g.Mask != nil {
+			return true
+		}
+	}
+	return false
+}
+
+// noBaseKey refuses a key on the first video track: nothing is below it to show through.
+func (r *resolver) noBaseKey(tp fieldPath, t Track, pt *PlacedTrack) {
+	for j, raw := range t.Clips {
+		for _, c := range pt.Clips {
+			if c.Key != nil && c.ID == raw.ID && c.Path == tp.child("clips").index(j).String() {
+				r.d.errorf(CodeEffect, tp.child("clips").index(j).child("effects"),
+					"clip %s has a key on the first video track; a key shows the layers below, so put the clip on an upper track", c.Name())
+			}
+		}
+	}
+}

@@ -52,6 +52,10 @@ type VideoStream struct {
 	StartTime float64 `json:"start_s,omitempty"`
 	// PixFmt is the pixel format, such as yuv420p.
 	PixFmt string `json:"pix_fmt,omitempty"`
+	// ColorSpace and ColorRange are the matrix and range the stream says it is coded in, as ffprobe names them (`bt709`,
+	// `smpte170m`, `tv`, `pc`), or empty when it says nothing.
+	ColorSpace string `json:"color_space,omitempty"`
+	ColorRange string `json:"color_range,omitempty"`
 	// AlphaMode reports the stream tag that WebM sets when the picture has alpha stored beside a yuv420p stream.
 	AlphaMode bool `json:"alpha_mode,omitempty"`
 }
@@ -111,7 +115,7 @@ func roundRatio(a, b int64) int {
 }
 
 // cacheVersion changes when Probe describes a file differently, so that older cache entries are not used.
-const cacheVersion = 7
+const cacheVersion = 8
 
 // Prober reads media files with ffprobe and keeps the results in an optional cache directory, keyed by absolute
 // path, size and modification time.
@@ -282,6 +286,8 @@ type probeOutput struct {
 		Height     int    `json:"height"`
 		RFrameRate string `json:"r_frame_rate"`
 		PixFmt     string `json:"pix_fmt"`
+		ColorSpace string `json:"color_space"`
+		ColorRange string `json:"color_range"`
 		Tags       struct {
 			AlphaMode string `json:"alpha_mode"`
 		} `json:"tags"`
@@ -320,7 +326,7 @@ func parseProbe(path string, b []byte) (*MediaInfo, error) {
 			info.Video = &VideoStream{
 				Codec: s.CodecName, Width: s.Width, Height: s.Height,
 				RateNum: num, RateDen: den, Frames: frames, Duration: parseFloat(s.Duration),
-				StartTime: parseFloat(s.StartTime), PixFmt: s.PixFmt, AlphaMode: s.Tags.AlphaMode == "1",
+				StartTime: parseFloat(s.StartTime), PixFmt: s.PixFmt, ColorSpace: s.ColorSpace, ColorRange: s.ColorRange, AlphaMode: s.Tags.AlphaMode == "1",
 			}
 			tickNum, tickDen := parseRate(s.TimeBase)
 			info.Video.TickNum, info.Video.TickDen = int64(tickNum), int64(tickDen)
