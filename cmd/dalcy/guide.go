@@ -109,8 +109,8 @@ func schemaText() (string, error) {
 	fmt.Fprintf(&b, "\n`hum` `freq` is one of %s. `denoise` `method` is one of %s; the first is the default.\n",
 		backticked(floatNames(project.HumFreqs)), backticked(project.DenoiseMethods))
 	left, right := project.PanGains(project.PanLeft)
-	fmt.Fprintf(&b, "\n`pan` runs from %d (left) to %d (right); 0 changes nothing. The sound keeps its level on the louder side, so "+
-		"a pan of %d gives the left side gain %g and the right side gain %g.\n", project.PanLeft, project.PanRight,
+	fmt.Fprintf(&b, "\n`pan` runs from %d (left) to %d (right); 0 changes nothing. The side the sound is panned toward keeps its "+
+		"level and the other side is lowered, so a pan of %d gives the left side gain %g and the right side gain %g.\n", project.PanLeft, project.PanRight,
 		project.PanLeft, left, right)
 	var gives []string
 	for _, m := range project.VideoDenoiseMethods {
