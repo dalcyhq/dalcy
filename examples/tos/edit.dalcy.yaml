@@ -1,0 +1,21 @@
+# Three shots from Tears of Steel, (c) Blender Foundation, mango.blender.org, CC BY 3.0.
+# The clips are not committed; fetch.sh cuts them into media/.
+dalcy: 1
+
+output:
+  file: out.mp4
+  size: 1920x1080
+  fps: 24
+
+media:
+  ship: media/ship.mp4
+  celia: media/celia.mp4
+  thom: media/thom.mp4
+
+tracks:
+  - name: main
+    kind: video
+    clips:
+      - {id: open, media: ship, in: 0.5s, out: 3.5s}
+      - {id: celia, media: celia, in: 1s, out: 4s}
+      - {id: thom, media: thom, in: 2s, out: 5s}

@@ -1,0 +1,86 @@
+package project
+
+import (
+	"fmt"
+	"math/big"
+	"strings"
+)
+
+// Time is a parsed time value: seconds (`2.5s`) or frames at output.fps (`60f`).
+type Time struct {
+	text    string
+	seconds *big.Rat // set for seconds
+	frames  int64    // used when seconds is nil
+}
+
+// ParseTime parses `<decimal>s` or `<integer>f`. A bare number is an error, because it could mean either unit.
+func ParseTime(s string) (Time, error) {
+	t := strings.TrimSpace(s)
+	switch {
+	case t == "":
+		return Time{}, fmt.Errorf("empty time; write seconds (2.5s) or frames (60f)")
+	case strings.HasSuffix(t, "s"):
+		r, ok := new(big.Rat).SetString(strings.TrimSuffix(t, "s"))
+		if !ok || !isDecimal(strings.TrimSuffix(t, "s")) {
+			return Time{}, fmt.Errorf("invalid time %q; write seconds as a decimal number, such as 2.5s", s)
+		}
+		if r.Sign() < 0 {
+			return Time{}, fmt.Errorf("negative time %q", s)
+		}
+		return Time{text: t, seconds: r}, nil
+	case strings.HasSuffix(t, "f"):
+		r, ok := new(big.Rat).SetString(strings.TrimSuffix(t, "f"))
+		if !ok || !r.IsInt() || !isDecimal(strings.TrimSuffix(t, "f")) {
+			return Time{}, fmt.Errorf("invalid time %q; write frames as a whole number, such as 60f", s)
+		}
+		if r.Sign() < 0 {
+			return Time{}, fmt.Errorf("negative time %q", s)
+		}
+		if !r.Num().IsInt64() {
+			return Time{}, fmt.Errorf("time %q is too large", s)
+		}
+		return Time{text: t, frames: r.Num().Int64()}, nil
+	default:
+		return Time{}, fmt.Errorf("time %q has no unit; write seconds (%ss) or frames (%sf)", s, t, t)
+	}
+}
+
+// isDecimal reports whether s is a plain decimal number (digits with at most one point), so that forms big.Rat
+// also accepts, such as "1/2" or "1e3", are rejected.
+func isDecimal(s string) bool {
+	s = strings.TrimPrefix(s, "-")
+	if s == "" {
+		return false
+	}
+	seenDigit, seenPoint := false, false
+	for _, c := range s {
+		switch {
+		case c >= '0' && c <= '9':
+			seenDigit = true
+		case c == '.' && !seenPoint:
+			seenPoint = true
+		default:
+			return false
+		}
+	}
+	return seenDigit
+}
+
+// String returns the time as written.
+func (t Time) String() string { return t.text }
+
+// Frame converts t to a whole frame number at fps frames per second. A time between two frames is rounded to the
+// nearest frame, halfway cases up; onGrid reports whether no rounding was needed.
+func (t Time) Frame(fps int) (int64, bool) {
+	if t.seconds == nil {
+		return t.frames, true
+	}
+	x := new(big.Rat).Mul(t.seconds, new(big.Rat).SetInt64(int64(fps)))
+	if x.IsInt() {
+		return x.Num().Int64(), true
+	}
+	// floor(x + 1/2) for x >= 0
+	x.Add(x, big.NewRat(1, 2))
+	q := new(big.Int).Quo(x.Num(), x.Denom())
+	return q.Int64(), false
+}
