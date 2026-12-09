@@ -1,0 +1,41 @@
+package main
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+
+	"github.com/dalcyhq/dalcy/internal/compile"
+	"github.com/dalcyhq/dalcy/internal/ffmpeg"
+	"github.com/dalcyhq/dalcy/internal/project"
+)
+
+// measureLoudness runs the first of the two loudness passes of a project with output.loudness: it plays the whole mix
+// through loudnorm to nowhere and returns what it measured. It returns nil with no error when the project asks for no
+// loudness, or its mix has no sound to measure. The code is the exit code when it fails.
+func (a *app) measureLoudness(ctx context.Context, tools *ffmpeg.Tools, tl *project.Timeline) (*compile.Loudness, int) {
+	if tl.Output.Loudness == nil {
+		return nil, exitOK
+	}
+	graphName := filepath.Join(a.workDir(), "loudness.graph.txt")
+	logName := filepath.Join(a.workDir(), "loudness.log")
+	plan, err := compile.Build(tl, graphName, compile.Options{MeasureLoudness: true})
+	if err != nil {
+		return nil, a.fail(exitProject, "compile", err)
+	}
+	if err := writePlan(plan, filepath.Join(tl.Dir, graphName), filepath.Join(tl.Dir, graphName)); err != nil {
+		return nil, a.fail(exitProject, "write", err)
+	}
+	if err := tools.Run(ctx, tl.Dir, plan.Args, filepath.Join(tl.Dir, logName), nil); err != nil {
+		return nil, a.ffmpegFailed(err)
+	}
+	log, err := os.ReadFile(filepath.Join(tl.Dir, logName))
+	if err != nil {
+		return nil, a.fail(exitProject, "read", err)
+	}
+	m, err := compile.ParseLoudness(string(log))
+	if err != nil {
+		return nil, a.fail(exitFFmpeg, "loudnorm", err)
+	}
+	return m, exitOK
+}

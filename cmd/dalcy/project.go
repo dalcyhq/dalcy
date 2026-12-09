@@ -166,6 +166,12 @@ func (a *app) render(ctx context.Context) int {
 		a.warn(ds)
 	}
 
+	if scriptName != "" {
+		var code int
+		if opts.Loudness, code = a.measureLoudness(ctx, tools, tl); code != exitOK {
+			return code
+		}
+	}
 	plan, err := compile.Build(tl, graphName, opts)
 	if err != nil {
 		return a.fail(exitProject, "compile", err)

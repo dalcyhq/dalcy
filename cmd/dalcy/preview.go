@@ -54,7 +54,11 @@ func (a *app) graph(ctx context.Context) int {
 		return code
 	}
 	graphName := filepath.Join(a.workDir(), "graph.txt")
-	plan, err := compile.Build(tl, graphName, compile.Options{Output: a.fullOutput(tl)})
+	loudness, code := a.measureLoudness(ctx, tools, tl)
+	if code != exitOK {
+		return code
+	}
+	plan, err := compile.Build(tl, graphName, compile.Options{Output: a.fullOutput(tl), Loudness: loudness})
 	if err != nil {
 		return a.fail(exitProject, "compile", err)
 	}

@@ -4,6 +4,7 @@ package compile
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"math"
 	"path/filepath"
 	"slices"
@@ -40,6 +41,11 @@ type Options struct {
 	Draft bool
 	// Output replaces the project's output file when not empty.
 	Output string
+	// MeasureLoudness builds the first of the two loudness passes: the sound of the whole timeline through loudnorm in
+	// measuring mode, to nowhere.
+	MeasureLoudness bool
+	// Loudness is what that pass measured. A full render of a project with output.loudness uses it to normalize.
+	Loudness *Loudness
 }
 
 // Window is a range of timeline frames; To is not included.
@@ -58,6 +64,11 @@ func Build(tl *project.Timeline, graphFile string, o Options) (*Plan, error) {
 	}
 
 	g := &graph{tl: tl}
+	if o.MeasureLoudness {
+		g.programSound(Window{To: tl.SoundFrames()}, "mixa")
+		g.chain("[mixa]%s[outa]", LoudnessFilter(tl, nil))
+		return &Plan{Graph: g.String(), Args: append(g.inputArgs(), "-/filter_complex", graphFile, "-map", "[outa]", "-f", "null", "-")}, nil
+	}
 	picture := "outv"
 	preset := tl.Output.Preset
 	if o.Draft {
@@ -71,7 +82,12 @@ func Build(tl *project.Timeline, graphFile string, o Options) (*Plan, error) {
 	if picture != "outv" {
 		g.chain("[%s]scale=-2:%d[outv]", picture, DraftHeight)
 	}
-	g.programSound(sound, "outa")
+	if o.Loudness != nil && tl.Output.Loudness != nil && o.Window == (Window{}) && !o.Draft {
+		g.programSound(sound, "mixa")
+		g.chain("[mixa]%s[outa]", LoudnessFilter(tl, o.Loudness))
+	} else {
+		g.programSound(sound, "outa")
+	}
 
 	output := o.Output
 	if output == "" {
@@ -362,8 +378,8 @@ func (g *graph) plainPiece(p piece, base bool, label string) {
 // exactly the samples of the window's frames.
 func (g *graph) sound(w Window, label string) {
 	at := func(frame int) int64 { return SampleAt(frame, g.tl.FPS, g.tl.AudioRate) }
-	var mix strings.Builder
-	tracks := 0
+	streams := map[int]string{}
+	var order []int
 	for i, t := range g.tl.Tracks {
 		rs := runs(t, w)
 		// A track's sound ends at its last audible run.
@@ -378,9 +394,15 @@ func (g *graph) sound(w Window, label string) {
 			fmt.Fprintf(&pads, "[%s]", g.audioRun(r, fmt.Sprintf("a%d_%d", i, k)))
 		}
 		g.chain("%sconcat=n=%d:v=0:a=1[t%da]", pads.String(), len(rs), i)
-		fmt.Fprintf(&mix, "[t%da]", i)
-		tracks++
+		streams[i] = fmt.Sprintf("t%da", i)
+		order = append(order, i)
 	}
+	g.duck(streams)
+	var mix strings.Builder
+	for _, i := range order {
+		fmt.Fprintf(&mix, "[%s]", streams[i])
+	}
+	tracks := len(order)
 	length := at(w.To) - at(w.From)
 	switch tracks {
 	case 0:
@@ -394,6 +416,42 @@ func (g *graph) sound(w Window, label string) {
 	}
 	fmt.Fprintf(g, "apad=whole_len=%d,atrim=end_sample=%d[%s]", length, length, label)
 }
+
+// duck lowers each ducked track's stream under its key track's, and updates streams. The key stream is split so that
+// it still goes to the mix. The key is first made into a steady signal that is full level whenever there is sound
+// above -45 dB and silent otherwise, so that sidechaincompress at ratio 20 lowers the track by close to the amount
+// whatever the level of the key: the threshold is where a full-level key is that many dB over it.
+func (g *graph) duck(streams map[int]string) {
+	byKey := map[int][]int{}
+	for i, t := range g.tl.Tracks {
+		if _, ok := streams[i]; ok && t.Duck != nil {
+			if _, ok := streams[t.Duck.Key]; ok {
+				byKey[t.Duck.Key] = append(byKey[t.Duck.Key], i)
+			}
+		}
+	}
+	for _, key := range slices.Sorted(maps.Keys(byKey)) {
+		outs := fmt.Sprintf("[t%da_m]", key)
+		for n := range byKey[key] {
+			outs += fmt.Sprintf("[t%da_k%d]", key, n)
+		}
+		g.chain("[%s]asplit=%d%s", streams[key], len(byKey[key])+1, outs)
+		streams[key] = fmt.Sprintf("t%da_m", key)
+		for n, i := range byKey[key] {
+			d := g.tl.Tracks[i].Duck
+			threshold := math.Max(0.000976, math.Pow(10, -d.Amount/duckGain/20))
+			g.chain("[t%da_k%d]compand=attacks=0.02:decays=0.3:points=-60/-115|-45/-115|-44/0|0/0:soft-knee=0.01[t%da_key]",
+				key, n, i)
+			g.chain("[%s][t%da_key]sidechaincompress=threshold=%g:ratio=20:attack=%g:release=%g:makeup=1[t%da_d]",
+				streams[i], i, threshold, d.Attack, d.Release, i)
+			streams[i] = fmt.Sprintf("t%da_d", i)
+		}
+	}
+}
+
+// duckGain is the fraction of the dB a full-level key is over the threshold that sidechaincompress takes off at
+// ratio 20, less what the attack and the release leave: found by measuring a 440 Hz tone ducked by 6, 12 and 20 dB.
+const duckGain = 0.89
 
 func audible(p piece) bool { return p.clip != nil && p.clip.Audio }
 

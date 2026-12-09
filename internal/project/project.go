@@ -66,6 +66,8 @@ type Output struct {
 	AudioRate int         `yaml:"audio_rate"`
 	Video     VideoOutput `yaml:"video"`
 	Audio     AudioOutput `yaml:"audio"`
+	// Loudness is the integrated loudness of the mix in LUFS; it turns on two-pass loudness normalization.
+	Loudness *float64 `yaml:"loudness"`
 }
 
 // VideoOutput holds the video encoder settings.
@@ -86,6 +88,16 @@ type Track struct {
 	Name  string `yaml:"name"`
 	Kind  string `yaml:"kind"`
 	Clips []Clip `yaml:"clips"`
+	// Duck lowers the track's sound while the sound of another track plays.
+	Duck *Duck `yaml:"duck"`
+}
+
+// Duck is `duck: {key, amount, attack, release}` of a track as written.
+type Duck struct {
+	Key     string  `yaml:"key"`
+	Amount  float64 `yaml:"amount"`
+	Attack  float64 `yaml:"attack"`
+	Release float64 `yaml:"release"`
 }
 
 // Transition is a clip's transition as written in the project file.

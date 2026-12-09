@@ -458,7 +458,7 @@ and its test. The first version has these:
 | `volume` (clip field) | **dB** | `volume` with `eval=frame` |
 | `audio_eq` | `bands`: up to 8 of `type` (`highpass`, `lowpass`, `peak`), `freq` Hz, and for `peak` `gain` dB and `q` | `equalizer`, `highpass`, `lowpass` |
 | `denoise` | `strength` (0.01 to 1), `floor` dB (-80 to -20, default -50) | `afftdn` |
-| `duck` (track) | key track, amount | `sidechaincompress` |
+| `duck` (track) | `key` track name, `amount` dB (1 to 40), `attack` ms (default 20), `release` ms (default 400) | `compand`, `sidechaincompress` |
 | `filter` | raw ffmpeg filter text | inserted as written with a validation warning |
 
 `color`, `curves` and `lut` change the clip's source picture, in the order the clip lists them, before bars are
@@ -476,6 +476,22 @@ of reduction. `afftdn` removes only noise at about its `floor` level, so set `fl
 (`dalcy measure` on a quiet part); the default of -50 dB leaves louder noise alone. The filter delays the sound by 25 ms; dalcy pads the end and cuts the delay off.
 Equalizing before the volume (and not after it, as a first reading of the task list had it) is what lets a keyed
 volume, which is applied after the cut, leave a cut piece the sound of the whole clip.
+
+### Ducking and loudness
+
+`duck: {key: <track>, amount: <dB>}` on a track lowers that track's sound by about `amount` dB while the key track
+plays sound, and lets it back over `release`. The key is another track that has no `duck` itself, and it stays in the
+mix at its own level. dalcy turns the key into a steady full-level signal (`compand` passes anything above -45 dB as
+0 dB), so that `sidechaincompress` at ratio 20 lowers the track by the same amount at any key level; the threshold
+is set from `amount`, and the result was measured to within about 1 dB at 6, 12 and 20 dB. A window where the key or
+the ducked track has no sound is not ducked.
+
+`output.loudness` (LUFS, -70 to -5) turns on two-pass loudness normalization of a full render. The first pass plays
+the whole mix through `loudnorm` in measuring mode to nowhere (`.dalcy/loudness.log`, graph
+`.dalcy/loudness.graph.txt`); the render then runs `loudnorm` with those numbers and `linear=true` at -1.5 dBTP, so
+the mix keeps its dynamics, and the graph holds the measured numbers. `graph` runs the first pass too. A draft or a
+`--range` is not normalized. A mix with no sound is left as it is. `verify` gets a `loudness` check that fails when the
+file is more than 1 LU from the target, and warns when there is no sound to measure.
 
 ### Filter constraints
 
