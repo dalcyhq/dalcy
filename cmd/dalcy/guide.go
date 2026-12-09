@@ -120,7 +120,18 @@ func schemaText() (string, error) {
 		project.MinSharpenAmount, float64(project.MaxSharpenAmount), project.MinSharpenSize, project.MaxSharpenSize,
 		project.DefaultSharpSize,
 		compile.FocusFilter(project.Grade{Sharpen: &project.Sharpen{Amount: 1, Size: project.DefaultSharpSize}}, 0))
-	fmt.Fprintf(&b, "\nA keyframe's `ease` is one of %s.\n\n", backticked(project.Easings()))
+	b.WriteString("\nA `compress` value is a number in this range, in dB for `threshold` and `makeup` and in ms for `attack` and " +
+		"`release`. A clip's effect and a track's `compress` field take the same values:")
+	var limits []string
+	for _, l := range project.CompressLimits() {
+		rule := fmt.Sprintf("default %g", l.Default)
+		if l.Required {
+			rule = "required"
+		}
+		limits = append(limits, fmt.Sprintf("`%s` %g to %g (%s)", l.Name, l.Lo, l.Hi, rule))
+	}
+	b.WriteString(" " + strings.Join(limits, "; ") + ".")
+	fmt.Fprintf(&b, "\n\nA keyframe's `ease` is one of %s.\n\n", backticked(project.Easings()))
 	for _, n := range []string{"keyframe", "audio_eq.band", "mask", "mask.qualifier", "mask.window", "balance.zone", "layer.color"} {
 		fmt.Fprintf(&b, "- `%s` takes %s\n", n, backticked(project.NestedFields(n)))
 	}

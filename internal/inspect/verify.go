@@ -109,6 +109,9 @@ func Verify(ctx context.Context, tools *ffmpeg.Tools, tl *project.Timeline, file
 	if err := r.checkBlend(ctx, tools, tl); err != nil {
 		return nil, err
 	}
+	if err := r.checkCompress(ctx, tools, tl); err != nil {
+		return nil, err
+	}
 	r.checkLoudness(tl, m)
 	return r, nil
 }

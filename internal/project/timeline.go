@@ -78,6 +78,8 @@ type PlacedTrack struct {
 	Duck *PlacedDuck
 	// Blend is the name of the track's blend mode, or empty when it stacks normally.
 	Blend string
+	// Compress evens out the level of this track's sound, or is nil.
+	Compress *Compress
 }
 
 // PlacedDuck says that a track's sound is lowered by Amount dB while the sound of the track at index Key plays, with
@@ -445,6 +447,7 @@ func (r *resolver) resolveTracks(tl *Timeline) {
 		}
 	}
 	r.ducks(tl, tp, placed)
+	r.trackCompress(tp, placed)
 	upper := -1
 	for _, t := range tl.Tracks {
 		if t.Kind == KindVideo {

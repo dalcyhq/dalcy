@@ -96,6 +96,9 @@ func (b *builder) clipMetadata(c *project.PlacedClip, p part) (map[string]any, [
 			add("denoise", map[string]any{"strength": c.Denoise, "floor_db": c.DenoiseFloor})
 		}
 	}
+	if c.Compress != nil && snd {
+		add("compress", map[string]any{"settings": c.Compress})
+	}
 	if len(effects) > 0 {
 		m["effects"] = effects
 		seen := map[string]struct{}{}

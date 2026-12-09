@@ -592,6 +592,10 @@ func (g *graph) sound(w Window, label string) {
 		}
 		g.chain("%sconcat=n=%d:v=0:a=1[t%da]", pads.String(), len(rs), i)
 		streams[i] = fmt.Sprintf("t%da", i)
+		if t.Compress != nil {
+			g.chain("[t%da]%s[t%dc]", i, CompressFilter(*t.Compress), i)
+			streams[i] = fmt.Sprintf("t%dc", i)
+		}
 		order = append(order, i)
 	}
 	g.duck(streams)
@@ -720,6 +724,10 @@ func (g *graph) audioPiece(p piece, label string) {
 	}
 	humFilter(g, c.Hum)
 	denoiseFilter(g, c, tl.AudioRate, start+length)
+	if c.Compress != nil {
+		// acompressor keeps every sample in place and has no delay, so it needs no padding.
+		fmt.Fprintf(g, "%s,", CompressFilter(*c.Compress))
+	}
 	// Fades are placed on the source's samples, before the trim, so a piece cut from a clip fades as the clip does.
 	if c.FadeIn > 0 {
 		fmt.Fprintf(g, "afade=t=in:ss=%d:ns=%d,", base, at(c.Start+c.FadeIn)-at(c.Start))
