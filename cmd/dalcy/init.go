@@ -26,20 +26,25 @@ func (a *app) initProject(ctx context.Context, operands []string) int {
 		return a.fail(exitProject, "exists", fmt.Errorf("%s exists; use --force to replace it and renumber its clips", target))
 	}
 	prober := ffmpeg.NewProber(tools, filepath.Join(dir, workDir, "probe"))
-	data, clips, err := project.Starter(ctx, prober, dir, operands, a.size)
+	data, clips, err := project.Starter(ctx, prober, dir, operands, a.size, a.output)
 	if err != nil {
 		return a.fail(exitProject, project.CodeMediaFile, err)
 	}
-	// The starter is loaded as a project would be, and is written only if it is sound.
-	scratch := filepath.Join(dir, workDir, "init-check.dalcy.yaml")
-	if err := os.MkdirAll(filepath.Dir(scratch), 0o755); err == nil {
-		err = os.WriteFile(scratch, data, 0o644)
+	// The starter is validated from a file of its own, which then becomes the project: a concurrent init cannot
+	// change what was checked, and the project file is never written in place.
+	tmp, err := os.CreateTemp(dir, ".init-*.yaml")
+	if err != nil {
+		return a.fail(exitProject, "write", err)
+	}
+	defer func() { _ = os.Remove(tmp.Name()) }()
+	_, err = tmp.Write(data)
+	if cerr := tmp.Close(); err == nil {
+		err = cerr
 	}
 	if err != nil {
 		return a.fail(exitProject, "write", err)
 	}
-	defer func() { _ = os.Remove(scratch) }()
-	tl, ds, err := project.LoadIn(ctx, scratch, dir, prober)
+	tl, ds, err := project.LoadIn(ctx, tmp.Name(), dir, prober)
 	if err != nil {
 		return a.fail(exitProject, "project_file", err)
 	}
@@ -51,16 +56,12 @@ func (a *app) initProject(ctx context.Context, operands []string) int {
 		return a.report(exitProject, out)
 	}
 	if a.force {
-		err = replaceFile(target, data)
-		if os.IsNotExist(err) {
-			err = os.WriteFile(target, data, 0o644)
-		}
-	} else if f, e := os.OpenFile(target, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644); e != nil {
-		err = e
+		err = os.Rename(tmp.Name(), target)
 	} else {
-		_, err = f.Write(data)
-		if cerr := f.Close(); err == nil {
-			err = cerr
+		// A hard link fails when the project exists, so two inits never replace one another.
+		err = os.Link(tmp.Name(), target)
+		if os.IsExist(err) {
+			return a.fail(exitProject, "exists", fmt.Errorf("%s exists; use --force to replace it and renumber its clips", target))
 		}
 	}
 	if err != nil {

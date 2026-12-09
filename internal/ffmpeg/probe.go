@@ -126,8 +126,12 @@ func (p *Prober) Probe(ctx context.Context, path string) (*MediaInfo, error) {
 		}
 	}
 
+	arg := path
+	if !filepath.IsAbs(arg) && (strings.HasPrefix(arg, "-") || strings.Contains(arg, ":")) {
+		arg = "." + string(filepath.Separator) + arg // not an option or a protocol
+	}
 	out, err := exec.CommandContext(ctx, p.tools.FFprobe, "-v", "error", "-of", "json",
-		"-show_format", "-show_streams", path).Output()
+		"-show_format", "-show_streams", arg).Output()
 	if err != nil {
 		var ee *exec.ExitError
 		if errors.As(err, &ee) {

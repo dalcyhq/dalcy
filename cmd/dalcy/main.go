@@ -38,7 +38,7 @@ const usage = `usage:
   dalcy scenes [--threshold N] [-p project] [--json] <file>
   dalcy silence [--noise DB] [--min SECONDS] [-p project] [--json] <file>
   dalcy transcribe [--model FILE] [-p project] [--json] <file>
-  dalcy init [--force] [--size WxH] [dir [file...]] [--json]
+  dalcy init [--force] [--size WxH] [-o FILE] [dir [file...]] [--json]
   dalcy captions [--model FILE] [-o FILE] [-p project] [--json]
   dalcy edit plan --base REVISION --ops FILE [-p project] [--json]
   dalcy edit apply --plan ID [-p project] [--json]
@@ -142,6 +142,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	case "init":
 		fs.BoolVar(&a.force, "force", false, "replace an existing project")
 		fs.StringVar(&a.size, "size", "", "output size WxH (default: the first video file)")
+		fs.StringVar(&a.output, "o", "", "output file of the project (default out.mp4)")
 	case "edit":
 		fs.StringVar(&a.base, "base", "", "revision the ops apply to")
 		fs.StringVar(&a.ops, "ops", "", "JSON file of ops")

@@ -8,7 +8,10 @@ import (
 	"path/filepath"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
+
+	"github.com/goccy/go-yaml"
 
 	"github.com/dalcyhq/dalcy/internal/ffmpeg"
 )
@@ -24,7 +27,10 @@ type StarterClip struct {
 // dir, in the order given; otherwise it uses the files of dir that probe as media, in name order. Each video file
 // becomes a clip of the whole file on the track `main`, and each audio file one on the track `audio`; images are listed
 // in `media` and not placed. The clips are named clip-1, clip-2 and so on, in that order.
-func Starter(ctx context.Context, prober Prober, dir string, files []string, size string) ([]byte, []StarterClip, error) {
+func Starter(ctx context.Context, prober Prober, dir string, files []string, size, out string) ([]byte, []StarterClip, error) {
+	if out == "" {
+		out = "out.mp4"
+	}
 	scan := len(files) == 0
 	if scan {
 		entries, err := os.ReadDir(dir)
@@ -32,7 +38,8 @@ func Starter(ctx context.Context, prober Prober, dir string, files []string, siz
 			return nil, nil, err
 		}
 		for _, e := range entries {
-			if e.Type().IsRegular() && !strings.HasPrefix(e.Name(), ".") && !strings.HasSuffix(e.Name(), ".yaml") {
+			if e.Type().IsRegular() && !strings.HasPrefix(e.Name(), ".") && !strings.HasSuffix(e.Name(), ".yaml") &&
+				e.Name() != out {
 				files = append(files, e.Name())
 			}
 		}
@@ -76,9 +83,9 @@ func Starter(ctx context.Context, prober Prober, dir string, files []string, siz
 	}
 	var sb strings.Builder
 	fmt.Fprintf(&sb, "# Starter project made by `dalcy init`: each clip plays a whole file. Edit it with ops.\ndalcy: %d\n\n", FormatVersion)
-	fmt.Fprintf(&sb, "output:\n  file: out.mp4\n  size: %s\n  fps: %d\n\nmedia:\n", size, fps)
+	fmt.Fprintf(&sb, "output:\n  file: %s\n  size: %s\n  fps: %d\n\nmedia:\n", scalar(out), scalar(size), fps)
 	for _, m := range found {
-		fmt.Fprintf(&sb, "  %s: %s\n", m.name, m.file)
+		fmt.Fprintf(&sb, "  %s: %s\n", m.name, scalar(m.file))
 	}
 	var clips []StarterClip
 	track := func(name, kind string, picture bool) {
@@ -104,8 +111,20 @@ func Starter(ctx context.Context, prober Prober, dir string, files []string, siz
 	}
 	sb.WriteString("\ntracks:\n")
 	track("main", KindVideo, true)
+	if len(clips) == 0 {
+		return nil, nil, fmt.Errorf("no video file in %s: a project needs a picture, so add one or name video files", dir)
+	}
 	track("audio", KindAudio, false)
 	return []byte(sb.String()), clips, nil
 }
 
 var nameRe = regexp.MustCompile(`[^A-Za-z0-9_]`)
+
+// scalar returns s as a YAML scalar that reads back as s.
+func scalar(s string) string {
+	b, err := yaml.Marshal(s)
+	if err != nil || strings.Count(string(b), "\n") > 1 {
+		return strconv.Quote(s)
+	}
+	return strings.TrimSpace(string(b))
+}
