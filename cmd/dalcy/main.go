@@ -21,6 +21,7 @@ const (
 	exitOK      = 0
 	exitProject = 1 // the request or the project has problems
 	exitFFmpeg  = 2 // ffmpeg or ffprobe is missing or failed
+	exitVerify  = 3 // a verify check failed
 )
 
 const usage = `usage:
@@ -30,6 +31,8 @@ const usage = `usage:
   dalcy graph [-p project] [--json]
   dalcy still --at T [-p project] [--json]
   dalcy sheet [-p project] [--json] [<file>]
+  dalcy measure [-p project] [--json] <file>
+  dalcy verify [-p project] [--json] <file>
 
 The project file is ` + project.DefaultFile + ` in the current directory unless -p names another.
 `
@@ -70,13 +73,13 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	}
 	command := args[0]
 	switch command {
-	case "probe", "check", "render", "graph", "still", "sheet":
+	case "probe", "check", "render", "graph", "still", "sheet", "measure", "verify":
 	case "help", "-h", "-help", "--help":
 		fmt.Fprint(stdout, usage)
 		return exitOK
 	default:
 		a.json = wantsJSON(args)
-		return a.fail(exitProject, "usage", fmt.Errorf("unknown command %q; use probe, check, render, graph, still or sheet", command))
+		return a.fail(exitProject, "usage", fmt.Errorf("unknown command %q; use probe, check, render, graph, still, sheet, measure or verify", command))
 	}
 
 	fs := flag.NewFlagSet(command, flag.ContinueOnError)
@@ -104,7 +107,11 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	if command == "sheet" && len(operands) > 1 {
 		return a.fail(exitProject, "usage", errors.New("sheet takes at most one file"))
 	}
-	if command != "probe" && command != "sheet" && len(operands) > 0 {
+	if (command == "measure" || command == "verify") && len(operands) != 1 {
+		return a.fail(exitProject, "usage", fmt.Errorf("%s takes one file", command))
+	}
+	takesFiles := command == "probe" || command == "sheet" || command == "measure" || command == "verify"
+	if !takesFiles && len(operands) > 0 {
 		return a.fail(exitProject, "usage", fmt.Errorf("%s takes no arguments; name the project with -p", command))
 	}
 
@@ -119,6 +126,10 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return a.still(ctx)
 	case "sheet":
 		return a.sheet(ctx, operands)
+	case "measure":
+		return a.measure(ctx, operands[0])
+	case "verify":
+		return a.verify(ctx, operands[0])
 	default:
 		return a.render(ctx)
 	}

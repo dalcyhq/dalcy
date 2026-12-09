@@ -56,12 +56,7 @@ type SheetFiles struct {
 // TimelineSheet plans a still every second of the timeline, spread further apart when that would exceed MaxTiles.
 // tl must not be nil.
 func TimelineSheet(tl *project.Timeline, files SheetFiles) (*Sheet, error) {
-	total := tl.Frames()
-	step := max(tl.FPS, divUp(total, MaxTiles))
-	var tiles []Tile
-	for frame := 0; frame < total; frame += step {
-		tiles = append(tiles, Tile{Seconds: float64(frame) / float64(tl.FPS), Frame: frame, Clip: clipAt(tl, frame)})
-	}
+	tiles, step := timelineTiles(tl)
 	args, graph, err := compile.Picture(tl, compile.Window{}, "all")
 	if err != nil {
 		return nil, err
@@ -76,6 +71,26 @@ func TimelineSheet(tl *project.Timeline, files SheetFiles) (*Sheet, error) {
 // ErrUnknownLength is returned by FileSheet for a file whose picture length is unknown. The container duration is no
 // substitute: it also covers sound that runs past the picture, where there is nothing to show.
 var ErrUnknownLength = errors.New("the file has no readable picture length; re-encode it (ffmpeg -i IN OUT.mp4)")
+
+// RenderSheet plans the same stills as TimelineSheet, taken from the rendered file at path instead of the sources.
+func RenderSheet(tl *project.Timeline, path string, files SheetFiles) *Sheet {
+	tiles, step := timelineTiles(tl)
+	var g strings.Builder
+	fmt.Fprintf(&g, "[0:v:0]select='not(mod(n,%d))',", step)
+	writeGrid(&g, tiles, files, tl.Width, tl.Height)
+	args := []string{"-hide_banner", "-nostdin", "-y", "-i", compile.FileArg(path)}
+	return &Sheet{Plan: pngPlan(args, g.String(), files.Graph, files.Output), Tiles: tiles}
+}
+
+func timelineTiles(tl *project.Timeline) ([]Tile, int) {
+	total := tl.Frames()
+	step := max(tl.FPS, divUp(total, MaxTiles))
+	var tiles []Tile
+	for frame := 0; frame < total; frame += step {
+		tiles = append(tiles, Tile{Seconds: float64(frame) / float64(tl.FPS), Frame: frame, Clip: clipAt(tl, frame)})
+	}
+	return tiles, step
+}
 
 // FileSheet plans a still every second of the media file at path, spread further apart when that would exceed
 // MaxTiles. Each still is the frame on screen at its time. info describes the file and must not be nil.
@@ -127,13 +142,18 @@ func writeGrid(g *strings.Builder, tiles []Tile, files SheetFiles, width, height
 func clipAt(tl *project.Timeline, frame int) string {
 	for _, c := range tl.Clips() {
 		if frame >= c.Start && frame < c.End() {
-			if c.ID != "" {
-				return c.ID
-			}
-			return c.Path
+			return clipName(c)
 		}
 	}
 	return ""
+}
+
+// clipName names a clip by its id, or else by its place in the project file.
+func clipName(c *project.PlacedClip) string {
+	if c.ID != "" {
+		return c.ID
+	}
+	return c.Path
 }
 
 func divUp(a, b int) int { return (a + b - 1) / b }

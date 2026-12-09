@@ -13,6 +13,8 @@
 *.mov
 *.mkv
 *.wav
+*.verify.json
+*.sheet.png
 
 # Editor and OS files
 .DS_Store

@@ -1,7 +1,7 @@
 # dalcy design
 
-The `probe`, `check`, `render`, `graph`, `still` and `sheet` commands work for hard cuts on one video track
-([tasks 1 and 2](#11-tasks)).
+The `probe`, `check`, `render`, `graph`, `still`, `sheet`, `measure` and `verify` commands work for hard cuts
+on one video track ([tasks 1 to 3](#11-tasks)).
 See [Project file](#3-project-file) for the timeline format,
 [Recording and replaying a delivery](#recording-and-replaying-a-delivery) for reproducibility, and
 [Tasks](#11-tasks) for implementation milestones.
@@ -447,7 +447,8 @@ re-encoding the video. That task starts only when a real project reaches the lim
 and writes JSON:
 
 ```json
-{"duration_s": 9.5, "frames": 228, "size": "1920x1080", "fps": 24,
+{"duration_s": 9.5, "frames": 228, "size": "1920x1080", "fps": 24, "video_codec": "h264",
+ "audio_codec": "aac", "sample_rate": 48000, "audio_duration_s": 9.5,
  "loudness": {"integrated_lufs": -16.1, "true_peak_db": -1.6},
  "silence": [{"from": 8.9, "to": 9.5}], "black": [],
  "cuts": [3.0, 5.5], "luma_per_s": [41.2, 88.0, 90.1]}
@@ -463,12 +464,13 @@ and writes JSON:
 | Frame count | decoded video frame count differs from the exclusive end frame of the composed picture |
 | Size, rate, codecs | they differ from `output` |
 | Black | a black range of 0.5 s or more lies where a visible clip plays (warning) |
-| Silence | a silent range of 0.5 s or more lies where a clip plays sound at -30 dB or louder (warning) |
+| Silence | a silent range of 0.5 s or more lies where the clip's source, at the same time, peaks at -30 dB or louder (warning) |
 | Cuts | no cut is detected within 1 frame of a hard cut between two different media files (warning) |
 | Loudness | `output.loudness` is set and the result is more than 1 LU away, or true peak is above -1 dB |
 
-`render` always writes `out.verify.json` and `out.sheet.png`. The agent's instructions (a short `AGENTS.md`
-section, written in task 3) require it to inspect both artifacts. A render can pass every numeric check and still show the wrong shot.
+A full `render` always writes `out.verify.json` and `out.sheet.png`, the sheet showing frames of the rendered
+file. It exits 3 when a check fails. Renders with `--range` or `--draft` are not verified. The agent's
+instructions (`AGENTS.md`) require it to inspect both artifacts. A render can pass every numeric check and still show the wrong shot.
 
 ### Test footage for dalcy itself
 

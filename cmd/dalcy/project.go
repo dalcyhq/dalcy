@@ -9,6 +9,7 @@ import (
 
 	"github.com/dalcyhq/dalcy/internal/compile"
 	"github.com/dalcyhq/dalcy/internal/ffmpeg"
+	"github.com/dalcyhq/dalcy/internal/inspect"
 	"github.com/dalcyhq/dalcy/internal/project"
 )
 
@@ -40,11 +41,15 @@ type renderResult struct {
 	Output string `json:"output"`
 	Graph  string `json:"graph"`
 	// Script is empty for a preview.
-	Script      string               `json:"script,omitempty"`
-	Log         string               `json:"log"`
-	Frames      int                  `json:"frames"`
-	Seconds     float64              `json:"elapsed_s"`
-	Diagnostics []project.Diagnostic `json:"diagnostics"`
+	Script  string  `json:"script,omitempty"`
+	Log     string  `json:"log"`
+	Frames  int     `json:"frames"`
+	Seconds float64 `json:"elapsed_s"`
+	// VerifyReport, Sheet and Checks are set for a full render.
+	VerifyReport string               `json:"verify_report,omitempty"`
+	Sheet        string               `json:"sheet,omitempty"`
+	Checks       []inspect.Check      `json:"checks,omitempty"`
+	Diagnostics  []project.Diagnostic `json:"diagnostics"`
 }
 
 // load reads the project. When the returned timeline is nil, the failure has been reported and code is the exit
@@ -172,12 +177,28 @@ func (a *app) render(ctx context.Context) int {
 		return a.ffmpegFailed(err)
 	}
 	res.Seconds = time.Since(start).Seconds()
+	// A preview is not verified.
+	var failed []inspect.Check
+	if res.Script != "" {
+		report, code := a.inspectRender(ctx, tools, tl, &res)
+		if report == nil {
+			return code
+		}
+		res.Checks = report.Checks
+		if !report.Pass {
+			failed = report.Checks
+		}
+	}
+	if failed != nil {
+		return a.verifyFailed(res.Output, failed)
+	}
 	if a.json {
 		return a.emit(res)
 	}
 	fmt.Fprintf(a.stdout, "%s: %d frames in %.1fs\n%s\n", res.Output, res.Frames, res.Seconds, res.Graph)
 	if res.Script != "" {
-		fmt.Fprintln(a.stdout, res.Script)
+		fmt.Fprintf(a.stdout, "%s\n%s\n%s\n", res.Script, res.VerifyReport, res.Sheet)
+		a.printChecks(res.Checks)
 	}
 	return exitOK
 }
