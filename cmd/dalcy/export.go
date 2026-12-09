@@ -33,7 +33,12 @@ func (a *app) export(ctx context.Context, operands []string) int {
 	}
 	base := filepath.Base(a.project)
 	name := strings.TrimSuffix(strings.TrimSuffix(base, ".yaml"), ".dalcy")
-	file, err := filepath.Abs(filepath.Join(a.dir(), cmp.Or(a.output, name+".otio")))
+	// A plan's export goes into the plan's own directory, so it never lands beside the live project.
+	outDir := a.dir()
+	if a.plan != "" {
+		outDir = filepath.Join(outDir, a.workDir())
+	}
+	file, err := filepath.Abs(filepath.Join(outDir, cmp.Or(a.output, name+".otio")))
 	if err != nil {
 		return a.fail(exitProject, "write", err)
 	}

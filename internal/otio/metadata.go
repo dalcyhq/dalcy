@@ -6,10 +6,22 @@ import (
 	"github.com/dalcyhq/dalcy/internal/project"
 )
 
+// part says which half of a clip an OTIO clip stands for: its picture, or its sound.
+type part int
+
+const (
+	picture part = iota
+	sound
+)
+
 // clipMetadata returns what dalcy keeps of a clip under metadata.dalcy, and the names of the settings among it that
-// OTIO could carry only as effects and that the export therefore leaves unexpressed.
-func (b *builder) clipMetadata(c *project.PlacedClip) (map[string]any, []string) {
+// OTIO could carry only as effects and that the export therefore leaves unexpressed. A picture clip keeps the picture
+// settings and, when the clip plays no sound, the sound settings too; a sound clip keeps the sound settings.
+func (b *builder) clipMetadata(c *project.PlacedClip, p part) (map[string]any, []string) {
 	m := map[string]any{"kind": string(c.Kind)}
+	if p == sound {
+		m["sound"] = true
+	}
 	var kept []string
 	set := func(name string, v any) {
 		m[name] = v
@@ -28,7 +40,8 @@ func (b *builder) clipMetadata(c *project.PlacedClip) (map[string]any, []string)
 		}
 		set("speed", speed)
 	}
-	if len(c.Volume) > 0 {
+	pic, snd := p == picture, p == sound || !c.Audio
+	if snd && len(c.Volume) > 0 {
 		set("volume_db", c.Volume)
 	}
 	var effects []map[string]any
@@ -36,22 +49,30 @@ func (b *builder) clipMetadata(c *project.PlacedClip) (map[string]any, []string)
 		params["effect"] = name
 		effects = append(effects, params)
 	}
-	// The parsed settings are written as they are, so that no field can be left out.
-	for _, g := range c.Grades {
-		add(gradeName(g), map[string]any{"grade": g})
-	}
-	if c.Transformed() {
-		add("transform", map[string]any{"x": c.X, "y": c.Y, "scale": c.Scale, "rotate": c.Rotate})
-	}
-	if c.Key != nil {
-		name := "chroma_key"
-		if c.Key.Luma {
-			name = "luma_key"
+	if pic {
+		// The parsed settings are written as they are, so that no field can be left out.
+		for _, g := range c.Grades {
+			add(gradeName(g), map[string]any{"grade": g})
 		}
-		add(name, map[string]any{"key": c.Key})
-	}
-	if len(c.Opacity) > 0 {
-		add("opacity", map[string]any{"value": c.Opacity})
+		if c.Transformed() {
+			add("transform", map[string]any{"x": c.X, "y": c.Y, "scale": c.Scale, "rotate": c.Rotate})
+		}
+		if c.Key != nil {
+			add("chroma_key", map[string]any{"key": c.Key})
+		}
+		if c.Key != nil {
+			name := "chroma_key"
+			if c.Key.Luma {
+				name = "luma_key"
+			}
+			add(name, map[string]any{"key": c.Key})
+		}
+		if len(c.Opacity) > 0 {
+			add("opacity", map[string]any{"value": c.Opacity})
+		}
+		if s := c.Stabilize; s != nil {
+			add("stabilize", map[string]any{"settings": s})
+		}
 	}
 	if c.FadeIn > 0 {
 		add("fade_in", map[string]any{"frames": c.FadeIn})
@@ -59,14 +80,13 @@ func (b *builder) clipMetadata(c *project.PlacedClip) (map[string]any, []string)
 	if c.FadeOut > 0 {
 		add("fade_out", map[string]any{"frames": c.FadeOut})
 	}
-	for _, e := range c.EQ {
-		add("audio_eq", map[string]any{"band": e})
-	}
-	if c.Denoise > 0 {
-		add("denoise", map[string]any{"strength": c.Denoise, "floor_db": c.DenoiseFloor})
-	}
-	if s := c.Stabilize; s != nil {
-		add("stabilize", map[string]any{"settings": s})
+	if snd {
+		for _, e := range c.EQ {
+			add("audio_eq", map[string]any{"band": e})
+		}
+		if c.Denoise > 0 {
+			add("denoise", map[string]any{"strength": c.Denoise, "floor_db": c.DenoiseFloor})
+		}
 	}
 	if len(effects) > 0 {
 		m["effects"] = effects
@@ -80,6 +100,27 @@ func (b *builder) clipMetadata(c *project.PlacedClip) (map[string]any, []string)
 		}
 	}
 	return m, kept
+}
+
+// ops returns the project's ops as they were written, for metadata.dalcy.ops. A layer's frames are those of the
+// program at its step, before the later cuts. Each layer adds a warning, since OTIO has no color change to carry it.
+func (b *builder) ops() []map[string]any {
+	var out []map[string]any
+	for _, s := range b.tl.Steps {
+		if s.Layer == nil {
+			out = append(out, map[string]any{"op": "range.cut", "from": s.From, "to": s.To})
+			continue
+		}
+		l := s.Layer
+		op := map[string]any{"op": "layer.add", "id": l.ID, "from": s.From, "to": s.To}
+		if !l.Rect.Empty() {
+			op["rect"] = map[string]int{"x": l.Rect.Min.X, "y": l.Rect.Min.Y, "w": l.Rect.Dx(), "h": l.Rect.Dy()}
+		}
+		op["effects"] = l.Effects
+		out = append(out, op)
+		b.warn("layer %s: its effects are kept in metadata.dalcy.ops, not as OTIO effects", l.ID)
+	}
+	return out
 }
 
 func gradeName(g project.Grade) string {
