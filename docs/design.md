@@ -155,6 +155,12 @@ tracks:
   placement, transitions, effects and keyframes use that length. Linked sound plays at the same speed, and its pitch
   follows the speed. A clip's speed is part of the program before any op, so a `layer.add` and a `range.cut` count the retimed
   frames and each frame keeps its source identity. An image, color or text clip takes no `speed`.
+- **Speed ramps.** `speed` may also be a list of keys `{at, value, ease}`, with `at` in output time from the clip's
+  start and `ease` `linear` (default) or `hold`. The speed goes in a straight line from one key's value to the next, or
+  stays at the earlier value until the next key for `hold`; before the first key and after the last it is that key's
+  value. Output frame j shows the last source frame that has started by j, which is source frame floor(P(j)) where P is
+  the integral of the speed over the output frames. The clip lasts until the frame after the range would start. Keys may
+  lie past the clip's end; they are not used. A key list with one key is a constant speed.
 - **Transitions.** `transition` on a clip blends it with the previous clip on the same track over `length`. The
   clip starts `length` earlier, so the track gets `length` shorter; later unpinned clips move earlier too. This is
   what ffmpeg's `xfade` and `acrossfade` do. `kind` is `dissolve` (a crossfade), `wipeleft`, `wiperight`,
@@ -488,6 +494,12 @@ inputs and fails some renders on the pinned FFmpeg) is a later task. The sound e
 count samples of the retimed clip. `verify` does not compare a retimed clip's sound with the source at equal times, so
 it gives no silence warning for it. A word that a caption takes from the clip's media is kept only where it starts
 before the source out point, even when the rounded-up last frame of the clip lasts past it.
+
+A ramp gives source frame k the slot `T0 + 2*(k-S0)/(A+sqrt(A*A+2*(B-A)*(k-S0)/L))` of the ramp piece that holds k
+(`A` to `B` is the piece's speed over `L` frames, `T0` its first output frame and `S0` the source position there). The
+project loader and the graph use the same operations in the same order, so both round every frame alike. A ramp's sound is built in
+groups of 6 output frames, each with the exact source samples its frames cover, resampled at that group's constant ratio and
+joined, so its pitch steps with the speed.
 
 ### Sound effects
 

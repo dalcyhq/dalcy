@@ -511,7 +511,11 @@ func (g *graph) audioPiece(p piece, label string) {
 	if c.Retime != nil {
 		// The clip's whole source range is played at its speed first, and what follows counts samples of the clip.
 		total := at(c.End()) - at(c.Start)
-		fmt.Fprintf(g, "%s,", retimeSound(tl.AudioRate, float64(c.Retime.P)/float64(c.Retime.Q), base, at(c.Out), total))
+		if c.Retime.P > 0 {
+			fmt.Fprintf(g, "%s,", retimeSound(tl.AudioRate, float64(c.Retime.P)/float64(c.Retime.Q), base, at(c.Out), total))
+		} else {
+			g.rampSound(c, label, base)
+		}
 		base = 0
 		start = at(p.from) - at(c.Start)
 	}

@@ -564,7 +564,7 @@ func (r *resolver) sourceRange(tl *Timeline, kind string, p fieldPath, c Clip, p
 		return false
 	}
 	pc.Audio = pc.Info.Audio != nil && (c.Audio == nil || *c.Audio)
-	if c.Speed != nil && !r.speed(p.child("speed"), c.Speed, pc) {
+	if c.Speed != nil && !r.speed(tl, p.child("speed"), c.Speed, pc) {
 		return false
 	}
 	switch {

@@ -47,13 +47,17 @@ func (r *resolver) resolveCaptions(tl *Timeline) {
 // the span.
 func (tl *Timeline) ProgramSpan(c *PlacedClip, from, to float64) (start, end, room float64, ok bool) {
 	fps := float64(tl.FPS)
-	scale := 1.0
-	if c.Retime != nil {
-		scale = float64(c.Retime.Q) / float64(c.Retime.P)
+	// where is the program frame, as a fraction, that plays a time of the media file.
+	where := func(file float64) float64 { return (file-c.SoundOffset)*fps - float64(c.In) }
+	if rt := c.Retime; rt != nil {
+		where = func(file float64) float64 { return rt.Pos((file-c.SoundOffset)*fps - float64(c.In)) }
 	}
-	base := func(file float64) float64 { return float64(c.Start) + ((file-c.SoundOffset)*fps-float64(c.In))*scale }
+	base := func(file float64) float64 { return float64(c.Start) + where(file) }
 	// The clip's last frame may last past the source's out point, which a retimed clip rounds up to; nothing after it plays.
-	played := math.Min(float64(c.End()), float64(c.Start)+float64(c.Out-c.In)*scale)
+	played := float64(c.End())
+	if rt := c.Retime; rt != nil {
+		played = math.Min(played, float64(c.Start)+rt.Pos(float64(c.Out-c.In)))
+	}
 	lo, hi := math.Max(base(from), float64(c.Start)), math.Min(base(to), played)
 	// Spans with a length meet the kept parts in half-open intervals, so one that only touches a part's end is out.
 	point := to <= from

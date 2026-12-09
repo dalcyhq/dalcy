@@ -110,7 +110,10 @@ func (a *app) check(ctx context.Context) int {
 				}
 				var speed string
 				if c.Retime != nil {
-					speed = fmt.Sprintf("%d/%d", c.Retime.P, c.Retime.Q)
+					speed = "ramp"
+					if c.Retime.P > 0 {
+						speed = fmt.Sprintf("%d/%d", c.Retime.P, c.Retime.Q)
+					}
 				}
 				res.Clips = append(res.Clips, checkClip{Speed: speed,
 					Track: i, ID: c.ID, Path: c.Path, Kind: string(c.Kind), Media: c.Media, Volume: volume,
