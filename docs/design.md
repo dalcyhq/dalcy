@@ -201,6 +201,25 @@ moves it from there. `style` takes `font` (a fontconfig name such as `DejaVu San
 `black`). Fontconfig replaces a name it does not know with another font without an error, so `check` cannot catch a
 misspelled name; a font file is checked.
 
+`style` also takes an outline, a shadow, a box and a placement. All are optional, and a title that sets none of them is
+drawn exactly as before.
+
+```yaml
+style:
+  outline: {width: 4, color: black}          # pixels, 1 to 50; the color defaults to black
+  shadow: {x: 3, y: 3, color: "#000000A0"}   # offset in pixels, -50 to 50, not both 0
+  box: {color: "#000000A0", padding: 16}     # padding in pixels, 0 to 200, 12 if unset
+  position: bottom-left                      # top, middle or bottom; then left, center or right
+  margin: 48                                 # pixels from the edge, 0 to 1000
+```
+
+Their colors take `#RRGGBB`, `#RRGGBBAA` (alpha last), `white` or `black`. The shadow is a hard copy of the letters
+without blur, and the box is one rectangle around all lines, with square corners. `margin` is the gap between the
+picture edge and the outermost thing drawn on that edge, so the compiler adds the outline, the box padding and the
+shadow offset towards the edge. `position` also aligns the lines of a multi-line title to the left, center or right.
+A grade colors the outline, shadow and box with the letters. `check` warns when the margin and decoration take more
+than a third of the picture's short side.
+
 ### Ops
 
 `ops` is an ordered list of edits to the program the tracks compose. Each applies to the picture and sound the one
