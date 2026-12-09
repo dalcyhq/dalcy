@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/dalcyhq/dalcy/internal/compile"
+	"github.com/dalcyhq/dalcy/internal/ffmpeg"
 	"github.com/dalcyhq/dalcy/internal/inspect"
 	"github.com/dalcyhq/dalcy/internal/project"
 )
@@ -117,6 +118,10 @@ func soundText() (string, error) {
 		inspect.SoundTopMin, inspect.SoundTopMax), nil
 }
 
+// smoothMeasuredMs is the time for one interpolated output frame at 960x540, measured on a 2 s source at speed 0.25
+// (192 output frames in 16.4 s, CPUQuota 200%), rounded.
+const smoothMeasuredMs = 85
+
 // schemaText lists every field the project file takes. It reads the yaml tags of project.File, because the tags are
 // the field list the loader accepts and no other table holds it; reflect is the only way to walk them.
 func schemaText() (string, error) {
@@ -170,6 +175,42 @@ func schemaText() (string, error) {
 		project.MinSharpenAmount, float64(project.MaxSharpenAmount), project.MinSharpenSize, project.MaxSharpenSize,
 		project.DefaultSharpSize,
 		compile.FocusFilter(project.Grade{Sharpen: &project.Sharpen{Amount: 1, Size: project.DefaultSharpSize}}, 0))
+	fmt.Fprintf(&b, "\n`smooth: true` on a media clip fills the frames a slowed clip would repeat with frames the interpolator "+
+		"makes from the two source frames around them, so a slow motion moves instead of stepping. `check` and the render "+
+		"refuse it unless every one of these holds:\n")
+	for _, rule := range project.SmoothRules {
+		fmt.Fprintf(&b, "- %s: %s\n", rule.Name, rule.Limit)
+	}
+	fmt.Fprintf(&b, "\nThe picture's fitted size is measured by one scale of the file's first frame with the render's own filter, so "+
+		"a source with a pixel aspect ratio or a rotation is measured as it is rendered. That is the size of every frame only "+
+		"if the picture never changes: when one of the five measured members in the list below changes between frames of a "+
+		"file, FFmpeg rebuilds its filters and counts frames again. A change of pixel aspect ratio did not lose frames in an "+
+		"earlier run, and is compared anyway. In runs on real MP4 files whose frames changed at frame 48, a smooth clip ending "+
+		"at frame 48 came out 81 frames for 80, a clip across the change rendered 50 of 96 frames, and a clip from the change "+
+		"on rendered 0 of 48 (5 of 48 for the range change, which starts 2 frames early), the same for every measured member "+
+		"below, and a plain clip behaves the same way. So `smooth` decodes every frame of the file, which is why the file may "+
+		"have at most %d frames, compares every member below on every frame, and refuses the clip at the first change of any "+
+		"of them that comes before %d frames past the clip's end. A change after that leaves the clip right in the runs. "+
+		"The members, from FFmpeg's input-change check in fftools/ffmpeg_filter.c (`send_frame`: format, size, color space, "+
+		"color range, chroma location, display matrix) and the rest of what a frame carries:\n", project.MaxSmoothScan, project.SmoothChangeMargin)
+	for _, m := range ffmpeg.PictureMembers {
+		how := "measured: a run changed it and the render lost frames"
+		if !m.Measured {
+			how = "refused as a precaution, not measured: no run lost frames from a change of it"
+		}
+		fmt.Fprintf(&b, "- %s: %s\n", m.Name, how)
+	}
+	fmt.Fprintf(&b, "\nThe filter is `%s`. It detects a cut "+
+		"between two source frames by frame difference, at the `scd_threshold` in that text. In a run on a clip with a hard "+
+		"cut at speed 0.5, the frame made between the last frame of one shot and the first of the next repeated the last "+
+		"frame of the first shot; with detection off it was a blend of the two shots. A cut under the threshold is blended. "+
+		"Time grows with output frames: one interpolated frame is made for every output frame, so a second of output is the "+
+		"timeline's `fps` frames. On a 960x540 test clip each took about %d ms with 2 CPUs, and the cost scales with the "+
+		"picture's pixels. A render that starts inside the clip, as `--chunks` does, makes the same frames as the whole "+
+		"render. Interpolation guesses: in a frame of a test clip made this way, moving numerals were smeared and small fast "+
+		"squares showed double edges. Fast motion and anything covered or uncovered between two source frames give such "+
+		"artifacts. dalcy makes no promise of quality and `verify` does not measure it: look at a sheet or a still.\n",
+		compile.SmoothFilter(24), smoothMeasuredMs)
 	b.WriteString("\nA `compress` value is a number in this range, in dB for `threshold` and `makeup` and in ms for `attack` and " +
 		"`release`. A clip's effect and a track's `compress` field take the same values:")
 	var limits []string

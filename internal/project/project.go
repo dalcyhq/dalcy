@@ -156,6 +156,8 @@ type Clip struct {
 	// Seek lets dalcy open the clip's file near the clip's start instead of decoding it from the first frame, when a
 	// check shows the same frames. It is for a source known to have one frame format and constant rate from its start.
 	Seek bool `yaml:"seek"`
+	// Smooth shows a slowed clip with interpolated frames between the source's, for a constant speed from 0.25 up to 1.
+	Smooth bool `yaml:"smooth"`
 	// Length and Color describe image and color clips.
 	Length string `yaml:"length"`
 	Color  string `yaml:"color"`
