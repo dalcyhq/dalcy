@@ -11,6 +11,20 @@ import (
 // programPicture puts the window's frames of the program on the pad named label: the picture the tracks compose, with
 // each op applied in order to the result of the one before it.
 func (g *graph) programPicture(w Window, label string) {
+	c := g.tl.Captions
+	if c == nil {
+		g.programBase(w, label)
+		return
+	}
+	// The captions are timed in the program, so the window's frames are shifted back to their program time first.
+	g.programBase(w, label+"_c")
+	rgb := strings.TrimPrefix(c.Color, "#")
+	g.chain("[%s_c]setpts=PTS+%d/%d/TB,subtitles=filename=%s:original_size=%dx%d:force_style='FontSize=%d,"+
+		"MarginV=%d,Outline=2,PrimaryColour=&H%s%s%s&',setpts=PTS-STARTPTS[%s]", label, w.From, g.tl.FPS, escape(c.File),
+		g.tl.Width, g.tl.Height, c.Size, c.Margin, rgb[4:], rgb[2:4], rgb[:2], label)
+}
+
+func (g *graph) programBase(w Window, label string) {
 	tl := g.tl
 	if len(tl.Steps) == 0 {
 		g.picture(w, label)

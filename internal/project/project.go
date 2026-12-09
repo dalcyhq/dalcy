@@ -27,6 +27,17 @@ type File struct {
 	Tracks []Track           `yaml:"tracks"`
 	// Ops are edits applied in order to the program the tracks compose.
 	Ops []Op `yaml:"ops"`
+	// Captions burns the subtitles of an SRT file into the picture.
+	Captions *Captions `yaml:"captions"`
+}
+
+// Captions names the SRT file to burn in and how it looks. Size is in pixels of the output picture and Margin is the
+// distance of the text from the bottom edge.
+type Captions struct {
+	File   string `yaml:"file"`
+	Size   int    `yaml:"size"`
+	Color  string `yaml:"color"`
+	Margin int    `yaml:"margin"`
 }
 
 // Op is one edit as written. `range.cut` takes From and To; `layer.add` takes the other fields too.

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/dalcyhq/dalcy/internal/compile"
 	"github.com/dalcyhq/dalcy/internal/ffmpeg"
@@ -87,4 +88,54 @@ func (a *app) understand(ctx context.Context, command, file string) int {
 	}
 	t.File = file
 	return a.emit(t)
+}
+
+// captions writes an SRT file from the transcripts of the media the timeline plays, at program time.
+func (a *app) captions(ctx context.Context) int {
+	tools, tl, _, code := a.load(ctx)
+	if tl == nil {
+		return code
+	}
+	model := a.model
+	if model == "" {
+		model = os.Getenv("DALCY_WHISPER_MODEL")
+	}
+	if model == "" {
+		return a.fail(exitProject, "usage", fmt.Errorf("captions needs a whisper model: pass --model or set DALCY_WHISPER_MODEL"))
+	}
+	work, err := filepath.Abs(filepath.Join(a.dir(), a.workDir()))
+	if err == nil {
+		err = os.MkdirAll(work, 0o755)
+	}
+	if err != nil {
+		return a.fail(exitProject, "write", err)
+	}
+	words := map[string][]inspect.Word{}
+	for _, c := range tl.Clips() {
+		if _, done := words[c.File]; done || c.Kind != project.ClipMedia || !c.Audio {
+			continue
+		}
+		abs, err := filepath.Abs(resolve(tl.Dir, c.File))
+		if err != nil {
+			return a.fail(exitProject, project.CodeMediaFile, err)
+		}
+		t, err := inspect.Transcribe(ctx, tools, abs, model, work, compile.EncoderThreads)
+		if err != nil {
+			return a.ffmpegFailed(err)
+		}
+		words[c.File] = t.Words
+	}
+	lines := inspect.CaptionLines(tl, words)
+	out := a.output
+	if out == "" {
+		out = "captions.srt"
+	}
+	var srt strings.Builder
+	if err := inspect.WriteSRT(&srt, lines); err != nil {
+		return a.fail(exitProject, "write", err)
+	}
+	if err := os.WriteFile(resolve(tl.Dir, out), []byte(srt.String()), 0o644); err != nil {
+		return a.fail(exitProject, "write", err)
+	}
+	return a.emit(map[string]any{"file": out, "lines": len(lines)})
 }

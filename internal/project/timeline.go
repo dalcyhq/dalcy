@@ -45,6 +45,8 @@ type Timeline struct {
 	Revision string
 	// Steps are the project's ops, in order. Tracks describe the program before them.
 	Steps []Step
+	// Captions is the caption file to burn in, or nil.
+	Captions *Captions
 }
 
 // ResolvedOutput holds the output settings with defaults filled in. File is relative to Timeline.Dir unless
@@ -232,6 +234,7 @@ func (r *resolver) resolve(path string) *Timeline {
 	if !HasErrors(r.d.out) {
 		r.resolveOps(tl)
 	}
+	r.resolveCaptions(tl)
 	r.checkOutputFile(tl)
 	return tl
 }

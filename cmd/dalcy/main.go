@@ -38,6 +38,7 @@ const usage = `usage:
   dalcy scenes [--threshold N] [-p project] [--json] <file>
   dalcy silence [--noise DB] [--min SECONDS] [-p project] [--json] <file>
   dalcy transcribe [--model FILE] [-p project] [--json] <file>
+  dalcy captions [--model FILE] [-o FILE] [-p project] [--json]
   dalcy edit plan --base REVISION --ops FILE [-p project] [--json]
   dalcy edit apply --plan ID [-p project] [--json]
 
@@ -65,7 +66,7 @@ type app struct {
 	at string
 	// threshold, noise, minSilence and model are the flags of scenes, silence and transcribe.
 	threshold, noise, minSilence float64
-	model                        string
+	model, output                string
 	// base, ops and plan are edit's --base, --ops and --plan; plan also selects the candidate that check, graph,
 	// render, still, sheet and scope read.
 	base, ops, plan string
@@ -119,13 +120,13 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	}
 	command := args[0]
 	switch command {
-	case "probe", "check", "render", "graph", "still", "sheet", "scope", "measure", "verify", "edit", "scenes", "silence", "transcribe":
+	case "probe", "check", "render", "graph", "still", "sheet", "scope", "measure", "verify", "edit", "scenes", "silence", "transcribe", "captions":
 	case "help", "-h", "-help", "--help":
 		fmt.Fprint(stdout, usage)
 		return exitOK
 	default:
 		a.json = wantsJSON(args)
-		return a.fail(exitProject, "usage", fmt.Errorf("unknown command %q; use probe, check, render, graph, still, sheet, scope, measure, verify, edit, scenes, silence or transcribe", command))
+		return a.fail(exitProject, "usage", fmt.Errorf("unknown command %q; use probe, check, render, graph, still, sheet, scope, measure, verify, edit, scenes, silence, transcribe or captions", command))
 	}
 
 	fs := flag.NewFlagSet(command, flag.ContinueOnError)
@@ -146,8 +147,11 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	case "silence":
 		fs.Float64Var(&a.noise, "noise", defaultSilenceNoise, "level in dB below which sound is silent")
 		fs.Float64Var(&a.minSilence, "min", defaultSilenceMin, "shortest silence in seconds")
-	case "transcribe":
+	case "transcribe", "captions":
 		fs.StringVar(&a.model, "model", "", "whisper model file")
+		if command == "captions" {
+			fs.StringVar(&a.output, "o", "", "SRT file to write, relative to the project; default captions.srt")
+		}
 	case "still", "scope":
 		fs.StringVar(&a.at, "at", "", "timeline time")
 	}
@@ -197,6 +201,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return a.sheet(ctx, operands)
 	case "scope":
 		return a.scope(ctx)
+	case "captions":
+		return a.captions(ctx)
 	case "scenes", "silence", "transcribe":
 		return a.understand(ctx, command, operands[0])
 	case "measure":
