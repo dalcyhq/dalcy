@@ -22,11 +22,17 @@ func (p *Plan) Script(ffmpegPath string) string {
 
 // quote makes s one word for a POSIX shell.
 func quote(s string) string {
-	plain := s != "" && strings.IndexFunc(s, func(r rune) bool {
-		return !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || strings.ContainsRune("-_./:+=,", r))
-	}) < 0
-	if plain {
+	if s != "" && strings.IndexFunc(s, needsQuoting) < 0 {
 		return s
 	}
 	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
+}
+
+// needsQuoting reports whether the shell could read r as anything but itself.
+func needsQuoting(r rune) bool {
+	switch {
+	case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9':
+		return false
+	}
+	return !strings.ContainsRune("-_./:+=,", r)
 }

@@ -45,7 +45,8 @@ func (t *Tools) Run(ctx context.Context, dir string, args []string, logPath stri
 	if err != nil {
 		return fmt.Errorf("failed to create ffmpeg log: %w", err)
 	}
-	defer logFile.Close()
+	// A failed close of the log does not change the result of the run.
+	defer func() { _ = logFile.Close() }()
 
 	tail := &tailWriter{max: TailLines}
 	cmd := exec.CommandContext(ctx, t.FFmpeg, args...)

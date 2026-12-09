@@ -304,7 +304,7 @@ Each media clip gets its own ffmpeg input, opened without `-ss`, so decoding sta
 source. The chain converts the source to `output.fps` and then selects frames by number. For a clip with `in: 1s`, `out: 4s` at 24 fps:
 
 ```
-[3:v] fps=24, trim=start_frame=24:end_frame=96, setpts=PTS-STARTPTS,
+[3:v] setpts=PTS-STARTPTS, fps=24, trim=start_frame=24:end_frame=96, setpts=PTS-STARTPTS,
       scale=1920:1080:force_original_aspect_ratio=decrease, pad=1920:1080:-1:-1:black, setsar=1,
       format=yuv420p, <effects> [c3v];
 [3:a] aresample=48000:async=1:first_pts=0, aformat=channel_layouts=stereo, apad=whole_len=192000,
@@ -315,6 +315,10 @@ Source sample 0 is the sound at the time of the first video frame. `first_pts` i
 start of the file in samples, so `aresample` pads or trims sound that starts at another time. `apad` fills sound
 that stops before the clip ends. A clip without sound gets `anullsrc` of the same length. A clip's sample count is
 the difference of the [sample boundaries](layering.md#evaluation-rules) of its first and end timeline frames.
+
+The first `setpts` puts the first picture frame at zero before `fps` rounds timestamps, so a picture that starts
+after the sound selects the same frames. `check` rejects a source that records neither a picture duration nor a
+frame count, such as a typical Matroska file, because it cannot tell whether a cut ends inside the picture.
 
 `start_frame` is `in` times `output.fps`, counted from the first frame of the source. Decoding from the start
 costs time on long sources: a cut 30 minutes into a file decodes those 30 minutes first. Input seeking (`-ss`)

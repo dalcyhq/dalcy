@@ -64,7 +64,8 @@ func Build(tl *project.Timeline, graphFile string) (*Plan, error) {
 // videoChain converts the source to the output rate, selects the clip's frames by number and fits them inside the
 // output size.
 func videoChain(g *strings.Builder, tl *project.Timeline, i int, c *project.PlacedClip) {
-	fmt.Fprintf(g, "[%d:v:0]fps=%d,trim=start_frame=%d:end_frame=%d,setpts=PTS-STARTPTS,", i, tl.FPS, c.In, c.Out)
+	// The first setpts puts the first picture frame at zero before fps rounds timestamps to the output grid.
+	fmt.Fprintf(g, "[%d:v:0]setpts=PTS-STARTPTS,fps=%d,trim=start_frame=%d:end_frame=%d,setpts=PTS-STARTPTS,", i, tl.FPS, c.In, c.Out)
 	fmt.Fprintf(g, "scale=%d:%d:force_original_aspect_ratio=decrease:force_divisible_by=2:reset_sar=1,", tl.Width, tl.Height)
 	fmt.Fprintf(g, "pad=%d:%d:-1:-1:black,setsar=1,format=yuv420p[c%dv];\n", tl.Width, tl.Height, i)
 }

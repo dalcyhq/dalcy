@@ -24,7 +24,7 @@ func testMain(m *testing.M) int {
 		fmt.Fprintln(os.Stderr, err)
 		return 1
 	}
-	defer os.RemoveAll(dir)
+	defer func() { _ = os.RemoveAll(dir) }()
 	dalcy = filepath.Join(dir, "dalcy")
 	if out, err := exec.Command("go", "build", "-o", dalcy, ".").CombinedOutput(); err != nil {
 		fmt.Fprintf(os.Stderr, "failed to build dalcy: %s\n%s", err, out)
@@ -182,30 +182,66 @@ tracks:
 	}
 }
 
-// Source frames count from the first video frame, so the sound that plays under that frame is source sample 0,
-// even when the file's sound starts before its picture.
+// Source frames count from the first video frame, and the sound under that frame is source sample 0, even when the
+// file's sound starts before its picture. 40 ms is one 25 fps frame and less than one 24 fps frame.
 func TestRenderSoundStartsBeforePicture(t *testing.T) {
-	dir := t.TempDir()
-	ffmpegRun(t, "-itsoffset", "0.5", "-f", "lavfi", "-i", barcodeFilter(source{id: 1, fps: 24, seconds: 2}),
-		"-f", "lavfi", "-i", "aevalsrc='gte(t,0.5)*sin(2*PI*1000*t)/8':s=48000:d=2.5",
-		"-map", "0:v", "-map", "1:a", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "128k",
-		filepath.Join(dir, "late.mp4"))
-	writeProject(t, dir, "edit.dalcy.yaml", header+`media: {late: late.mp4}
+	for _, delay := range []string{"0.04", "0.5"} {
+		t.Run(delay+"s", func(t *testing.T) {
+			dir := t.TempDir()
+			ffmpegRun(t, "-itsoffset", delay, "-f", "lavfi", "-i", barcodeFilter(source{id: 1, fps: 25, seconds: 2}),
+				"-f", "lavfi", "-i", "aevalsrc='gte(t,"+delay+")*sin(2*PI*1000*t)/8':s=48000:d=2.5",
+				"-map", "0:v", "-map", "1:a", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "128k",
+				filepath.Join(dir, "late.mp4"))
+			writeProject(t, dir, "edit.dalcy.yaml", header+`media: {late: late.mp4}
 tracks:
   - name: main
     kind: video
     clips:
-      - {media: late, in: 0s, out: 1s}
+      - {media: late, in: 0s, out: 1.5s}
 `)
-	res := runDalcy(t, dir, "render")
-	require.Equal(t, 0, res.code, "stderr: %s", res.stderr)
+			res := runDalcy(t, dir, "render")
+			require.Equal(t, 0, res.code, "stderr: %s", res.stderr)
 
-	got := barcodes(t, filepath.Join(dir, "out.mp4"))
-	require.Len(t, got, 24)
-	require.Equal(t, 4096, got[0], "first output frame")
-	sound := samples(t, filepath.Join(dir, "out.mp4"))
-	for n := 1; n < 23; n++ {
-		requireTone(t, sound, n, 24, 1000, nil)
+			got := barcodes(t, filepath.Join(dir, "out.mp4"))
+			require.Len(t, got, 36)
+			for n := range got {
+				require.Equal(t, 4096+sourceFrame(n), got[n], "output frame %d", n)
+			}
+			sound := samples(t, filepath.Join(dir, "out.mp4"))
+			for n := 1; n < 35; n++ {
+				requireTone(t, sound, n, 24, 1000, nil)
+			}
+		})
+	}
+}
+
+// Sound that runs past the picture must not make a cut past the picture look valid.
+func TestCheckSoundLongerThanPicture(t *testing.T) {
+	dir := t.TempDir()
+	for _, name := range []string{"long.mkv", "long.mp4"} {
+		ffmpegRun(t, "-f", "lavfi", "-i", barcodeFilter(source{id: 1, fps: 25, seconds: 0.4}),
+			"-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000:duration=1",
+			"-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", filepath.Join(dir, name))
+	}
+	// Matroska records no picture length, so no cut can be checked; MP4 records it.
+	for name, code := range map[string]string{"long.mkv": "unknown_length", "long.mp4": "range"} {
+		writeProject(t, dir, "edit.dalcy.yaml", header+`media: {a: `+name+`}
+tracks:
+  - name: main
+    kind: video
+    clips:
+      - {media: a, in: 0s, out: 24f}
+`)
+		res := runDalcy(t, dir, "check", "--json")
+		require.Equal(t, 1, res.code, "%s: %s", name, res.stderr)
+		var out struct {
+			Diagnostics []struct {
+				Code string `json:"code"`
+			} `json:"diagnostics"`
+		}
+		require.NoError(t, json.Unmarshal(res.stderr, &out))
+		require.Len(t, out.Diagnostics, 1, name)
+		require.Equal(t, code, out.Diagnostics[0].Code, name)
 	}
 }
 

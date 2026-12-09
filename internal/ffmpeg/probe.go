@@ -35,7 +35,8 @@ type VideoStream struct {
 	RateNum int `json:"rate_num"`
 	RateDen int `json:"rate_den"`
 	// Frames is the frame count stored in the container, or 0 when the container does not record one.
-	Frames   int     `json:"frames,omitempty"`
+	Frames int `json:"frames,omitempty"`
+	// Duration is the stream's own duration in seconds, or 0 when the file does not record one.
 	Duration float64 `json:"duration_s"`
 	// StartTime is the timestamp of the first frame, in seconds.
 	StartTime float64 `json:"start_s,omitempty"`
@@ -59,7 +60,8 @@ func (v *VideoStream) FrameRate() float64 {
 }
 
 // Seconds returns the length of the video stream: the stored frame count divided by the frame rate when both are
-// known, otherwise the stream duration.
+// known, otherwise the stream duration. It is zero when the file records neither; the container duration is no
+// substitute, because it also covers sound that runs past the picture.
 func (v *VideoStream) Seconds() float64 {
 	if v.Frames > 0 && v.RateNum > 0 && v.RateDen > 0 {
 		return float64(v.Frames) * float64(v.RateDen) / float64(v.RateNum)
@@ -194,9 +196,6 @@ func parseProbe(path string, b []byte) (*MediaInfo, error) {
 				Codec: s.CodecName, Width: s.Width, Height: s.Height,
 				RateNum: num, RateDen: den, Frames: frames, Duration: parseFloat(s.Duration),
 				StartTime: parseFloat(s.StartTime),
-			}
-			if info.Video.Duration == 0 {
-				info.Video.Duration = info.Duration
 			}
 		case "audio":
 			if info.Audio != nil {
