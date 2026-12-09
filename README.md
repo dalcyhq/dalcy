@@ -89,5 +89,5 @@ go run ./cmd/dalcy render -p examples/ja/edit.dalcy.yaml
 
 ## License
 
-dalcy is source-available under the [PolyForm Noncommercial License 1.0.0](LICENSE).
+dalcy is source-available under the [PolyForm Noncommercial License 1.0.0](https://dalcyhq.github.io/credits.html#license).
 Commercial use that the license does not permit needs a separate license from the author.
