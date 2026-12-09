@@ -101,7 +101,7 @@ func (a *app) inspectRender(ctx context.Context, tools *ffmpeg.Tools, tl *projec
 		return report, exitOK
 	}
 	stem := strings.TrimSuffix(res.Output, filepath.Ext(res.Output))
-	res.VerifyReport, res.Sheet = stem+".verify.json", stem+".sheet.png"
+	res.VerifyReport, res.Sheet = stem+verifyReportExt, stem+sheetExt
 	b, err := json.MarshalIndent(report, "", "  ")
 	if err == nil {
 		err = os.WriteFile(res.VerifyReport, append(b, '\n'), 0o644)

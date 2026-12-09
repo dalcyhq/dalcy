@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/dalcyhq/dalcy/internal/compile"
@@ -16,6 +17,29 @@ import (
 
 // workDir is the directory beside the project file that holds dalcy's working files.
 const workDir = ".dalcy"
+
+// The files `render --report` writes. The report and the sheet take the output's name without its extension.
+const (
+	verifyReportExt = ".verify.json"
+	sheetExt        = ".sheet.png"
+	scriptFile      = "render.sh"
+)
+
+// reportFiles lists the files `render --report` writes, for the flag text and the guide.
+var reportFiles = []struct{ name, what string }{
+	{"<out>" + verifyReportExt, "the verify report"},
+	{"<out>" + sheetExt, "the contact sheet of the rendered file"},
+	{workDir + "/" + scriptFile, "the ffmpeg command that repeats the render"},
+}
+
+// reportFileList returns the names of reportFiles, such as "a, b and c".
+func reportFileList() string {
+	names := make([]string, len(reportFiles))
+	for i, f := range reportFiles {
+		names[i] = f.name
+	}
+	return strings.Join(names[:len(names)-1], ", ") + " and " + names[len(names)-1]
+}
 
 type checkClip struct {
 	Track int    `json:"track"`
@@ -196,7 +220,7 @@ func (a *app) render(ctx context.Context) int {
 	// ffmpeg runs in the project directory, so these names are relative to it.
 	graphName := filepath.Join(a.workDir(), "graph.txt")
 	logName := filepath.Join(a.workDir(), "ffmpeg.log")
-	scriptName := filepath.Join(a.workDir(), "render.sh")
+	scriptName := filepath.Join(a.workDir(), scriptFile)
 	full := true
 	// A plan's full render goes beside its candidate, not over the project's own output.
 	opts.Output = a.fullOutput(tl)

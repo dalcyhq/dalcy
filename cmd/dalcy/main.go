@@ -299,7 +299,7 @@ func (a *app) newFlags(command string) *flag.FlagSet {
 		fs.BoolVar(&a.draft, "draft", false, "480p with a fast preset")
 		fs.IntVar(&a.chunks, "chunks", 0, "render the picture in N parts and join them")
 		fs.IntVar(&a.jobs, "jobs", 1, "parts rendered at once with --chunks")
-		fs.BoolVar(&a.withReport, "report", false, "also write <out>.verify.json, <out>.sheet.png and .dalcy/render.sh")
+		fs.BoolVar(&a.withReport, "report", false, "also write "+reportFileList())
 	case "scenes":
 		fs.Float64Var(&a.threshold, "threshold", defaultSceneThreshold, "scdet score of a cut")
 	case "silence":
