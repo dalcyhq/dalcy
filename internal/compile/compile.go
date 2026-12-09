@@ -420,10 +420,11 @@ func (g *graph) audioRun(r run, label string) string {
 }
 
 // denoiseMax is the noise reduction in dB of a denoise strength of 1, and afftdnDelayDiv gives afftdn's delay in
-// samples as the sample rate divided by it (25 ms; measured with an impulse at 16, 44.1, 48 and 96 kHz).
+// samples as twice the sample rate divided by it (25 ms; measured with an impulse at 11.025 to 96 kHz, where
+// 2*(rate/80) is exact and rate/40 is a sample too many at some rates).
 const (
 	denoiseMax     = 40
-	afftdnDelayDiv = 40
+	afftdnDelayDiv = 80
 )
 
 // volumeBlock is the most samples that share one level of a keyed volume.
@@ -460,7 +461,7 @@ func (g *graph) audioPiece(p piece, label string) {
 	if c.Denoise > 0 {
 		// afftdn delays the sound by delay samples. The sound is padded by as many so that the filter has put out every
 		// sample, and the delay is cut off again, before anything counts samples from the start.
-		delay := tl.AudioRate / afftdnDelayDiv
+		delay := 2 * (tl.AudioRate / afftdnDelayDiv)
 		fmt.Fprintf(g, "apad=whole_len=%d,afftdn=nr=%g:nf=%g,atrim=start_sample=%d,asetpts=PTS-STARTPTS,",
 			start+length+int64(delay), c.Denoise*denoiseMax, c.DenoiseFloor, delay)
 	}
