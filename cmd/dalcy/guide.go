@@ -384,10 +384,17 @@ func codecsText() (string, error) {
 		fmt.Fprintf(&b, "- With `%s` sound, `--chunks` joins into %s (temporary sound file `%s`).\n", c.Name, backticked(exts), c.ChunkSound)
 	}
 	dnxhr, _ := project.LookupVideo("dnxhr")
-	fmt.Fprintf(&b, "\nA render with an edit or archive codec (%s) is refused when the project loads if its estimated file passes %s: "+
-		"each frame at the larger of the profile's least frame size and its largest size per pixel (measured from noise, so real "+
-		"footage is smaller), plus %d bytes for the container, and %d more for dnxhr, which rounds a frame up to 4096 bytes; plus the sound. Measured with %s. Only the profiles listed here were measured.\n",
-		strings.Join(project.EditCodecNames(), ", "), gibibytes(project.MaxEditFileBytes), project.FrameOverheadBytes, dnxhr.FrameSlack, project.EditMeasured)
+	aac, _ := project.LookupAudio("aac")
+	opus, _ := project.LookupAudio("opus")
+	fmt.Fprintf(&b, "\nA render with an edit or archive codec (%s) is refused when the project loads if an upper bound of its size passes %s. "+
+		"The bound is not a prediction; real files are smaller. It is %d times each frame's size, taken as the larger of the profile's "+
+		"least frame size and its largest size per pixel (both the worst measured from noise and a solid color), plus %d bytes a "+
+		"frame for the container and %d more for dnxhr, which rounds a frame up to 4096 bytes; plus the sound: PCM at its sample "+
+		"size plus %d%%, AAC at %d times %d kb/s a channel and Opus at %d times %d kb/s a channel (the most each encoder wrote); plus "+
+		"%d bytes for the file. Measured with %s. Only the profiles listed here were measured.\n",
+		strings.Join(project.EditCodecNames(), ", "), gibibytes(project.MaxEditFileBytes), project.EstimateSafety,
+		project.FrameOverheadBytes, dnxhr.FrameSlack, project.PCMOverheadPermille/10, project.EstimateSafety, aac.MaxKbpsPerChannel,
+		project.EstimateSafety, opus.MaxKbpsPerChannel, project.FileOverheadBytes, project.EditMeasured)
 	fmt.Fprintf(&b, "\nAny other extension takes only `%s` with `%s`.\n", project.DefaultVideoCodec, project.DefaultAudioCodec)
 	return b.String(), nil
 }

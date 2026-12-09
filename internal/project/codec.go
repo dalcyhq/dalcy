@@ -225,7 +225,7 @@ const EditMeasured = "an ffmpeg testsrc2 picture (1280x720, 25 fps, 0.4 s) with 
 	"the frame sizes from noise in every plane and from a solid color over 5 to 15 sizes per profile, from the smallest picture to 1920x1080; " +
 	"the smallest DNxHR picture from a sweep of 17 sizes"
 
-// MaxEditFileBytes is the largest file an edit or archive codec may be estimated to write. A project over it is
+// MaxEditFileBytes is the largest size bound (EditFileBytes) a render with an edit or archive codec may have. A project over it is
 // refused when it loads, before ffmpeg runs.
 const MaxEditFileBytes uint64 = 64 << 30
 
@@ -244,15 +244,33 @@ func (c *VideoCodec) FrameBytes(p *VideoProfile, width, height int) uint64 {
 	return addSat(max(p.FrameFloorBytes, addSat(mulSat(pixels, p.MilliBytesPerPixel)/1000, c.FrameSlack)), FrameOverheadBytes)
 }
 
-// EditFileBytes estimates the size of a render with an edit or archive codec: its frames plus the sound at its sample
-// size. It saturates instead of overflowing, and the loader refuses a project whose estimate passes MaxEditFileBytes.
+// The 64 GiB cap compares a safety bound, not a prediction: every term is an upper bound, and the measured ones are
+// multiplied by EstimateSafety.
+const (
+	// EstimateSafety multiplies each measured term: the picture's frame size and the compressed sound's bitrate.
+	EstimateSafety = 2
+	// PCMOverheadPermille is what a container adds to PCM sound, in thousandths of the samples' size.
+	PCMOverheadPermille = 20
+)
+
+// EditFileBytes bounds the size of a render with an edit or archive codec from above: EstimateSafety times each frame's
+// size (FrameBytes), the sound (PCM at its exact sample size plus PCMOverheadPermille, AAC and Opus at EstimateSafety
+// times the most per channel the encoder wrote), and FileOverheadBytes. It saturates instead of overflowing, and the
+// loader refuses a project whose bound passes MaxEditFileBytes.
 func EditFileBytes(c *VideoCodec, p *VideoProfile, ac *AudioCodec, width, height, frames, soundFrames, fps, rate int) uint64 {
-	picture := addSat(mulSat(c.FrameBytes(p, width, height), uint64(frames)), FileOverheadBytes)
+	picture := mulSat(mulSat(c.FrameBytes(p, width, height), uint64(frames)), EstimateSafety)
+	total := addSat(picture, FileOverheadBytes)
 	if fps <= 0 {
-		return picture
+		return total
 	}
-	sound := mulSat(mulSat(uint64(soundFrames), uint64(rate)), uint64(MixChannels*ac.SampleBytes)) / uint64(fps)
-	return addSat(picture, sound)
+	var perSecond uint64
+	if ac.Lossless() {
+		samples := mulSat(uint64(rate), uint64(MixChannels*ac.SampleBytes))
+		perSecond = addSat(samples, samples*PCMOverheadPermille/1000)
+	} else {
+		perSecond = uint64(ac.MaxKbpsPerChannel) * 1000 / 8 * MixChannels * EstimateSafety
+	}
+	return addSat(total, mulSat(uint64(soundFrames), perSecond)/uint64(fps))
 }
 
 func mulSat(a, b uint64) uint64 {
@@ -291,6 +309,9 @@ type AudioCodec struct {
 	// chunked render. The M4A muxer writes only AAC, so the other codecs go to Matroska audio.
 	ChunkSound string
 	ChunkJoins []string
+	// MaxKbpsPerChannel is the most kilobits a second per channel the encoder wrote at any accepted rate and bitrate
+	// (stereo white noise, asked for more than it writes), for a codec with a bitrate; the size bound uses it.
+	MaxKbpsPerChannel int
 	// SampleBytes is the size of one sample of one channel for a codec without a bitrate, and 0 for a codec with one.
 	SampleBytes int
 }
@@ -333,10 +354,10 @@ func AudioCodecsAt(rate int) []string {
 // lowest `audio_rate`. An Opus file always plays at 48000 Hz whatever rate it was encoded from, so Opus takes only
 // 48000.
 var AudioCodecs = []AudioCodec{
-	{Name: "aac", Encoder: "aac", ProbeName: "aac", DefaultBitrate: "192k", ChunkSound: ".m4a", ChunkJoins: []string{"mp4", "mov"},
+	{Name: "aac", Encoder: "aac", ProbeName: "aac", DefaultBitrate: "192k", MaxKbpsPerChannel: 525, ChunkSound: ".m4a", ChunkJoins: []string{"mp4", "mov"},
 		Rates:   []int{8000, 11025, 12000, 16000, 22050, 24000, 32000, 44100, 48000, 64000, 88200, 96000},
 		Layouts: []string{MixLayout}},
-	{Name: "opus", Encoder: "libopus", ProbeName: "opus", DefaultBitrate: "128k", Rates: []int{48000}, ChunkSound: ".mka", ChunkJoins: []string{"mp4"},
+	{Name: "opus", Encoder: "libopus", ProbeName: "opus", DefaultBitrate: "128k", MaxKbpsPerChannel: 224, Rates: []int{48000}, ChunkSound: ".mka", ChunkJoins: []string{"mp4"},
 		Layouts: []string{MixLayout}},
 	{Name: "pcm16", Encoder: "pcm_s16le", ProbeName: "pcm_s16le", Rates: pcmRates, Layouts: []string{MixLayout}, SampleBytes: 2, ChunkSound: ".mka", ChunkJoins: pcmJoins},
 	{Name: "pcm24", Encoder: "pcm_s24le", ProbeName: "pcm_s24le", Rates: pcmRates, Layouts: []string{MixLayout}, SampleBytes: 3, ChunkSound: ".mka", ChunkJoins: pcmJoins},

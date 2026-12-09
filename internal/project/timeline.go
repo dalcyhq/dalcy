@@ -542,7 +542,7 @@ func EditCodecNames() []string {
 	return names
 }
 
-// checkEditSize refuses a render of an edit or archive codec whose estimated file passes MaxEditFileBytes. It runs
+// checkEditSize refuses a render of an edit or archive codec whose size bound (EditFileBytes) passes MaxEditFileBytes. It runs
 // once the timeline's length is known.
 func (r *resolver) checkEditSize(tl *Timeline) {
 	vc, _ := LookupVideo(tl.Output.VideoCodec)
@@ -557,8 +557,8 @@ func (r *resolver) checkEditSize(tl *Timeline) {
 	est := EditFileBytes(vc, p, ac, tl.Width, tl.Height, tl.Frames(), tl.SoundFrames(), tl.FPS, tl.AudioRate)
 	if est > MaxEditFileBytes {
 		r.d.errorf(CodeInvalid, fieldPath{"output"}.child("video").child("profile"),
-			"%s %s at %dx%d for %d frames would write about %s, over the limit of %s; use a shorter timeline, a smaller size or a lower profile",
-			vc.Name, p.Name, tl.Width, tl.Height, tl.Frames(), byteSize(est), byteSize(MaxEditFileBytes))
+			"%s %s at %dx%d for %d frames with %s sound has a size bound of %s, over the limit of %s; use a shorter timeline, a smaller size or a lower profile",
+			vc.Name, p.Name, tl.Width, tl.Height, tl.Frames(), ac.Name, byteSize(est), byteSize(MaxEditFileBytes))
 	}
 }
 

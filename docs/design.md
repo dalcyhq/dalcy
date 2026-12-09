@@ -627,10 +627,13 @@ without a message and dnxhd writes no file for a format its profile does not tak
 256x120, so the loader refuses a smaller `output.size`, and `--draft` refuses a draft picture below it. ffprobe reports
 a profile name for ProRes and DNxHR and none for FFV1. FFV1 writes nothing below 4x4 for some pixel formats, so the
 loader refuses a smaller size. Each profile has a worst size per pixel and a least frame size, measured from noise and
-a solid color at sizes from the codec's smallest picture to 1920x1080. A frame is estimated at the larger of the two,
-with the picture padded to whole 16x16 blocks for ProRes and DNxHR, 4096 more bytes for DNxHR (it rounds every frame up
-to a multiple of 4096), and the container's overhead. The loader adds the PCM sound and refuses a project over
-`MaxEditFileBytes` (64 GiB) before ffmpeg runs.
+a solid color at sizes from the codec's smallest picture to 1920x1080. The loader refuses a project whose size bound
+passes `MaxEditFileBytes` (64 GiB) before ffmpeg runs. The bound is an upper limit, not a prediction, and every term is a
+named constant. A frame is the larger of the two measured sizes, with the picture padded to whole 16x16 blocks for ProRes
+and DNxHR, 4096 more bytes for DNxHR (it rounds every frame up to a multiple of 4096), and the container's overhead, all
+times `EstimateSafety` (2). PCM sound is its exact sample size plus 2%. AAC and Opus sound is `EstimateSafety` times the
+most a second per channel the encoder wrote at any accepted rate when asked for more than it writes (525 and 224 kb/s,
+`AudioCodec.MaxKbpsPerChannel`). A fixed `FileOverheadBytes` covers the file's header.
 
 A `--chunks` render writes the picture as MPEG-TS parts and the sound as one temporary file: `.m4a` for AAC and `.mka`
 for the others, since the M4A muxer writes only AAC. `project.ChunkRefusal` decides each video, sound and container
