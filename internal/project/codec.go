@@ -465,6 +465,9 @@ func ChunkRefusal(vc *VideoCodec, ac *AudioCodec, container string) error {
 				others = append(others, o.Name)
 			}
 		}
+		if len(others) == 0 { // the container joins no sound, such as Matroska
+			return fmt.Errorf("--chunks cannot join %s sound: %s; render in one pass", ac.Name, ac.NoChunks)
+		}
 		return fmt.Errorf("--chunks cannot join %s sound: %s; render in one pass or use %s sound", ac.Name, ac.NoChunks,
 			strings.Join(others, " or "))
 	}
