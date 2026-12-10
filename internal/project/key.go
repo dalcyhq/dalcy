@@ -151,7 +151,6 @@ func (r *resolver) garbage(tl *Timeline, p fieldPath, fields map[string]any, k *
 		return true
 	}
 	gp := p.child("garbage")
-	// The fields are checked here, before `invert` is taken out, so a wrong one is told every field garbage takes.
 	if body, _ := raw.(map[string]any); !r.onlyFields(gp, body, fieldSets["key.garbage"]...) {
 		return false
 	}

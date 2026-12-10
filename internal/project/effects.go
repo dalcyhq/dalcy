@@ -2,6 +2,7 @@ package project
 
 import (
 	"bufio"
+	"io"
 	"math"
 	"os"
 	"path/filepath"
@@ -748,8 +749,8 @@ func (r *resolver) lut(p fieldPath, fields map[string]any) (Grade, bool) {
 	return Grade{LUT: filepath.Clean(file)}, true
 }
 
-// cubeHasTable reports whether the .cube file has a line that starts with LUT_3D_SIZE, after which FFmpeg's lut3d reads
-// the table; without one (an empty file, a 1D table) lut3d fails. A file not read to its end counts as having one.
+// cubeHasTable reports whether lut3d, which reads 511 bytes at most at a time up to a newline, finds a piece starting
+// with LUT_3D_SIZE in the .cube file; without one it reads no table. A file it cannot read through counts as having one.
 func (r *resolver) cubeHasTable(file string) bool {
 	if !filepath.IsAbs(file) {
 		file = filepath.Join(r.dir, file)
@@ -759,13 +760,15 @@ func (r *resolver) cubeHasTable(file string) bool {
 		return true
 	}
 	defer func() { _ = f.Close() }()
-	sc := bufio.NewScanner(f)
-	for sc.Scan() {
-		if strings.HasPrefix(sc.Text(), "LUT_3D_SIZE") {
+	for br := bufio.NewReaderSize(f, 511); ; {
+		piece, err := br.ReadSlice('\n')
+		if strings.HasPrefix(string(piece), "LUT_3D_SIZE") {
 			return true
 		}
+		if err != nil && err != bufio.ErrBufferFull {
+			return err != io.EOF
+		}
 	}
-	return sc.Err() != nil
 }
 
 // readable reports whether a file named in the project, relative to its directory unless absolute, can be used.
