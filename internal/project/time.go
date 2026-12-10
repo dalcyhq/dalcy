@@ -2,6 +2,7 @@ package project
 
 import (
 	"fmt"
+	"math"
 	"math/big"
 	"strings"
 )
@@ -70,19 +71,27 @@ func isDecimal(s string) bool {
 func (t Time) String() string { return t.text }
 
 // Frame converts t to a whole frame number at fps frames per second. A time between two frames is rounded to the
-// nearest frame, halfway cases up; onGrid reports whether no rounding was needed.
+// nearest frame, halfway cases up; onGrid reports whether no rounding was needed. A frame number past the int64
+// range reads as math.MaxInt64, so callers that bound the frame refuse it instead of seeing a wrapped value.
 func (t Time) Frame(fps int) (int64, bool) {
 	if t.seconds == nil {
 		return t.frames, true
 	}
 	x := new(big.Rat).Mul(t.seconds, new(big.Rat).SetInt64(int64(fps)))
 	if x.IsInt() {
-		return x.Num().Int64(), true
+		return saturate(x.Num()), true
 	}
 	// floor(x + 1/2) for x >= 0
 	x.Add(x, big.NewRat(1, 2))
-	q := new(big.Int).Quo(x.Num(), x.Denom())
-	return q.Int64(), false
+	return saturate(new(big.Int).Quo(x.Num(), x.Denom())), false
+}
+
+// saturate returns n, or math.MaxInt64 when n does not fit in an int64.
+func saturate(n *big.Int) int64 {
+	if !n.IsInt64() {
+		return math.MaxInt64
+	}
+	return n.Int64()
 }
 
 // ParseSpan parses `A-B`, a range of two times such as `10s-15s` or `240f-360f`.
