@@ -104,7 +104,7 @@ var SmoothRules = []SmoothRule{
 	}},
 	{"scan length", fmt.Sprintf("a video file of at most %d frames", MaxSmoothScan), func(pc *PlacedClip) string {
 		if n := smoothFileFrames(pc.Info.Video); n > MaxSmoothScan {
-			return fmt.Sprintf("needs a video file of at most %d frames, to scan its picture for a change of size; %s has about %d; cut the file shorter first",
+			return fmt.Sprintf("needs a video file of at most %d frames, to scan its frames for a picture change; %s has about %d; cut the file shorter first",
 				MaxSmoothScan, pc.Media, n)
 		}
 		return ""
