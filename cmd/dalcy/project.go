@@ -108,6 +108,11 @@ func (a *app) load(ctx context.Context) (*ffmpeg.Tools, *project.Timeline, []pro
 	if a.textOnly {
 		load = project.LoadWithoutFonts
 	}
+	if a.renderOutput != "" {
+		load = func(ctx context.Context, path, dir string, p project.Prober) (*project.Timeline, []project.Diagnostic, error) {
+			return project.LoadInTo(ctx, path, dir, p, a.renderOutput)
+		}
+	}
 	tl, ds, err := load(ctx, a.project, a.dir(), prober)
 	if err != nil {
 		return nil, nil, nil, a.fail(exitProject, "project_file", err)
@@ -210,12 +215,25 @@ func (a *app) render(ctx context.Context) int {
 		return a.fail(exitProject, "usage", errors.New("--chunks takes a count of 1 or more, with --jobs of 1 or more, "+
 			"and only a full render: it cannot be used with --range or --draft"))
 	}
+	if a.renderOutput != "" && (a.span != "" || a.draft || !filepath.IsLocal(a.renderOutput)) {
+		return a.fail(exitProject, "usage", errors.New("-o names the file of a full render, relative to the project and inside "+
+			"its folder: it cannot be used with --range or --draft"))
+	}
+	// One spelling for the check, the project and ffmpeg: a dir/.. that the check reads lexically never reaches ffmpeg.
+	if a.renderOutput != "" {
+		a.renderOutput = filepath.Clean(a.renderOutput)
+	}
 	if a.withReport && (a.span != "" || a.draft) {
 		return a.fail(exitProject, "usage", errors.New("--report only goes with a full render: it cannot be used with --range or --draft"))
 	}
 	tools, tl, ds, code := a.load(ctx)
 	if tl == nil {
 		return code
+	}
+	if a.renderOutput != "" {
+		if err := checkInside(tl.Dir, resolve(tl.Dir, a.renderOutput)); err != nil {
+			return a.fail(exitProject, "usage", fmt.Errorf("-o: %w", err))
+		}
 	}
 	if tl.Output.Copy {
 		return a.copyRender(ctx, tools, tl, ds)
