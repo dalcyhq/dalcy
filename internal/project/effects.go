@@ -1,6 +1,7 @@
 package project
 
 import (
+	"maps"
 	"math"
 	"os"
 	"path/filepath"
@@ -361,10 +362,10 @@ func (r *resolver) curve(tl *Timeline, p fieldPath, v any, kind valueKind, lengt
 	return out, ok
 }
 
-// onlyFields reports every field of m that is not one of the names.
+// onlyFields reports every field of m that is not one of the names, in name order so the report is the same each run.
 func (r *resolver) onlyFields(p fieldPath, m map[string]any, names ...string) bool {
 	ok := true
-	for k := range m {
+	for _, k := range slices.Sorted(maps.Keys(m)) {
 		if !slices.Contains(names, k) {
 			r.d.errorf(CodeUnknownField, p.child(k), "unknown field %q; use %s", k, strings.Join(names, ", "))
 			ok = false

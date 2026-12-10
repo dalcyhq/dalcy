@@ -139,6 +139,10 @@ func (a *app) captions(ctx context.Context) int {
 	if err := inspect.WriteSRT(&srt, lines); err != nil {
 		return a.fail(exitProject, "write", err)
 	}
+	// Checked again, since the folder may have changed while transcribing.
+	if err := checkSRTDestination(tl, dest, ""); err != nil {
+		return a.fail(exitProject, "usage", err)
+	}
 	if err := writeFileAtomic(dest, []byte(srt.String())); err != nil {
 		return a.fail(exitProject, "write", err)
 	}
