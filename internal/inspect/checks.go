@@ -55,7 +55,7 @@ func Catalog() []CheckInfo {
 	frames := fmt.Sprintf("%g frame", lengthFrames)
 	return []CheckInfo{
 		{CheckVideoLength, "", StatusFail, "the picture's length differs from the timeline's by more than " + frames},
-		{CheckAudioLength, "", StatusFail, fmt.Sprintf("the sound's length differs from the timeline's mix by more than %s plus %g ms (one AAC frame)",
+		{CheckAudioLength, "", StatusFail, fmt.Sprintf("the sound's length, by its decoded samples or by its timestamps, differs from the timeline's mix by more than %s plus %g ms (one AAC frame)",
 			frames, aacFrame*1000)},
 		{CheckFrameCount, "", StatusFail, "the decoded frame count differs from the timeline's"},
 		{CheckFormat, "", StatusFail, "the size, frame rate, codecs, sample rate or channel count differ from `output`"},

@@ -686,8 +686,11 @@ func (g *graph) sound(w Window, label string) {
 	case 1:
 		g.chain("%s", mix.String())
 	default:
-		// Without normalize=0 amix divides every input by the number of inputs.
-		g.chain("%samix=inputs=%d:normalize=0:duration=longest,", mix.String(), tracks)
+		// Without normalize=0 amix divides every input by the number of inputs. amix sometimes leaves frames without
+		// a timestamp once its first input has ended, and the muxer then gives each one the last timestamp plus one:
+		// 2 of 5 renders of one project played 3.0 s of a 3.5 s mix. Every input starts at 0 and has no gaps, so the
+		// sample count gives each frame its timestamp.
+		g.chain("%samix=inputs=%d:normalize=0:duration=longest,asetpts=N/SR/TB,", mix.String(), tracks)
 	}
 	fmt.Fprintf(g, "apad=whole_len=%d,atrim=end_sample=%d[%s]", length, length, label)
 }
