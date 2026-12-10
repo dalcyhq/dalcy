@@ -56,7 +56,20 @@ jobs:
           tar -xJf "$RUNNER_TEMP/ffmpeg.tar.xz" -C "$RUNNER_TEMP/ffmpeg" --strip-components=1
           echo "$RUNNER_TEMP/ffmpeg/bin" >> "$GITHUB_PATH"
       - run: ffmpeg -hide_banner -version
-      - run: go test -tags ffmpeg -timeout 20m ./...
+      # -json keeps each test's time. The log shows the package lines and the failed tests' output, then the 20
+      # slowest top-level tests.
+      - name: go test -tags ffmpeg
+        run: |
+          go test -tags ffmpeg -timeout 20m -json ./... > "$RUNNER_TEMP/tests.json" && ok=1 || ok=0
+          jq -rsj '(map(select(.Action == "fail" and .Test) | .Package + " " + .Test) | unique) as $failed | .[]
+            | select(.Action == "build-output"
+              or (.Action == "output" and (.Test == null or IN(.Package + " " + .Test; $failed[])))) | .Output' \
+            "$RUNNER_TEMP/tests.json"
+          echo "slowest tests (seconds, result, test):"
+          jq -rs 'map(select((.Action == "pass" or .Action == "fail") and .Test and (.Elapsed | type) == "number"
+            and (.Test | contains("/") | not))) | sort_by(-.Elapsed) | .[:20][] | "\(.Elapsed)\t\(.Action)\t\(.Test)"' \
+            "$RUNNER_TEMP/tests.json"
+          [ "$ok" = 1 ]
 
   lint:
     runs-on: ubuntu-latest
