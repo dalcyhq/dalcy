@@ -65,9 +65,10 @@ jobs:
             | select(.Action == "build-output"
               or (.Action == "output" and (.Test == null or IN(.Package + " " + .Test; $failed[])))) | .Output' \
             "$RUNNER_TEMP/tests.json"
-          echo "slowest tests (seconds):"
-          jq -rs 'map(select(.Action == "pass" and .Test and (.Test | contains("/") | not))) | sort_by(-.Elapsed)
-            | .[:20][] | "\(.Elapsed)\t\(.Test)"' "$RUNNER_TEMP/tests.json"
+          echo "slowest tests (seconds, result, test):"
+          jq -rs 'map(select((.Action == "pass" or .Action == "fail") and .Test and (.Elapsed | type) == "number"
+            and (.Test | contains("/") | not))) | sort_by(-.Elapsed) | .[:20][] | "\(.Elapsed)\t\(.Action)\t\(.Test)"' \
+            "$RUNNER_TEMP/tests.json"
           [ "$ok" = 1 ]
 
   lint:

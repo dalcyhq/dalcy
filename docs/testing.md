@@ -46,8 +46,8 @@ fake. To move one to the fake, first name the real test that takes its place in 
 
 The `test` job runs `go test -race -short ./...`. The `test-ffmpeg` job installs the pinned FFmpeg and runs
 `go test -tags ffmpeg ./...` without `-race`, with `-json`; its log shows the package lines, the failed tests' output
-and the 20 slowest top-level tests. Both jobs and `lint` overlay the pinned tests first, so the test code
-stays linted.
+and the 20 slowest top-level tests, passed or failed. Both jobs and `lint` overlay the pinned tests first, so the
+test code stays linted.
 
 The `.github/actions/private-tests` action gets a token limited to dalcy-test from a GitHub App.
 It needs the `DALCY_TEST_APP_ID` variable and the `DALCY_TEST_APP_PRIVATE_KEY` secret.
