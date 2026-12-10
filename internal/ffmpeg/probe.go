@@ -3,6 +3,7 @@ package ffmpeg
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -93,6 +94,9 @@ type AudioStream struct {
 	Duration   float64 `json:"duration_s"`
 	// StartTime is the time of the first sample, on the same clock as MediaInfo.StartTime.
 	StartTime float64 `json:"start_time"`
+	// Played is the stream's own length by its timestamps: its duration, or for Matroska its DURATION tag. It is zero
+	// when the file gives neither; Duration then falls back to the container's length, which the picture may set.
+	Played float64 `json:"played_s,omitempty"`
 }
 
 // FrameRate returns the video frame rate in frames per second.
@@ -131,7 +135,7 @@ func roundRatio(a, b int64) int {
 }
 
 // cacheVersion changes when Probe describes a file differently, so that older cache entries are not used.
-const cacheVersion = 11
+const cacheVersion = 12
 
 // Prober reads media files with ffprobe and keeps the results in an optional cache directory, keyed by absolute
 // path, size and modification time.
@@ -346,6 +350,7 @@ type probeOutput struct {
 		ChromaLoc    string `json:"chroma_location"`
 		Tags         struct {
 			AlphaMode string `json:"alpha_mode"`
+			Duration  string `json:"DURATION"`
 		} `json:"tags"`
 		TimeBase    string `json:"time_base"`
 		Disposition struct {
@@ -398,12 +403,23 @@ func parseProbe(path string, b []byte) (*MediaInfo, error) {
 				Codec: s.CodecName, SampleRate: rate, Channels: s.Channels,
 				Layout: s.ChannelLayout, Duration: parseFloat(s.Duration), StartTime: parseFloat(s.StartTime),
 			}
+			info.Audio.Played = cmp.Or(info.Audio.Duration, parseClock(s.Tags.Duration))
 			if info.Audio.Duration == 0 {
 				info.Audio.Duration = info.Duration
 			}
 		}
 	}
 	return info, nil
+}
+
+// parseClock parses a Matroska DURATION tag such as 00:00:01.093000000 into seconds, or returns 0.
+func parseClock(s string) float64 {
+	h, rest, ok := strings.Cut(s, ":")
+	m, sec, ok2 := strings.Cut(rest, ":")
+	if !ok || !ok2 {
+		return 0
+	}
+	return parseFloat(h)*3600 + parseFloat(m)*60 + parseFloat(sec)
 }
 
 func parseFloat(s string) float64 {
