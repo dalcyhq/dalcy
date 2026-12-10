@@ -241,6 +241,9 @@ func (r *resolver) layerEffects(tl *Timeline, p fieldPath, effects []map[string]
 
 func (r *resolver) layerColor(p fieldPath, fields map[string]any) (*LayerColor, bool) {
 	if len(fields) == 0 || !r.onlyFields(p, fields, fieldSets["layer.color"]...) {
+		if len(fields) == 0 {
+			r.d.errorf(CodeEffect, p, "color takes contrast, gamma or saturation")
+		}
 		return nil, false
 	}
 	c := LayerColor{Contrast: 1, Gamma: 1, Saturation: 1}
