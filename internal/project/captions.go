@@ -110,6 +110,8 @@ func (r *resolver) resolveCaptions(tl *Timeline) {
 	switch {
 	case lerr != nil:
 		r.d.errorf(CodeInvalid, p.child("language"), "%v", lerr)
+	case ferr != nil && c.Font != "":
+		r.d.errorf(CodeInvalid, p.child("font"), "%v", ferr)
 	case ferr != nil:
 		r.d.errorf(CodeInvalid, p.child("language"), "%v", ferr)
 	case out.File == "":

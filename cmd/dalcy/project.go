@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -114,6 +115,7 @@ func (a *app) load(ctx context.Context) (*ffmpeg.Tools, *project.Timeline, []pro
 	if tl == nil {
 		out := make([]diagnostic, len(ds))
 		for i, d := range ds {
+			d.File = cmp.Or(a.shownFile, d.File)
 			out[i] = diagnostic{Diagnostic: d}
 		}
 		return nil, nil, nil, a.report(exitProject, out)
@@ -201,6 +203,9 @@ func (a *app) warn(ds []project.Diagnostic) {
 // render writes the project's output file, or a preview of it under .dalcy/ when --range or --draft is given. A
 // preview leaves the full render and its graph and script alone.
 func (a *app) render(ctx context.Context) int {
+	if a.chunks == 0 && a.jobs != 1 {
+		return a.fail(exitProject, "usage", errors.New("--jobs goes only with --chunks"))
+	}
 	if a.chunks != 0 && (a.chunks < 1 || a.span != "" || a.draft) || a.jobs < 1 {
 		return a.fail(exitProject, "usage", errors.New("--chunks takes a count of 1 or more, with --jobs of 1 or more, "+
 			"and only a full render: it cannot be used with --range or --draft"))

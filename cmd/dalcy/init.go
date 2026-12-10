@@ -53,6 +53,8 @@ func (a *app) initProject(ctx context.Context, operands []string) int {
 	if tl == nil {
 		out := make([]diagnostic, len(ds))
 		for i, d := range ds {
+			// The temporary file is gone when init exits, so the diagnostics name the project it would have written.
+			d.File = target
 			out[i] = diagnostic{Diagnostic: d}
 		}
 		return a.report(exitProject, out)

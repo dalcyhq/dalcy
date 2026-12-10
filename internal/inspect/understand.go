@@ -102,7 +102,7 @@ func Silences(ctx context.Context, tools *ffmpeg.Tools, file, workDir string, no
 
 // ErrNoWhisper is returned when ffmpeg has no whisper filter.
 var ErrNoWhisper = errors.New("this ffmpeg has no `whisper` filter; transcription needs a build made with " +
-	"--enable-whisper (see docs/design.md, \"Raw footage\")")
+	"--enable-whisper")
 
 // HasWhisper reports whether ffmpeg has the whisper filter.
 func HasWhisper(ctx context.Context, tools *ffmpeg.Tools) bool {
