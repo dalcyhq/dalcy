@@ -219,6 +219,8 @@ func (a *app) render(ctx context.Context) int {
 		return a.fail(exitProject, "usage", errors.New("-o names the file of a full render, relative to the project and inside "+
 			"its folder: it cannot be used with --range or --draft"))
 	}
+	// One spelling for the check, the project and ffmpeg: a dir/.. that the check reads lexically never reaches ffmpeg.
+	a.renderOutput = filepath.Clean(a.renderOutput)
 	if a.withReport && (a.span != "" || a.draft) {
 		return a.fail(exitProject, "usage", errors.New("--report only goes with a full render: it cannot be used with --range or --draft"))
 	}
