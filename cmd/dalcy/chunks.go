@@ -92,10 +92,30 @@ func (a *app) chunkedRender(ctx context.Context, tools *ffmpeg.Tools, tl *projec
 	if err := a.runChunkJobs(ctx, tools, dir, jobs); err != nil {
 		return err
 	}
+	// Each part's encoder writes the colour tags of the part's first frame, and a join whose tags change makes FFmpeg
+	// rebuild its filters and lose frames. A part whose tags differ from part-0's, the tags of a single pass, is
+	// rendered again with part-0's tags and joined in its place.
+	first, err := partTags(ctx, tools, dir, jobs[1].final)
+	parts, finals := len(jobs), []string{jobs[1].final}
+	for i := 2; i < parts && err == nil; i++ {
+		finals = append(finals, jobs[i].final)
+		var tags string
+		if tags, err = partTags(ctx, tools, dir, jobs[i].final); err == nil && tags != first {
+			if err = add(jobs[i].label, ".ts", compile.Options{Part: compile.PartPicture, Window: windows[i-1], Tags: first}); err == nil {
+				finals[i-1] = jobs[len(jobs)-1].final
+			}
+		}
+	}
+	if err != nil {
+		return err
+	}
+	if err := a.runChunkJobs(ctx, tools, dir, jobs[parts:]); err != nil {
+		return err
+	}
 
 	var list strings.Builder
-	for _, j := range jobs[1:] {
-		fmt.Fprintf(&list, "file '%s'\n", filepath.Base(j.final))
+	for _, f := range finals {
+		fmt.Fprintf(&list, "file '%s'\n", filepath.Base(f))
 	}
 	listFile := filepath.Join(chunks, "join.txt")
 	if err := os.WriteFile(resolve(dir, listFile), []byte(list.String()), 0o644); err != nil {
@@ -137,6 +157,17 @@ func (a *app) chunkedRender(ctx context.Context, tools *ffmpeg.Tools, tl *projec
 		_ = os.Remove(resolve(dir, j.final))
 	}
 	return nil
+}
+
+// partTags returns the colour tags of a part's picture stream as setparams options.
+func partTags(ctx context.Context, tools *ffmpeg.Tools, dir, part string) (string, error) {
+	out, err := exec.CommandContext(ctx, tools.FFprobe, "-v", "error", "-select_streams", "v:0", "-show_entries",
+		"stream=color_range,color_space,color_primaries,color_transfer", "-of", "default=nw=1", resolve(dir, part)).Output()
+	if err != nil {
+		return "", fmt.Errorf("failed to read the colour tags of %s: %w", part, err)
+	}
+	r := strings.NewReplacer("color_range=", "range=", "color_space=", "colorspace=", "color_transfer=", "color_trc=", "\n", ":")
+	return strings.TrimSuffix(r.Replace(string(out)), ":"), nil
 }
 
 // runChunkJobs runs the jobs a.jobs at a time. The first failure stops the rest; the parts that finished stay.

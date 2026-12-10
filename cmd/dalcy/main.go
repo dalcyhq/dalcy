@@ -308,8 +308,8 @@ func (a *app) newFlags(command string) *flag.FlagSet {
 		fs.BoolVar(&a.draft, "draft", false, "check the picture a draft render encodes: with output.video.hardware, its size")
 	case "render":
 		fs.StringVar(&a.span, "range", "", "part of the timeline, as START-END")
-		fs.BoolVar(&a.draft, "draft", false, "480p with a fast preset")
-		fs.IntVar(&a.chunks, "chunks", 0, "render the picture in N parts and join them")
+		fs.BoolVar(&a.draft, "draft", false, "scale a picture taller than 480 lines to 480 and use the fastest preset; an edit codec keeps its profile")
+		fs.IntVar(&a.chunks, "chunks", 0, "render the picture in N parts and join them; 0 (the default) renders in one pass")
 		fs.IntVar(&a.jobs, "jobs", 1, "parts rendered at once with --chunks")
 		fs.BoolVar(&a.withReport, "report", false, "also write "+reportFileList())
 	case "scenes":

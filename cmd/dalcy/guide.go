@@ -462,11 +462,7 @@ func profileFormats(c *project.VideoCodec) string {
 		if probe != p.PixFmt {
 			probe = p.PixFmt + " written, " + probe + " read"
 		}
-		name := p.ProbeProfile
-		if name == "" {
-			name = "no name"
-		}
-		parts = append(parts, fmt.Sprintf("`%s` %s (ffprobe %q, up to %.2f bytes a pixel, at least %d bytes a frame)", p.Name, probe, name, float64(p.MilliBytesPerPixel)/1000, p.FrameFloorBytes))
+		parts = append(parts, fmt.Sprintf("`%s` %s (ffprobe %q, up to %.2f bytes a pixel, at least %d bytes a frame)", p.Name, probe, p.ProbeProfile, float64(p.MilliBytesPerPixel)/1000, p.FrameFloorBytes))
 	}
 	return "Profiles: " + strings.Join(parts, "; ")
 }
