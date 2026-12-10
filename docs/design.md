@@ -908,7 +908,7 @@ stay below 2^53, which a double holds exactly.
 
 ### Pitch
 
-`pitch: {semitones, keep}` changes the pitch of a clip's sound. `semitones` runs from -24 to 24 in hundredths; the
+`pitch: {semitones, keep}` changes the pitch of a clip's sound. `semitones` runs from -12 to 12 in hundredths; the
 pitch factor is 2^(semitones/12). Without `keep`, the sound plays as `speed` says, like tape, and the factor is applied on
 top with `rubberband=pitch` over the clip's samples (a speed ramp works too). With `keep: true` on a clip with a
 constant speed, the source range is read, followed by silence, and `rubberband=tempo=P/Q:pitch=f` plays it at the

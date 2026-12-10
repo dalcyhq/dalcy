@@ -88,6 +88,19 @@ func (a *app) captions(ctx context.Context) int {
 	if tl == nil {
 		return code
 	}
+	// The default is the file the project burns in, so that render finds what this wrote.
+	out := a.output
+	if out == "" && tl.Captions != nil {
+		out = tl.Captions.File
+	}
+	if out == "" {
+		out = "captions.srt"
+	}
+	dest := resolve(tl.Dir, out)
+	// Checked before transcribing, so a refused destination costs no transcription.
+	if err := checkSRTDestination(tl, dest, ""); err != nil {
+		return a.fail(exitProject, "usage", err)
+	}
 	lang := a.language
 	if lang == "" && tl.Captions != nil {
 		lang = tl.Captions.Language
@@ -122,19 +135,11 @@ func (a *app) captions(ctx context.Context) int {
 		words[c.File] = t.Words
 	}
 	lines := inspect.CaptionLines(tl, words, lang)
-	// The default is the file the project burns in, so that render finds what this wrote.
-	out := a.output
-	if out == "" && tl.Captions != nil {
-		out = tl.Captions.File
-	}
-	if out == "" {
-		out = "captions.srt"
-	}
 	var srt strings.Builder
 	if err := inspect.WriteSRT(&srt, lines); err != nil {
 		return a.fail(exitProject, "write", err)
 	}
-	if err := os.WriteFile(resolve(tl.Dir, out), []byte(srt.String()), 0o644); err != nil {
+	if err := writeFileAtomic(dest, []byte(srt.String())); err != nil {
 		return a.fail(exitProject, "write", err)
 	}
 	return a.emit(map[string]any{"file": out, "lines": len(lines)})

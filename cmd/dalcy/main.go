@@ -316,7 +316,11 @@ func (a *app) newFlags(command string) *flag.FlagSet {
 		fs.Float64Var(&a.minSilence, "min", defaultSilenceMin, "shortest silence in seconds")
 	case "transcribe", "captions":
 		fs.StringVar(&a.model, "model", "", "whisper model file")
-		fs.StringVar(&a.language, "language", "", "spoken language, such as en or ja; default en, or the project's captions.language")
+		lang := "spoken language, such as en or ja; default en"
+		if command == "captions" {
+			lang += ", or the project's captions.language"
+		}
+		fs.StringVar(&a.language, "language", "", lang)
 		if command == "captions" {
 			fs.StringVar(&a.output, "o", "", "SRT file to write, relative to the project; default the project's captions.file, else captions.srt")
 		}

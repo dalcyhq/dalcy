@@ -881,14 +881,19 @@ func (r *resolver) clipCompress(p fieldPath, fields map[string]any, pc *PlacedCl
 		r.d.errorf(CodeEffect, p, "the clip plays no sound to compress")
 		return false
 	}
+	// The fields are read in the order of CompressLimits, so a bad field is reported the same way on every run.
 	vals := map[string]*float64{}
-	for name, v := range fields {
+	for _, f := range CompressLimits() {
+		v, set := fields[f.Name]
+		if !set {
+			continue
+		}
 		n, good := number(v)
 		if !good {
-			r.d.errorf(CodeEffect, p.child(name), "write %s as a number", name)
+			r.d.errorf(CodeEffect, p.child(f.Name), "write %s as a number", f.Name)
 			return false
 		}
-		vals[name] = &n
+		vals[f.Name] = &n
 	}
 	pc.Compress = r.placeCompress(p, &CompressSpec{vals["threshold"], vals["ratio"], vals["attack"], vals["release"], vals["makeup"]})
 	return pc.Compress != nil
