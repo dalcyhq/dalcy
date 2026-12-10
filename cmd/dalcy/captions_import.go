@@ -46,7 +46,7 @@ func (a *app) importCaptions(ctx context.Context, file string) int {
 		out = "captions.srt"
 	}
 	dest := resolve(tl.Dir, out)
-	if err := checkImportDestination(tl, dest, file); err != nil {
+	if err := checkSRTDestination(tl, dest, file); err != nil {
 		return a.fail(exitProject, "usage", err)
 	}
 	var srt bytes.Buffer
@@ -59,11 +59,12 @@ func (a *app) importCaptions(ctx context.Context, file string) int {
 	return a.emit(map[string]any{"file": out, "cues": len(cues), "from_s": float64(cues[0].From) / 1000, "to_s": float64(cues[len(cues)-1].To) / 1000})
 }
 
-// checkImportDestination refuses a destination that is not a new or existing plain .srt file inside the project's
-// directory, or that is the project file, the file being imported or a media file the project uses.
-func checkImportDestination(tl *project.Timeline, dest, input string) error {
+// checkSRTDestination refuses a destination that is not a new or existing plain .srt file inside the project's
+// directory, or that is the project file, the file being imported (input, empty for none) or a media file the project
+// uses. captions import and captions both write SubRip through it.
+func checkSRTDestination(tl *project.Timeline, dest, input string) error {
 	if !strings.EqualFold(filepath.Ext(dest), ".srt") {
-		return fmt.Errorf("%s is not an .srt file; import writes SubRip", dest)
+		return fmt.Errorf("%s is not an .srt file; dalcy writes SubRip", dest)
 	}
 	if st, err := os.Lstat(dest); err == nil && !st.Mode().IsRegular() {
 		return fmt.Errorf("%s is not a plain file", dest)
@@ -85,7 +86,10 @@ func checkImportDestination(tl *project.Timeline, dest, input string) error {
 	if err != nil {
 		return nil // a new file cannot be one of the project's files
 	}
-	protected := []string{tl.File, input}
+	protected := []string{tl.File}
+	if input != "" {
+		protected = append(protected, input)
+	}
 	for _, c := range tl.Clips() {
 		if c.File != "" {
 			protected = append(protected, resolve(tl.Dir, c.File))
@@ -93,7 +97,7 @@ func checkImportDestination(tl *project.Timeline, dest, input string) error {
 	}
 	for _, f := range protected {
 		if other, err := os.Stat(f); err == nil && os.SameFile(st, other) {
-			return fmt.Errorf("%s is the project file, the imported file or a media file, so import will not replace it", dest)
+			return fmt.Errorf("%s is the project file, the imported file or a media file, so dalcy will not replace it", dest)
 		}
 	}
 	return nil
