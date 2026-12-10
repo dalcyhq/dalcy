@@ -808,7 +808,11 @@ func (r *resolver) placeClip(tl *Timeline, kind string, p fieldPath, c Clip, pre
 	}
 	if c.Volume != nil {
 		if pc.Kind != ClipMedia {
-			r.d.errorf(CodeInvalid, p.child("volume"), "a %s clip has no sound to set the volume of", pc.Kind)
+			article := "a"
+			if pc.Kind == ClipImage {
+				article = "an"
+			}
+			r.d.errorf(CodeInvalid, p.child("volume"), "%s %s clip has no sound to set the volume of", article, pc.Kind)
 			ok = false
 		} else {
 			var good bool
