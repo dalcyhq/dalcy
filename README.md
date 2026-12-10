@@ -4,6 +4,11 @@
 
 Your agent writes the edit. dalcy checks it, renders it and checks the render. Define once, render repeatedly.
 
+dalcy rendered this loop from the [example below](#a-first-cut). Footage: *Tears of Steel*, © Blender Foundation,
+[mango.blender.org](https://mango.blender.org), [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/).
+
+<img src="docs/readme/hero.webp" width="640" alt="Three Tears of Steel shots joined by a dissolve and a wipe, with the title TEARS OF STEEL over the first">
+
 dalcy is a command-line video editor made to be driven by a coding agent. The edit is a YAML project file,
 `edit.dalcy.yaml`: the media, the part of each shot to use, effects, titles, transitions, sound and the output format.
 dalcy checks the file, renders it with FFmpeg and checks the render against the file. It is one Go binary. FFmpeg
@@ -13,6 +18,8 @@ Ask Claude Code or another coding agent for a cut in plain words. The agent runs
 file, looks at the stills and checks dalcy makes, and fixes the file until the render matches. You keep the file. You
 can read it, review it in git and render it again without the agent.
 [See a real run](https://dalcyhq.github.io/agents.html).
+
+<img src="docs/readme/flow.svg" alt="The agent writes edit.dalcy.yaml. dalcy reads it and runs FFmpeg, which writes out.mp4. dalcy verifies the video against the project and gives the agent stills, contact sheets and checks as JSON.">
 
 ## Why a file
 
@@ -95,6 +102,11 @@ and verifies it against the project. With `--report` it also writes `cut.verify.
 `.dalcy/render.sh` with the FFmpeg command that made the file. The title and the sheet labels need fonts that
 FFmpeg finds through fontconfig. To look at an edit without a full render, see [Eyes](https://dalcyhq.github.io/eyes.html).
 
+This is the `cut.sheet.png` that `render --report` wrote, one still per second with its time and clip, as an agent sees it.
+Footage: *Tears of Steel*, © Blender Foundation, [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/).
+
+<img src="docs/readme/sheet.webp" width="728" alt="Contact sheet of the cut: eight stills labelled 0.00s ship to 7.00s thom, with the title on the stills at 1 and 2 seconds">
+
 ## With an agent
 
 Tell your agent to run `dalcy guide` and follow it. The guide covers the editing loop, every field, effect and
@@ -120,6 +132,11 @@ Each link goes to a page with a clip, still or output that dalcy made, and the c
 [dalcy-ui](https://github.com/dalcyhq/dalcy-ui) is a separate program, in its first stage. It is a browser page on
 your own machine that opens a folder and shows its project as a timeline, with a viewer, scopes and dalcy's jobs. It
 runs dalcy for its sheets, stills, drafts and scope checks. [Screenshots](https://dalcyhq.github.io/ui.html).
+
+The screenshot shows dalcy-ui's viewer with a draft from dalcy and the browser's scopes. Footage: *Tears of Steel*,
+© Blender Foundation, [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/).
+
+<img src="docs/readme/ui.webp" width="720" alt="dalcy-ui showing a draft of the Tears of Steel cut in its viewer, with a waveform, a vectorscope and a histogram under it, and dalcy's finished jobs listed below">
 
 ## More examples
 

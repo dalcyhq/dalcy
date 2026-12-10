@@ -1,0 +1,75 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 950 215" width="950" height="215" role="img"
+  aria-labelledby="title desc" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif">
+  <title id="title">How dalcy fits between an agent and FFmpeg</title>
+  <desc id="desc">The agent writes edit.dalcy.yaml. dalcy checks the file and runs FFmpeg, which writes the video.
+    dalcy checks the video against the file and gives the agent stills, contact sheets and check results as JSON.</desc>
+  <style>
+    .box { fill: #f6f8fa; stroke: #57606a; stroke-width: 1.5; }
+    .key { fill: #ddf4ff; stroke: #0969da; stroke-width: 2; }
+    .name { fill: #1f2328; font-size: 16px; font-weight: 600; }
+    .sub { fill: #57606a; font-size: 12.5px; }
+    .label { fill: #57606a; font-size: 12.5px; }
+    .line { stroke: #57606a; stroke-width: 1.6; fill: none; }
+    .back { stroke: #0969da; stroke-width: 1.6; fill: none; stroke-dasharray: 5 4; }
+    .head { fill: #57606a; }
+    .headb { fill: #0969da; }
+    .backlabel { fill: #0969da; font-size: 12.5px; }
+    @media (prefers-color-scheme: dark) {
+      .box { fill: #161b22; stroke: #8b949e; }
+      .key { fill: #0d2a4a; stroke: #4493f8; }
+      .name { fill: #e6edf3; }
+      .sub, .label { fill: #8b949e; }
+      .line { stroke: #8b949e; }
+      .head { fill: #8b949e; }
+      .back { stroke: #4493f8; }
+      .headb { fill: #4493f8; }
+      .backlabel { fill: #4493f8; }
+    }
+  </style>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto">
+      <path d="M0,0 L10,5 L0,10 z" class="head"/>
+    </marker>
+    <marker id="arrowb" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto">
+      <path d="M0,0 L10,5 L0,10 z" class="headb"/>
+    </marker>
+  </defs>
+
+  <!-- boxes: 150 wide, 45 apart -->
+  <rect class="box" x="10" y="40" width="150" height="80" rx="10"/>
+  <text class="name" x="85" y="74" text-anchor="middle">Agent</text>
+  <text class="sub" x="85" y="96" text-anchor="middle">a coding agent</text>
+
+  <rect class="box" x="205" y="40" width="150" height="80" rx="10"/>
+  <text class="name" x="280" y="74" text-anchor="middle">edit.dalcy.yaml</text>
+  <text class="sub" x="280" y="96" text-anchor="middle">the edit, in git</text>
+
+  <rect class="key" x="400" y="40" width="150" height="80" rx="10"/>
+  <text class="name" x="475" y="74" text-anchor="middle">dalcy</text>
+  <text class="sub" x="475" y="96" text-anchor="middle">check · render · verify</text>
+
+  <rect class="box" x="595" y="40" width="150" height="80" rx="10"/>
+  <text class="name" x="670" y="74" text-anchor="middle">FFmpeg</text>
+  <text class="sub" x="670" y="96" text-anchor="middle">decode · filter · encode</text>
+
+  <rect class="box" x="790" y="40" width="150" height="80" rx="10"/>
+  <text class="name" x="865" y="74" text-anchor="middle">out.mp4</text>
+  <text class="sub" x="865" y="96" text-anchor="middle">the video</text>
+
+  <!-- forward arrows -->
+  <line class="line" x1="160" y1="80" x2="203" y2="80" marker-end="url(#arrow)"/>
+  <text class="label" x="182.5" y="70" text-anchor="middle">writes</text>
+  <line class="line" x1="355" y1="80" x2="398" y2="80" marker-end="url(#arrow)"/>
+  <text class="label" x="377.5" y="70" text-anchor="middle">reads</text>
+  <line class="line" x1="550" y1="80" x2="593" y2="80" marker-end="url(#arrow)"/>
+  <text class="label" x="572.5" y="70" text-anchor="middle">runs</text>
+  <line class="line" x1="745" y1="80" x2="788" y2="80" marker-end="url(#arrow)"/>
+  <text class="label" x="767.5" y="70" text-anchor="middle">writes</text>
+
+  <!-- feedback: dalcy back to the agent -->
+  <path class="back" d="M475,120 L475,180 L85,180 L85,122" marker-end="url(#arrowb)"/>
+  <text class="backlabel" x="280" y="200" text-anchor="middle">stills, contact sheets and checks as JSON</text>
+  <!-- verify: dalcy reads the video back -->
+  <path class="back" d="M865,120 L865,155 L495,155 L495,122" marker-end="url(#arrowb)"/>
+  <text class="backlabel" x="680" y="148" text-anchor="middle">verify against the project</text>
+</svg>
