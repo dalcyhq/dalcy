@@ -681,7 +681,8 @@ an encoder opens depends on the machine, driver and ffmpeg build, so dalcy decid
 encode and refuses with the reason when it cannot open. On that GPU on 2026-12-10, `av1_nvenc` first failed with "No
 capable devices found", then opened later the same day with ffmpeg n9.1-16-gc287508: a one-frame encode and `check`
 exited 0, and a 96-frame render passed `verify` in 5 of 5 runs. The loader refuses what the table
-refuses without a mode: a codec with no NVENC row, a `crf` or `preset` outside the ranges, and `output.copy`.
+refuses without a mode: a codec with no NVENC row and a `crf` or `preset` outside the ranges. `check` and `render`
+refuse `output.copy` with hardware as `copy_output`, since a copy writes no encoding.
 `--chunks` is refused too (parts that separate encoder sessions write are not shown to join exactly).
 
 The picture size is checked where the mode is known. `project.EncodedSize` is the one function that gives the size a
@@ -1131,7 +1132,9 @@ timeline in one pass, then joins them with `ffmpeg -f concat -c copy`, so the pi
 is the picture a `--range` render of the same frames gives, encoded with the project's settings into an MPEG-TS file
 (its 90 kHz time base holds 24, 25 and 30000/1001 fps exactly; Matroska's millisecond base does not). The sound goes
 through the same loudness, ducking and limiter steps as in a single pass. At most J parts run at once (default 1), each
-costing the memory of a render of its window. The output file is the same as for a single pass, and so are the `verify`
+costing the memory of a render of its window. Each part's encoder writes the colour tags of the part's first frame, and a join whose tags change makes FFmpeg
+rebuild its filters and lose frames, so a part whose tags differ from part-0's is rendered again with part-0's tags
+(`setparams` at the end of its graph): the tags of a single pass. The output file is the same as for a single pass, and so are the `verify`
 report and contact sheet that `--report` writes. With `--report`, `render.sh` still repeats the render in one pass.
 
 The result has the frame count, duration and sound of a single pass. With a lossless encode (`crf: 0`) every picture
