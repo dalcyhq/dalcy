@@ -59,6 +59,27 @@ func (a *app) importCaptions(ctx context.Context, file string) int {
 	return a.emit(map[string]any{"file": out, "cues": len(cues), "from_s": float64(cues[0].From) / 1000, "to_s": float64(cues[len(cues)-1].To) / 1000})
 }
 
+// checkInside refuses a destination that is not a new or existing plain file whose resolved folder is inside dir, so
+// that no symlink on the way takes a write outside the project.
+func checkInside(dir, dest string) error {
+	if st, err := os.Lstat(dest); err == nil && !st.Mode().IsRegular() {
+		return fmt.Errorf("%s is not a plain file", dest)
+	}
+	root, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		return err
+	}
+	parent, err := filepath.EvalSymlinks(filepath.Dir(dest))
+	if err != nil {
+		return err
+	}
+	rel, err := filepath.Rel(root, filepath.Join(parent, filepath.Base(dest)))
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return fmt.Errorf("%s is outside the project directory", dest)
+	}
+	return nil
+}
+
 // checkSRTDestination refuses a destination that is not a new or existing plain .srt file inside the project's
 // directory, or that is the project file, the file being imported (input, empty for none) or a media file the project
 // uses. captions import and captions both write SubRip through it.
@@ -66,20 +87,7 @@ func checkSRTDestination(tl *project.Timeline, dest, input string) error {
 	if !strings.EqualFold(filepath.Ext(dest), ".srt") {
 		return fmt.Errorf("%s is not an .srt file; dalcy writes SubRip", dest)
 	}
-	if st, err := os.Lstat(dest); err == nil && !st.Mode().IsRegular() {
-		return fmt.Errorf("%s is not a plain file", dest)
-	}
-	root, err := filepath.EvalSymlinks(tl.Dir)
-	if err == nil {
-		var parent string
-		if parent, err = filepath.EvalSymlinks(filepath.Dir(dest)); err == nil {
-			rel, rerr := filepath.Rel(root, filepath.Join(parent, filepath.Base(dest)))
-			if rerr != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
-				return fmt.Errorf("%s is outside the project directory", dest)
-			}
-		}
-	}
-	if err != nil {
+	if err := checkInside(tl.Dir, dest); err != nil {
 		return err
 	}
 	st, err := os.Stat(dest)

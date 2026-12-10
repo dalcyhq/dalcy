@@ -38,7 +38,7 @@ type command struct {
 var commands = []command{
 	{"probe", "dalcy probe [--json] <file>..."},
 	{"check", "dalcy check [-p project] [--plan ID] [--draft] [--json]"},
-	{"render", "dalcy render [-p project] [--plan ID] [--range A-B] [--draft] [--chunks N [--jobs J]] [--report] [--full-decode] [--json]"},
+	{"render", "dalcy render [-p project] [--plan ID] [-o FILE] [--range A-B] [--draft] [--chunks N [--jobs J]] [--report] [--full-decode] [--json]"},
 	{"graph", "dalcy graph [-p project] [--plan ID] [--full-decode] [--json]"},
 	{"still", "dalcy still --at T [-p project] [--plan ID] [--full-decode] [--json]"},
 	{"sheet", "dalcy sheet [-p project] [--plan ID] [--full-decode] [--json] [<file>]"},
@@ -118,6 +118,8 @@ type app struct {
 	chunks, jobs int
 	// report is render's --report: write the verify report, the sheet and the script.
 	withReport bool
+	// renderOutput is render's -o: the file a full render writes in place of the project's output.file.
+	renderOutput string
 	// prober reads media files; load sets it.
 	prober *ffmpeg.Prober
 	// fullDecode is --full-decode of render, graph, still and sheet.
@@ -167,9 +169,10 @@ func (a *app) previewDir() string { return filepath.Join(a.workDir(), "preview")
 // depth is how many directories below dir the working directory is.
 func (a *app) depth() int { return strings.Count(filepath.ToSlash(a.workDir()), "/") + 1 }
 
-// fullOutput returns the file a full render writes: the project's own, or inside the plan's directory.
+// fullOutput returns the file a full render writes: the project's own (which -o replaced at load), or inside the plan's
+// directory.
 func (a *app) fullOutput(tl *project.Timeline) string {
-	if a.plan != "" {
+	if a.plan != "" && a.renderOutput == "" {
 		return filepath.Join(a.workDir(), filepath.Base(tl.Output.File))
 	}
 	return ""
@@ -312,6 +315,7 @@ func (a *app) newFlags(command string) *flag.FlagSet {
 		fs.IntVar(&a.chunks, "chunks", 0, "render the picture in N parts and join them; 0 (the default) renders in one pass")
 		fs.IntVar(&a.jobs, "jobs", 1, "parts rendered at once with --chunks")
 		fs.BoolVar(&a.withReport, "report", false, "also write "+reportFileList())
+		fs.StringVar(&a.renderOutput, "o", "", "file a full render writes, relative to the project and inside its folder; default output.file")
 	case "scenes":
 		fs.Float64Var(&a.threshold, "threshold", defaultSceneThreshold, "scdet score of a cut")
 	case "silence":

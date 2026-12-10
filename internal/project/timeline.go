@@ -243,16 +243,21 @@ func Load(ctx context.Context, path string, prober Prober) (*Timeline, []Diagnos
 // LoadIn is Load for a project file that stands in for one in another directory: the media paths in it are
 // relative to dir.
 func LoadIn(ctx context.Context, path, dir string, prober Prober) (*Timeline, []Diagnostic, error) {
-	return load(ctx, path, dir, prober, true)
+	return load(ctx, path, dir, prober, true, "")
+}
+
+// LoadInTo is LoadIn with output.file replaced by output, relative to dir, which is checked as output.file is.
+func LoadInTo(ctx context.Context, path, dir string, prober Prober, output string) (*Timeline, []Diagnostic, error) {
+	return load(ctx, path, dir, prober, true, output)
 }
 
 // LoadWithoutFonts is LoadIn for a command that writes caption text and draws nothing: it does not look for the font
 // that burned-in captions in a CJK language need.
 func LoadWithoutFonts(ctx context.Context, path, dir string, prober Prober) (*Timeline, []Diagnostic, error) {
-	return load(ctx, path, dir, prober, false)
+	return load(ctx, path, dir, prober, false, "")
 }
 
-func load(ctx context.Context, path, dir string, prober Prober, fonts bool) (*Timeline, []Diagnostic, error) {
+func load(ctx context.Context, path, dir string, prober Prober, fonts bool, output string) (*Timeline, []Diagnostic, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return nil, nil, err
@@ -260,6 +265,9 @@ func load(ctx context.Context, path, dir string, prober Prober, fonts bool) (*Ti
 	f, src, ds := decode(path, data)
 	if f == nil {
 		return nil, ds, nil
+	}
+	if output != "" {
+		f.Output.File = output
 	}
 	r := &resolver{ctx: ctx, prober: prober, file: f, d: &diag{src: src}, dir: dir,
 		media: map[string]*ffmpeg.MediaInfo{}, reported: map[string]struct{}{}, fonts: fonts}
