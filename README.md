@@ -6,8 +6,8 @@ Your agent writes the edit. dalcy checks it, renders it and checks the render. D
 
 dalcy is a command-line video editor made to be driven by a coding agent. The edit is a YAML project file,
 `edit.dalcy.yaml`: the media, the part of each shot to use, effects, titles, transitions, sound and the output format.
-dalcy checks the file, renders it with FFmpeg and checks the render against the file. It is one Go binary. FFmpeg and
-ffprobe do every decode, filter and encode.
+dalcy checks the file, renders it with FFmpeg and checks the render against the file. It is one Go binary. FFmpeg
+does the render's decoding, filtering and encoding, and ffprobe reads the media's metadata.
 
 Ask Claude Code or another coding agent for a cut in plain words. The agent runs `dalcy guide`, writes the project
 file, looks at the stills and checks dalcy makes, and fixes the file until the render matches. You keep the file. You
@@ -23,7 +23,7 @@ can read it, review it in git and render it again without the agent.
 - **Checked before the render.** `dalcy check` reports problems with their line and column where it can. An unknown
   field is an error, and so is a time with no unit.
 - **Checked after the render.** `dalcy render --report` writes a verify report and a contact sheet of the output.
-  `dalcy verify` compares any file with the project and exits 3 when a check fails.
+  `dalcy verify` compares a video file with the project and exits 3 when a check fails.
 - **Reproducible.** `dalcy render` reads the project file, the footage and the files the project names. It needs no
   agent and no AI model.
 - **Reviewable.** The edit is plain text that git can diff. `dalcy edit plan` and `dalcy edit apply` change a project
@@ -45,8 +45,8 @@ need an FFmpeg built with `--enable-whisper` and a whisper.cpp model
 ## A first cut
 
 The footage is from *Tears of Steel*, © Blender Foundation, [mango.blender.org](https://mango.blender.org),
-[CC BY 3.0](https://creativecommons.org/licenses/by/3.0/). `fetch.sh` downloads three shots, music and a logo into
-`examples/tos/media/`. It needs ffmpeg, curl and `bc`.
+[CC BY 3.0](https://creativecommons.org/licenses/by/3.0/). `fetch.sh` downloads three shots and the music into
+`examples/tos/media/` and makes a logo there with ffmpeg. It needs ffmpeg, curl and `bc`.
 
 ```sh
 git clone https://github.com/dalcyhq/dalcy
@@ -55,7 +55,7 @@ cd dalcy/examples/tos
 ```
 
 Save this as `cut.dalcy.yaml` in `examples/tos`. It cuts three shots, joins them with a dissolve and a wipe, and puts
-a title over the first two seconds.
+a title over the picture from 0.5 s to 2.5 s.
 
 ```yaml
 version: 1
@@ -89,11 +89,11 @@ dalcy check -p cut.dalcy.yaml
 dalcy render --report -p cut.dalcy.yaml
 ```
 
-`check` prints `cut.dalcy.yaml: ok: 4 clips, 192 frames (8s) at 960x400, 24 fps`. `render` writes `cut.mp4`, then
-verifies it: `cut.verify.json` holds a pass or fail for each [check](https://dalcyhq.github.io/checks.html),
-`cut.sheet.png` shows one labelled still per second, and `.dalcy/render.sh` holds the FFmpeg command that made the
-file. The title and the sheet labels need fonts that FFmpeg finds through fontconfig. To look at an edit without a
-full render, see [Eyes](https://dalcyhq.github.io/eyes.html).
+`check` prints `cut.dalcy.yaml: ok: 4 clips, 192 frames (8s) at 960x400, 24 fps`. `render` writes `cut.mp4`.
+With `--report` it also verifies the file: `cut.verify.json` holds a pass or fail for each
+[check](https://dalcyhq.github.io/checks.html), `cut.sheet.png` shows one labelled still per second, and
+`.dalcy/render.sh` holds the FFmpeg command that made the file. The title and the sheet labels need fonts that
+FFmpeg finds through fontconfig. To look at an edit without a full render, see [Eyes](https://dalcyhq.github.io/eyes.html).
 
 ## With an agent
 
