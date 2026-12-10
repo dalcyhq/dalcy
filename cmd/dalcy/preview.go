@@ -228,6 +228,9 @@ func (a *app) sheet(ctx context.Context, files []string) int {
 	if errors.Is(err, inspect.ErrUnknownLength) {
 		return a.fail(exitProject, project.CodeUnknownLength, err)
 	}
+	if err != nil && tl == nil {
+		return a.fail(exitProject, project.CodeMediaFile, err)
+	}
 	if err != nil {
 		return a.fail(exitProject, "sheet", err)
 	}

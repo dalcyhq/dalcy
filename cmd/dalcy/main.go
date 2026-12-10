@@ -323,7 +323,7 @@ func (a *app) newFlags(command string) *flag.FlagSet {
 	case "still", "scope":
 		fs.StringVar(&a.at, "at", "", "timeline time")
 	case "sound":
-		fs.StringVar(&a.span, "range", "", fmt.Sprintf("span of the sound in seconds, as START-END, %g to %g seconds long", inspect.SoundSpanMin, inspect.SoundSpanMax))
+		fs.StringVar(&a.span, "range", "", fmt.Sprintf("span of the sound, as START-END in seconds (10s-15s) or, on the timeline, frames (240f-360f), %g to %g seconds long", inspect.SoundSpanMin, inspect.SoundSpanMax))
 		fs.IntVar(&a.top, "top", inspect.SoundTopDefault, fmt.Sprintf("highest frequency of the spectrum in Hz, %d to %d", inspect.SoundTopMin, inspect.SoundTopMax))
 		fs.BoolVar(&a.force, "force", false, "replace pictures that exist")
 	}

@@ -24,6 +24,9 @@ func (a *app) measureFile(ctx context.Context, tools *ffmpeg.Tools, dir, file st
 	if err != nil {
 		return nil, a.fail(exitProject, project.CodeMediaFile, err)
 	}
+	if info.Video == nil {
+		return nil, a.fail(exitProject, project.CodeMediaFile, fmt.Errorf("%s has no picture", file))
+	}
 	work, err := filepath.Abs(filepath.Join(dir, a.workDir()))
 	if err != nil {
 		return nil, a.fail(exitProject, "write", err)
