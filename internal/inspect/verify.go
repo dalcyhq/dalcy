@@ -236,8 +236,8 @@ func (r *Report) checkSilence(ctx context.Context, tools *ffmpeg.Tools, tl *proj
 	return nil
 }
 
-// checkCuts warns when no cut is seen where the first track cuts from one media file to another. A cut under a
-// media or color clip of a later track may be hidden and is not checked.
+// checkCuts warns when no cut is seen where the first track cuts from one media file to another. A cut under any clip
+// of a later video track except an image may be hidden and is not checked.
 func (r *Report) checkCuts(tl *project.Timeline, m *Measurement) {
 	clips := tl.Tracks[0].Clips
 	frame := 1 / float64(tl.FPS)

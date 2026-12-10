@@ -81,7 +81,8 @@ func reportText() (string, error) {
 func checksText() (string, error) {
 	var b strings.Builder
 	b.WriteString("Each check below shows the status a problem gives it. A check marked " +
-		"\"runs only with\" is absent from a report unless that setting is on.\n\n")
+		"\"runs only with\" is absent from a report unless that setting is on. A render's report holds its checks in " +
+		"the order below; a copy render's report has the order given under `copy_cut`.\n\n")
 	for _, c := range inspect.Catalog() {
 		fmt.Fprintf(&b, "- `%s` (%s)", c.Name, c.Status)
 		if c.Needs != "" {
