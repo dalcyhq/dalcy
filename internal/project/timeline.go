@@ -698,9 +698,6 @@ func (r *resolver) join(tl *Timeline, p fieldPath, c Clip, pc, prev *PlacedClip,
 	case first:
 		r.d.errorf(CodeTransition, tp, "the first clip of a track has no previous clip to blend with")
 		return false
-	case c.At != "":
-		r.d.errorf(CodeTransition, p.child("at"), "a clip with a transition takes no `at`, because the transition starts it inside the previous clip; remove `at`")
-		return false
 	case !slices.Contains(transitionKinds, kind):
 		r.d.errorf(CodeTransition, tp.child("kind"), "unknown transition %q; use %s", kind, strings.Join(transitionKinds, ", "))
 		return false
@@ -790,13 +787,17 @@ func (r *resolver) placeClip(tl *Timeline, kind string, p fieldPath, c Clip, pre
 	}
 
 	pc.Start = prevEnd
-	if c.At != "" {
+	switch {
+	case c.At != "" && c.Transition != nil:
+		// Refused before `at` is read and before join, so its value and the clip's place give the same message.
+		r.d.errorf(CodeTransition, p.child("at"), "a clip with a transition takes no `at`, because the transition starts it inside the previous clip; remove `at`")
+		ok = false
+	case c.At != "":
 		at, atOK := r.frame(tl, p.child("at"), c.At, true)
 		if !atOK {
 			return nil
 		}
-		// A clip with a transition takes no `at`; join refuses any `at` on it with its own message.
-		if at < prevEnd && c.Transition == nil {
+		if at < prevEnd {
 			r.d.errorf(CodeOverlap, p.child("at"), "the clip starts at frame %d, before the previous clip ends at frame %d", at, prevEnd)
 			ok = false
 		}
