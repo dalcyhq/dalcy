@@ -18,7 +18,8 @@ func copyProblem() string {
 		"packets, up to %d of them, do not have the same Adler-32 data hashes as the source's from the planned keyframe, "+
 		"or the sound starts more than %g s from the picture. Matching hashes are weaker than a byte comparison, and no later picture is compared with the source's. A copy render also reports frame_count (the span's frames up to the span plus the "+
 		"source's picture delay), audio_length (within %g frame plus %g ms of the span), format, container and codec_tag "+
-		"against the copy's span and the source's codecs, and no other check runs",
+		"against the copy's span and the source's codecs, and no other check runs. A copy report holds them in the order "+
+		"frame_count, audio_length, format, container, codec_tag, copy_cut",
 		ffmpeg.HashPackets, compile.CopySkew, lengthFrames, aacFrame*1000)
 }
 

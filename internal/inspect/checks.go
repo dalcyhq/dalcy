@@ -50,7 +50,8 @@ type CheckInfo struct {
 	Problem string
 }
 
-// Catalog lists the checks in the order a report holds them.
+// Catalog lists the checks in the order the report of an ordinary render holds them. copy_cut is only in the report
+// of a copy render, whose order copyProblem gives.
 func Catalog() []CheckInfo {
 	frames := fmt.Sprintf("%g frame", lengthFrames)
 	return []CheckInfo{
@@ -67,8 +68,8 @@ func Catalog() []CheckInfo {
 		{CheckBlack, "", StatusWarn, fmt.Sprintf("a black range of %g s or more lies where a media clip or first-track image should show", RangeSeconds)},
 		{CheckSilence, "", StatusWarn, fmt.Sprintf("a silent range of %g s or more lies where a clip's source has sound at %g dB or louder", RangeSeconds, audibleDB)},
 		{CheckCuts, "", StatusWarn, "no cut is detected within " + frames + " of a hard cut between two media files on the first track"},
-		{CheckKeyCoverage, "a clip with chroma_key or luma_key", StatusWarn, fmt.Sprintf("a key clears less than %g%% or more than %g%% of the picture at the clip's first, middle or last frame", minCleared*100, maxCleared*100)},
 		{CheckHum, "a clip with hum", StatusWarn, fmt.Sprintf("a stretch of %g s or more that plays alone shows the hum falling less than %g dB in the loudest notch band, or no hum in the source (under %g dB)", humSpan, humDrop, humAbsentDB)},
+		{CheckKeyCoverage, "a clip with chroma_key or luma_key", StatusWarn, fmt.Sprintf("a key clears less than %g%% or more than %g%% of the picture at the clip's first, middle or last frame", minCleared*100, maxCleared*100)},
 		{CheckGradeEffect, "an unmasked balance or vignette on a media clip", StatusWarn, fmt.Sprintf("the clip's middle frame does not show the effect: a vignette lowers the corners' share of the centre by under %g%%, or a zone of a balance moves the mean of a color it offsets the wrong way or by under %g of 255", minVignetteDrop*100, minBalanceShift)},
 		{CheckWindowMotion, "a clip whose mask or shape_mask window has keys", StatusWarn, fmt.Sprintf("the matte of a keyed window is more than %g px (plus half its feather) from the position or size its keys give at the clip's first, middle or last frame, or the keys all have one value; size is judged only where the window is at least %g px on both sides and not for a feathered ellipse, and a thinner one reports 'size not measured: window too thin'", edgeTolerance, MinMeasuredSize)},
 		{CheckMatte, "a clip whose mask or shape_mask has a matte", StatusWarn, "the matte, read at its file's own size through the graph the render uses, is black in every frame of the clip that the program shows, so a shape_mask clears the whole picture and a grade's mask changes none of it; a matte with light in any shown frame passes, and where the light falls is not judged"},
