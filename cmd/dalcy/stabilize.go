@@ -23,6 +23,44 @@ const stabDir = "stab"
 // options and the ffmpeg version) and by its own SHA-256, so the graph that names it changes whenever it does. The
 // code is the exit code when it fails.
 func (a *app) stabilize(ctx context.Context, tools *ffmpeg.Tools, tl *project.Timeline) int {
+	keys, err := analysisKeys(tools, tl)
+	if err != nil {
+		return a.fail(exitProject, "stabilize", err)
+	}
+	for _, k := range keys {
+		if code := a.analyze(ctx, tools, tl, k.clip, k.key); code != exitOK {
+			return code
+		}
+	}
+	// A stabilized clip's seek is checked once its analysis exists.
+	if !tl.FullDecode {
+		a.checkSeeks(ctx, tools, a.prober, tl)
+	}
+	return exitOK
+}
+
+// readAnalyses sets the Analysis of every stabilized clip whose analysis a render already made, and runs no first pass:
+// verify measures the file a render wrote, so it reads the analysis that render used. A clip with none keeps no analysis.
+func (a *app) readAnalyses(tools *ffmpeg.Tools, tl *project.Timeline) int {
+	keys, err := analysisKeys(tools, tl)
+	if err != nil {
+		return a.fail(exitProject, "stabilize", err)
+	}
+	for _, k := range keys {
+		k.clip.Analysis = findAnalysis(tl, k.key)
+	}
+	return exitOK
+}
+
+// clipKey is a stabilized clip and the key its analysis is named by.
+type clipKey struct {
+	clip *project.PlacedClip
+	key  string
+}
+
+// analysisKeys returns every stabilized clip of tl, in order, with the key of its analysis.
+func analysisKeys(tools *ffmpeg.Tools, tl *project.Timeline) ([]clipKey, error) {
+	var keys []clipKey
 	media := map[string]string{}
 	for _, t := range tl.Tracks {
 		for _, c := range t.Clips {
@@ -33,40 +71,42 @@ func (a *app) stabilize(ctx context.Context, tools *ffmpeg.Tools, tl *project.Ti
 			if !ok {
 				var err error
 				if sum, err = fileSHA256(resolve(tl.Dir, c.File)); err != nil {
-					return a.fail(exitProject, "stabilize", err)
+					return nil, err
 				}
 				media[c.File] = sum
 			}
 			key := sha256.Sum256([]byte(sum + "\n" + tools.Version + "\n" + compile.StabilizeKey(tl, c)))
-			if code := a.analyze(ctx, tools, tl, c, hex.EncodeToString(key[:8])); code != exitOK {
-				return code
-			}
+			keys = append(keys, clipKey{c, hex.EncodeToString(key[:8])})
 		}
 	}
-	// A stabilized clip's seek is checked once its analysis exists.
-	if !tl.FullDecode {
-		a.checkSeeks(ctx, tools, a.prober, tl)
-	}
-	return exitOK
+	return keys, nil
 }
 
-// analyze finds the analysis of c made under key, or runs the first pass to make it.
-func (a *app) analyze(ctx context.Context, tools *ffmpeg.Tools, tl *project.Timeline, c *project.PlacedClip, key string) int {
+// findAnalysis returns the analysis made under key in the working directory, or nil when there is none. A file whose
+// bytes no longer match its name does not count.
+func findAnalysis(tl *project.Timeline, key string) *project.Analysis {
 	dir := filepath.Join(workDir, stabDir)
-	if err := os.MkdirAll(filepath.Join(tl.Dir, dir), 0o755); err != nil {
-		return a.fail(exitProject, "write", err)
-	}
 	entries, _ := os.ReadDir(filepath.Join(tl.Dir, dir))
 	for _, e := range entries {
 		if !strings.HasPrefix(e.Name(), key+"-") || !strings.HasSuffix(e.Name(), ".trf") {
 			continue
 		}
-		// A file whose bytes no longer match its name is made again.
 		sum, err := fileSHA256(filepath.Join(tl.Dir, dir, e.Name()))
 		if err == nil && e.Name() == key+"-"+sum[:16]+".trf" {
-			c.Analysis = &project.Analysis{File: filepath.Join(dir, e.Name()), SHA256: sum}
-			return exitOK
+			return &project.Analysis{File: filepath.Join(dir, e.Name()), SHA256: sum}
 		}
+	}
+	return nil
+}
+
+// analyze finds the analysis of c made under key, or runs the first pass to make it.
+func (a *app) analyze(ctx context.Context, tools *ffmpeg.Tools, tl *project.Timeline, c *project.PlacedClip, key string) int {
+	if c.Analysis = findAnalysis(tl, key); c.Analysis != nil {
+		return exitOK
+	}
+	dir := filepath.Join(workDir, stabDir)
+	if err := os.MkdirAll(filepath.Join(tl.Dir, dir), 0o755); err != nil {
+		return a.fail(exitProject, "write", err)
 	}
 
 	work, err := os.MkdirTemp(filepath.Join(tl.Dir, dir), "run-")

@@ -149,8 +149,9 @@ type picture struct {
 
 // decodePicture decodes frame j of clip c through the filter text `then` (empty for none) as a PNG, so the picture
 // carries its own size: a source of another aspect ratio than the output is fitted, and its size is read, not guessed.
-func decodePicture(ctx context.Context, tools *ffmpeg.Tools, tl *project.Timeline, c *project.PlacedClip, j int, then string) (picture, error) {
-	out, err := sourceOutput(ctx, tools, tl, c, j, then+"format=rgb24", "-f", "image2pipe", "-c:v", "png")
+// inputs opens the other files `then` reads, as sourceOutput says.
+func decodePicture(ctx context.Context, tools *ffmpeg.Tools, tl *project.Timeline, c *project.PlacedClip, j int, then string, inputs ...string) (picture, error) {
+	out, err := sourceOutput(ctx, tools, tl, c, j, then+"format=rgb24", inputs, "-f", "image2pipe", "-c:v", "png")
 	if err != nil {
 		return picture{}, err
 	}

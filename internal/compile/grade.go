@@ -52,13 +52,18 @@ func (g *graph) oneGrade(gr project.Grade, from, name, native string, first, fra
 
 // GradeFrame returns the filter graph that applies grade gr, with its mask, to one frame of clip c, as the render does:
 // the frame comes in on pad [src] fitted to the output size and leaves on pad [graded]. frame is the clip frame it is.
-// It also returns the pixel format of [graded], so the frame without the grade can be compared in the same format.
-// verify measures an effect through it, so the check and the render share one graph.
-func GradeFrame(tl *project.Timeline, c *project.PlacedClip, gr project.Grade, frame int) (string, string) {
-	g := &graph{tl: tl}
+// It also returns the pixel format of [graded], so the frame without the grade can be compared in the same format, and
+// the arguments that open the files the graph reads besides the clip, such as a matte: the clip is input 0 and they
+// follow it. verify measures an effect through it, so the check and the render share one graph.
+func GradeFrame(tl *project.Timeline, c *project.PlacedClip, gr project.Grade, frame int) (string, string, []string) {
+	g := &graph{tl: tl, inputs: []input{{clip: c}}}
 	out, format := g.oneGrade(gr, "src", "focus", sourceFormat(c, false), frame, 1, false)
 	g.chain("[%s]format=%s[graded]", out, format)
-	return g.String(), format
+	var args []string
+	for _, in := range g.inputs[1:] {
+		args = append(args, "-i", FileArg(in.matte))
+	}
+	return g.String(), format, args
 }
 
 // change applies one color change to the pad `from` and returns the pad that carries the result.
