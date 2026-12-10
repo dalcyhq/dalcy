@@ -203,7 +203,7 @@ func copyClip(tl *project.Timeline) (*project.PlacedClip, *CopyRefusal) {
 		return nil, &CopyRefusal{CopySource, "the file has no picture"}
 	case !strings.Contains(c.Info.Format, "mov"):
 		// In the measured FFmpeg a cut of a Matroska source into Matroska did not stop at its end, so only MP4 and MOV sources are cut.
-		return nil, &CopyRefusal{CopySource, fmt.Sprintf("the file is %q, not an MP4 or MOV file (measured: a copy from Matroska into Matroska did not stop at its end)", c.Info.Format)}
+		return nil, &CopyRefusal{CopySource, fmt.Sprintf("the file is %q, not an MP4 or MOV file; only MP4 and MOV sources are cut (measured: a copy from Matroska into Matroska did not stop at its end)", c.Info.Format)}
 	case !v.ConstantRate:
 		return nil, &CopyRefusal{CopySource, "the picture's frame rate varies"}
 	case v.Width != tl.Width || v.Height != tl.Height:
@@ -233,8 +233,8 @@ func copyClip(tl *project.Timeline) (*project.PlacedClip, *CopyRefusal) {
 }
 
 // CopySweep is what the sweep of TestCopyCutSweep measured, which the guide states and the test holds the copy to.
-// The sweep cuts each fixture at every frame of one keyframe gap, with an end a few frames to a few seconds after it,
-// and the largest value seen of each figure is here. Other sources can differ.
+// The sweep cuts each fixture at 11 start frames across a keyframe gap and across keyframes, each cut 3 and 60 frames
+// long, and the largest value seen of each figure is here. Other sources can differ.
 var CopySweep = struct {
 	// Fixtures describes the sources, and Cuts how many cuts were made.
 	Fixtures string

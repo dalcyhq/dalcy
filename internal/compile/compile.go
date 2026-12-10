@@ -52,6 +52,9 @@ type Options struct {
 	Loudness *Loudness
 	// Part renders only the picture or only the sound, for joining parts rendered apart. The zero value is both.
 	Part Part
+	// Tags, when not empty, are setparams options that set the colour tags of every picture frame, so that parts
+	// rendered apart carry the tags of the first part.
+	Tags string
 }
 
 // Part is the streams a render writes.
@@ -104,7 +107,12 @@ func Build(tl *project.Timeline, graphFile string, o Options) (*Plan, error) {
 		}
 	}
 	if o.Part != PartSound {
-		g.programPicture(w, picture)
+		if o.Tags == "" {
+			g.programPicture(w, picture)
+		} else {
+			g.programPicture(w, "tagv")
+			g.chain("[tagv]setparams=%s[%s]", o.Tags, picture)
+		}
 		// The picture is composed at the output size and only then scaled down.
 		if picture != "outv" {
 			g.chain("[%s]scale=-2:%d[outv]", picture, DraftHeight)
