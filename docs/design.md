@@ -1081,8 +1081,10 @@ plays sound, and lets it back over `release`. The key is another track that has 
 mix at its own level. dalcy turns the key into a steady full-level signal (`compand` passes anything above -45 dB as
 0 dB), so that `sidechaincompress` at ratio 20 lowers the track by the same amount at any key level; the threshold
 is set from `amount`, and the result was measured to within about 1 dB at 6, 12 and 20 dB. A window where the key or
-the ducked track has no sound is not ducked. A key shorter than the ducked track is padded with silence, so the
-track plays out and recovers. The key is named by the track name, which must be unique among tracks.
+the ducked track has no sound is not ducked. `sidechaincompress` ends as soon as either input ends and drops what it
+has not paired yet, so both the key and the ducked track are padded with silence and the result is cut to the track's
+length: the track plays out and recovers even when the key is shorter or its branch runs behind. The key is named by
+the track name, which must be unique among tracks.
 
 `output.loudness` (LUFS, -70 to -5) turns on two-pass loudness setting of a full render. The first pass plays the whole
 mix through `loudnorm` in measuring mode to nowhere, with a graph and log of its own in a directory under `.dalcy/`
