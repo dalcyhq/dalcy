@@ -1,6 +1,8 @@
 package project
 
 import (
+	"bufio"
+	"io"
 	"math"
 	"os"
 	"path/filepath"
@@ -740,7 +742,33 @@ func (r *resolver) lut(p fieldPath, fields map[string]any) (Grade, bool) {
 		r.d.errorf(CodeMediaFile, p.child("file"), "lookup table %s is not a readable file", file)
 		return Grade{}, false
 	}
+	if strings.EqualFold(filepath.Ext(file), ".cube") && !r.cubeHasTable(file) {
+		r.d.errorf(CodeMediaFile, p.child("file"), "lookup table %s has no line starting with LUT_3D_SIZE, so FFmpeg reads no 3D table from it", file)
+		return Grade{}, false
+	}
 	return Grade{LUT: filepath.Clean(file)}, true
+}
+
+// cubeHasTable reports whether lut3d, which reads 511 bytes at most at a time up to a newline, finds a piece starting
+// with LUT_3D_SIZE in the .cube file; without one it reads no table. A file it cannot read through counts as having one.
+func (r *resolver) cubeHasTable(file string) bool {
+	if !filepath.IsAbs(file) {
+		file = filepath.Join(r.dir, file)
+	}
+	f, err := os.Open(file)
+	if err != nil {
+		return true
+	}
+	defer func() { _ = f.Close() }()
+	for br := bufio.NewReaderSize(f, 511); ; {
+		piece, err := br.ReadSlice('\n')
+		if strings.HasPrefix(string(piece), "LUT_3D_SIZE") {
+			return true
+		}
+		if err != nil && err != bufio.ErrBufferFull {
+			return err != io.EOF
+		}
+	}
 }
 
 // readable reports whether a file named in the project, relative to its directory unless absolute, can be used.
