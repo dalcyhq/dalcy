@@ -76,6 +76,9 @@ func (a *app) verify(ctx context.Context, file string) int {
 	if err != nil {
 		return a.fail(exitProject, project.CodeMediaFile, err)
 	}
+	if code := a.readAnalyses(tools, tl); code != exitOK {
+		return code
+	}
 	report, code := a.verifyFile(ctx, tools, tl, abs)
 	if report == nil {
 		return code

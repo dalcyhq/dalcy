@@ -140,7 +140,7 @@ type focusShot struct {
 // measureFocus measures grade gr at clip frame j. Both frames are fitted to the output size at their own aspect
 // ratio, without padding, and the effect goes through compile.GradeFrame, so a mask limits it as in the render.
 func measureFocus(ctx context.Context, tools *ffmpeg.Tools, tl *project.Timeline, c *project.PlacedClip, gr project.Grade, j int) (focusShot, error) {
-	graph, format := compile.GradeFrame(tl, c, gr, j)
+	graph, format, inputs := compile.GradeFrame(tl, c, gr, j)
 	// The frame without the effect is put in the format the graph leaves the frame in, so that a mask, which merges in
 	// 4:2:0, does not count its own color subsampling as a loss of sharpness.
 	before, err := decodePicture(ctx, tools, tl, c, j, "format="+format+",")
@@ -151,7 +151,7 @@ func measureFocus(ctx context.Context, tools *ffmpeg.Tools, tl *project.Timeline
 	if before.w < minFocusSide || before.h < minFocusSide {
 		return shot, nil
 	}
-	after, err := decodePicture(ctx, tools, tl, c, j, "null[src];"+graph+";[graded]")
+	after, err := decodePicture(ctx, tools, tl, c, j, "null[src];"+graph+";[graded]", inputs...)
 	if err != nil {
 		return focusShot{}, err
 	}

@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"os/exec"
-	"path/filepath"
 	"strings"
 
 	"github.com/dalcyhq/dalcy/internal/compile"
@@ -117,11 +116,13 @@ func clearedShare(ctx context.Context, tools *ffmpeg.Tools, tl *project.Timeline
 
 // sourceFrame decodes frame j of clip c at the output size, through the filter text `then`, and returns its raw bytes.
 func sourceFrame(ctx context.Context, tools *ffmpeg.Tools, tl *project.Timeline, c *project.PlacedClip, j int, then string) ([]byte, error) {
-	return sourceOutput(ctx, tools, tl, c, j, then, "-f", "rawvideo")
+	return sourceOutput(ctx, tools, tl, c, j, then, nil, "-f", "rawvideo")
 }
 
 // sourceOutput is sourceFrame written with the given output arguments, such as a picture format that carries its size.
-func sourceOutput(ctx context.Context, tools *ffmpeg.Tools, tl *project.Timeline, c *project.PlacedClip, j int, then string, format ...string) ([]byte, error) {
+// inputs opens the files `then` reads besides the clip, which is input 0, such as a matte. ffmpeg runs in the project
+// directory, as in the render, so their names are relative to it.
+func sourceOutput(ctx context.Context, tools *ffmpeg.Tools, tl *project.Timeline, c *project.PlacedClip, j int, then string, inputs []string, format ...string) ([]byte, error) {
 	frame := c.In + j
 	if c.Retime != nil {
 		first, _ := c.Retime.SourceFrames(j, j+1)
@@ -130,12 +131,11 @@ func sourceOutput(ctx context.Context, tools *ffmpeg.Tools, tl *project.Timeline
 	chain := fmt.Sprintf("setpts=PTS-STARTPTS,fps=%d,trim=start_frame=%d:end_frame=%d,setpts=PTS-STARTPTS,"+
 		"scale=%d:%d:force_original_aspect_ratio=decrease:force_divisible_by=2:reset_sar=1,%s",
 		tl.FPS, frame, frame+1, tl.Width, tl.Height, then)
-	file := c.File
-	if !filepath.IsAbs(file) {
-		file = filepath.Join(tl.Dir, file)
-	}
-	args := append([]string{"-hide_banner", "-v", "error", "-nostdin", "-i", file, "-an", "-map", "0:v:0", "-vf", chain, "-frames:v", "1"}, format...)
-	out, err := exec.CommandContext(ctx, tools.FFmpeg, append(args, "-")...).Output()
+	args := append([]string{"-hide_banner", "-v", "error", "-nostdin", "-i", compile.FileArg(c.File)}, inputs...)
+	args = append(args, "-filter_complex", "[0:v:0]"+chain+"[out]", "-map", "[out]", "-frames:v", "1")
+	cmd := exec.CommandContext(ctx, tools.FFmpeg, append(append(args, format...), "-")...)
+	cmd.Dir = tl.Dir
+	out, err := cmd.Output()
 	if err != nil {
 		return nil, fmt.Errorf("failed to measure clip %s: %w", c.Name(), err)
 	}
