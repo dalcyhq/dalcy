@@ -325,7 +325,7 @@ and frames, and the frames of the program.
 
 | Command | Job | Output | Task |
 |---|---|---|---|
-| `dalcy probe <file>...` | Size, display rotation, frame rate, length, sound channels of each file (`ffprobe`) | text / JSON | 1 |
+| `dalcy probe <file>...` | Size as shown, display rotation, frame rate, length, sound channels of each file (`ffprobe`) | text / JSON | 1 |
 | `dalcy check` | Load and validate the project, print every problem with path and line | text / JSON, exit 1 on errors | 1 |
 | `dalcy render` | Compile, run ffmpeg, save the graph; from task 3 also run `verify`; with `--report` also save the command and write a sheet | `out.mp4`; with `--report` also `out.verify.json`, `out.sheet.png` and `.dalcy/render.sh` | 1; checks in 3 |
 | `dalcy graph` | Print the ffmpeg command, the filter graph and the seek note of each clip without running it | text | 2 |

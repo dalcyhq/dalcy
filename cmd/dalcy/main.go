@@ -428,6 +428,12 @@ func (a *app) probe(ctx context.Context, files []string) int {
 		return a.report(exitProject, failed)
 	}
 	if a.json {
+		// The JSON gives the picture as it is shown, as every reader of probe wants it; rotation says how it is stored.
+		for _, info := range infos {
+			if v := info.Video; v != nil {
+				v.Width, v.Height = v.DisplaySize()
+			}
+		}
 		return a.emit(map[string]any{"files": infos})
 	}
 	for _, info := range infos {
@@ -439,10 +445,10 @@ func (a *app) probe(ctx context.Context, files []string) int {
 func describe(info *ffmpeg.MediaInfo) string {
 	parts := []string{fmt.Sprintf("%.3fs", info.Duration)}
 	if v := info.Video; v != nil {
-		parts = append(parts, fmt.Sprintf("video %s %dx%d %.3f fps", v.Codec, v.Width, v.Height, v.FrameRate()))
+		w, h := v.DisplaySize()
+		parts = append(parts, fmt.Sprintf("video %s %dx%d %.3f fps", v.Codec, w, h, v.FrameRate()))
 		if v.Rotation != 0 {
-			w, h := v.DisplaySize()
-			parts = append(parts, fmt.Sprintf("rotation %d (shown %dx%d)", v.Rotation, w, h))
+			parts = append(parts, fmt.Sprintf("rotation %d (stored %dx%d)", v.Rotation, v.Width, v.Height))
 		}
 	}
 	if s := info.Audio; s != nil {
