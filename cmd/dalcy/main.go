@@ -142,6 +142,8 @@ type app struct {
 	list bool
 	// origin is the directory of the original project while a plan's candidate is the project; it is empty otherwise.
 	origin string
+	// shownFile, when set, is the file that load's refusing diagnostics name in place of a scratch copy.
+	shownFile string
 }
 
 // dir returns the directory the project's media are relative to.
@@ -206,7 +208,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return exitOK
 	}
 	if err != nil {
-		a.json = wantsJSON(args)
+		// guide has no --json, so a refused --json prints as text.
+		a.json = command != "guide" && wantsJSON(args)
 		return a.fail(exitProject, "usage", err)
 	}
 	if command == "guide" {
@@ -284,7 +287,7 @@ func (a *app) newFlags(command string) *flag.FlagSet {
 		return fs
 	}
 	fs.BoolVar(&a.json, "json", false, "print JSON")
-	if command != "probe" {
+	if command != "probe" && command != "init" {
 		fs.StringVar(&a.project, "p", project.DefaultFile, "project file")
 	}
 	if slices.Contains([]string{"render", "graph", "still", "sheet"}, command) {

@@ -153,6 +153,8 @@ func (a *app) editPlan(ctx context.Context) int {
 		return a.fail(exitProject, "write", err)
 	}
 	a.origin, a.project = filepath.Dir(a.project), filepath.Join(scratch, "edit.dalcy.yaml")
+	// Diagnostics name the candidate where the plan publishes it, not the scratch copy that is removed.
+	a.shownFile = filepath.Join(dir, "edit.dalcy.yaml")
 	_, tl, ds, code := a.load(ctx)
 	if tl == nil {
 		return code
@@ -165,7 +167,7 @@ func (a *app) editPlan(ctx context.Context) int {
 		}
 	}
 	for i := range ds {
-		ds[i].File = filepath.Join(dir, "edit.dalcy.yaml")
+		ds[i].File = a.shownFile
 	}
 	res := planResult{Plan: id, Base: base, Candidate: rev, Frames: tl.Frames(), Diagnostics: ds}
 	res.Steps = planSteps(tl, len(tl.Steps)-len(add))

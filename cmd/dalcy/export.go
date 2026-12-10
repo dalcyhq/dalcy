@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/dalcyhq/dalcy/internal/otio"
+	"github.com/dalcyhq/dalcy/internal/project"
 )
 
 type exportResult struct {
@@ -19,6 +20,8 @@ type exportResult struct {
 	Clips       int      `json:"clips"`
 	Transitions int      `json:"transitions"`
 	Warnings    []string `json:"warnings"`
+	// Diagnostics are the project's warnings; Warnings are what the export leaves out.
+	Diagnostics []project.Diagnostic `json:"diagnostics"`
 }
 
 // export writes the project as an OpenTimelineIO file, by default `<project name>.otio` beside the project. It
@@ -52,7 +55,8 @@ func (a *app) export(ctx context.Context, operands []string) int {
 	if err := publish(file, append(data, '\n'), replace); err != nil {
 		return a.fail(exitProject, "write", err)
 	}
-	res := exportResult{File: file, Tracks: sum.Tracks, Clips: sum.Clips, Transitions: sum.Transitions, Warnings: sum.Warnings}
+	res := exportResult{File: file, Tracks: sum.Tracks, Clips: sum.Clips, Transitions: sum.Transitions, Warnings: sum.Warnings,
+		Diagnostics: ds}
 	if res.Warnings == nil {
 		res.Warnings = []string{}
 	}
