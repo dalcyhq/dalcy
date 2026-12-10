@@ -4,98 +4,138 @@
 
 Your agent writes the edit. dalcy checks it, renders it and checks the render. Define once, render repeatedly.
 
-dalcy is made to be driven by an agent. Ask Claude Code or another coding agent for a cut in plain words. It writes a
-dalcy project file and runs dalcy on it, and you keep the file: you can read it, check it and render it again.
-Run `dalcy guide` for the instructions an agent follows. [Editing as Code](docs/editing-as-code.md) explains why the
-edit is a file.
+dalcy is a command-line video editor made to be driven by a coding agent. The edit is a YAML project file,
+`edit.dalcy.yaml`: the media, the part of each shot to use, effects, titles, transitions, sound and the output format.
+dalcy checks the file, renders it with FFmpeg and checks the render against the file. It is one Go binary. FFmpeg and
+ffprobe do every decode, filter and encode.
 
-dalcy is a front end to ffmpeg. ffmpeg and ffprobe do every decode, filter and encode. dalcy adds the editing
-definition, the checks before and after a render, and a command-line workflow that a person or an agent can drive.
+Ask Claude Code or another coding agent for a cut in plain words. The agent runs `dalcy guide`, writes the project
+file, looks at the stills and checks dalcy makes, and fixes the file until the render matches. You keep the file. You
+can read it, review it in git and render it again without the agent.
+[See a real run](https://dalcyhq.github.io/agents.html).
 
-The name comes from Jeanne d'Alcy, actress and wife of Georges Méliès.
+## Why a file
 
-`probe`, `check`, `render`, `graph`, `still`, `sheet`, `scope`, `measure` and `verify` work for cuts, dissolves,
-wipes, slides, circles and dips to black or white on video and audio tracks, with gaps, image, color and text clips, keyframed position, size, rotation, opacity
-and volume, fades, color, tone curve and lookup table changes, and ordered range cuts and color layers. `dalcy guide` prints the instructions an agent needs to edit with them.
-`dalcy export otio` writes the tracks as an OpenTimelineIO file for an NLE.
-`docs/design.md` describes the project file and the whole editor.
+[Editing as Code](https://dalcyhq.github.io/editing-as-code.html) applies the idea of Infrastructure as Code to video.
 
-## Requirements
+- **Agent-native.** Every command except `guide` takes `--json`. `dalcy guide` prints the instructions an agent
+  follows, from the installed program, so they match its version.
+- **Checked before the render.** `dalcy check` reports problems with their line and column where it can. An unknown
+  field is an error, and so is a time with no unit.
+- **Checked after the render.** `dalcy render --report` writes a verify report and a contact sheet of the output.
+  `dalcy verify` compares any file with the project and exits 3 when a check fails.
+- **Reproducible.** `dalcy render` reads the project file, the footage and the files the project names. It needs no
+  agent and no AI model.
+- **Reviewable.** The edit is plain text that git can diff. `dalcy edit plan` and `dalcy edit apply` change a project
+  with a list of operations. `edit plan --base` refuses a plan written against another revision of the file.
+- **No window.** An agent sees the edit through files dalcy writes: stills, contact sheets, scopes, drafts and filter
+  graphs.
 
-Go 1.26 and FFmpeg 9.1 or newer. dalcy finds `ffmpeg` on `PATH` or through `DALCY_FFMPEG`.
-`transcribe` and `captions` also need an ffmpeg built with `--enable-whisper` and a whisper.cpp model
-(`--model` or `DALCY_WHISPER_MODEL`): `ggml-base.en.bin` for English, a multilingual one such as `ggml-small.bin`
-with `--language ja` for Japanese. Burned-in Japanese captions need a font with Japanese glyphs (`fonts-noto-cjk`).
-
-
-## Try it
-
-The example cuts three shots from *Tears of Steel*, © Blender Foundation, [mango.blender.org](https://mango.blender.org),
-[CC BY 3.0](https://creativecommons.org/licenses/by/3.0/). `fetch.sh` downloads the shots into `examples/tos/media/`
-and needs `bc`.
-
-```sh
-examples/tos/fetch.sh
-go run ./cmd/dalcy check -p examples/tos/edit.dalcy.yaml
-go run ./cmd/dalcy render --report -p examples/tos/edit.dalcy.yaml
-```
-
-The render is `examples/tos/out.mp4`. Its filter graph is `examples/tos/.dalcy/graph.txt`. Because the command has
-`--report`, the render also writes the FFmpeg command that made the file, `examples/tos/.dalcy/render.sh`,
-`examples/tos/out.verify.json`, which compares the file with the project, and `examples/tos/out.sheet.png`, a still of
-the file for every second. Without `--report` the render writes the output and the working files in `.dalcy`, but none of those
-three. `dalcy verify <file>` repeats the comparison for any file and exits 3 when a check fails.
-
-To look at the edit without a full render (`--range`'s end is not included):
+## Install
 
 ```sh
-go run ./cmd/dalcy sheet -p examples/tos/edit.dalcy.yaml              # a still every second, labelled
-go run ./cmd/dalcy still -p examples/tos/edit.dalcy.yaml --at 3s      # one frame as a PNG
-go run ./cmd/dalcy scope -p examples/tos/edit.dalcy.yaml --at 3s      # its waveform and vectorscope
-go run ./cmd/dalcy render -p examples/tos/edit.dalcy.yaml --range 2s-5s --draft
+go install github.com/dalcyhq/dalcy/cmd/dalcy@latest
 ```
 
-These write into `examples/tos/.dalcy/preview/`. Sheet labels need a font that FFmpeg can find through fontconfig.
+dalcy needs Go 1.26 to build and FFmpeg 9.1 or newer to run. It finds `ffmpeg` through `DALCY_FFMPEG` or on `PATH`,
+looks for `ffprobe` beside it or on `PATH`, and refuses an older FFmpeg. Transcription and caption generation also
+need an FFmpeg built with `--enable-whisper` and a whisper.cpp model
+([Footage understanding](https://dalcyhq.github.io/footage-understanding.html)).
 
-### Starting a project
+## A first cut
 
-`dalcy init` writes a project that plays each file whole, and `range.cut` ops trim it. This rebuilds the first
-three-shot cut from the `examples/tos/media/` shots (the files are named in the order they play):
+The footage is from *Tears of Steel*, © Blender Foundation, [mango.blender.org](https://mango.blender.org),
+[CC BY 3.0](https://creativecommons.org/licenses/by/3.0/). `fetch.sh` downloads three shots, music and a logo into
+`examples/tos/media/`. It needs ffmpeg, curl and `bc`.
 
 ```sh
-cd examples/tos/media
-dalcy init . ship.mp4 celia.mp4 thom.mp4 --size 1920x1080
-dalcy edit plan --base "$(dalcy check --json | jq -r .revision)" --ops ops.json
-dalcy edit apply --plan <ID>
+git clone https://github.com/dalcyhq/dalcy
+cd dalcy/examples/tos
+./fetch.sh
 ```
 
-`ops.json` holds the cuts, last first so that each one's frames are still where the plan says:
-`range.cut` 317f-341f, 197f-245f, 195f-197f, 99f-123f, 84f-99f and 0f-12f.
+Save this as `cut.dalcy.yaml` in `examples/tos`. It cuts three shots, joins them with a dissolve and a wipe, and puts
+a title over the first two seconds.
 
-### Interview with pauses cut and captions
-
-`examples/interview/` shows a minute of an interview with the physical geographer Hannah Cloke, from
-["Interview on extreme weather with physical geographer Hannah Cloke"](https://commons.wikimedia.org/wiki/File:Interview_on_extreme_weather_with_physical_geographer_Hannah_Cloke_%E2%80%93_The_Royal_Society.webm),
-© The Royal Society, [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/), shortened and re-encoded.
-The pauses are `range.cut` ops found with `dalcy silence`, and `captions.srt` came from `dalcy captions`
-(needs the whisper-enabled ffmpeg and model named above). Rendering needs neither.
+```yaml
+version: 1
+output:
+  file: cut.mp4
+  size: 960x400
+  fps: 24
+media:
+  ship: media/ship.mp4
+  celia: media/celia.mp4
+  thom: media/thom.mp4
+tracks:
+  - name: main
+    kind: video
+    clips:
+      - {id: ship, media: ship, in: 0.5s, out: 3.5s}
+      - {id: celia, media: celia, in: 1s, out: 4s, transition: {kind: dissolve, length: 12f}}
+      - {id: thom, media: thom, in: 2s, out: 5s, transition: {kind: wiperight, length: 12f}}
+  - name: titles
+    kind: video
+    clips:
+      - id: title
+        text: "TEARS OF STEEL"
+        at: 0.5s
+        length: 2s
+        style: {font: "DejaVu Sans:bold", size: 64, color: white}
+```
 
 ```sh
-examples/interview/fetch.sh
-go run ./cmd/dalcy render -p examples/interview/edit.dalcy.yaml
+dalcy check -p cut.dalcy.yaml
+dalcy render --report -p cut.dalcy.yaml
 ```
 
-### Japanese captions
+`check` prints `cut.dalcy.yaml: ok: 4 clips, 192 frames (8s) at 960x400, 24 fps`. `render` writes `cut.mp4`, then
+verifies it: `cut.verify.json` holds a pass or fail for each [check](https://dalcyhq.github.io/checks.html),
+`cut.sheet.png` shows one labelled still per second, and `.dalcy/render.sh` holds the FFmpeg command that made the
+file. The title and the sheet labels need fonts that FFmpeg finds through fontconfig. To look at an edit without a
+full render, see [Eyes](https://dalcyhq.github.io/eyes.html).
 
-`examples/ja/` shows a minute of a spoken Japanese Wikipedia article with burned-in Japanese captions. It is from
-[「女神湖」](https://commons.wikimedia.org/wiki/File:%E6%97%A5%E6%9C%AC%E8%AA%9E%E7%89%88%E3%82%A6%E3%82%A3%E3%82%AD%E3%83%9A%E3%83%87%E3%82%A3%E3%82%A2_%E9%8C%B2%E9%9F%B3%E8%A8%98%E4%BA%8B%E3%80%8C%E5%A5%B3%E7%A5%9E%E6%B9%96%E3%80%8D2026%E5%B9%B41%E6%9C%882%E6%97%A511%E6%99%8252%E5%88%86.ogg)
-by 麦茶亭しげちー, [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/), cut to one minute. `captions.srt`
-came from `dalcy captions --model ggml-small.bin` and keeps whisper's misreadings.
+## With an agent
 
-```sh
-examples/ja/fetch.sh
-go run ./cmd/dalcy render -p examples/ja/edit.dalcy.yaml
-```
+Tell your agent to run `dalcy guide` and follow it. The guide covers the editing loop, every field, effect and
+transition of the project file, every check, and every command with its flags. It needs no project and no footage.
+[Guide for agents](https://dalcyhq.github.io/guide.html) shows its topics, and
+[Agentic video editing](https://dalcyhq.github.io/agents.html) follows one run with Claude Code step by step.
+
+## Features
+
+Each link goes to a page with a clip, still or output that dalcy made, and the commands that made it. The
+[features page](https://dalcyhq.github.io/features.html) lists them all.
+
+| Job | What dalcy does |
+|-----|-----------------|
+| Assemble | [Cut shots in order](https://dalcyhq.github.io/three-cut-edit.html), [start from a folder of footage](https://dalcyhq.github.io/project-setup.html), [run operations in order](https://dalcyhq.github.io/ordered-edits.html), [add video and audio tracks](https://dalcyhq.github.io/tracks.html), [transitions](https://dalcyhq.github.io/transitions.html), [keyframes](https://dalcyhq.github.io/keyframes.html), [speed and ramps](https://dalcyhq.github.io/speed.html), [smooth slow motion](https://dalcyhq.github.io/smooth-slow-motion.html) |
+| Look and check | [Stills, contact sheets, drafts and scopes](https://dalcyhq.github.io/eyes.html), [checks against the project](https://dalcyhq.github.io/checks.html), [find scene changes and pauses](https://dalcyhq.github.io/footage-understanding.html) |
+| Picture | [Color and titles](https://dalcyhq.github.io/color-and-titles.html), [title styling](https://dalcyhq.github.io/title-style.html), [balance and vignette](https://dalcyhq.github.io/balance-vignette.html), [blur and sharpen](https://dalcyhq.github.io/blur-sharpen.html), [masks and qualifiers](https://dalcyhq.github.io/masks.html), [moving windows](https://dalcyhq.github.io/window-keys.html), [follow a tracker](https://dalcyhq.github.io/follow-track.html), [matte file](https://dalcyhq.github.io/matte-file.html), [keying](https://dalcyhq.github.io/keying.html), [shape mask](https://dalcyhq.github.io/shape-mask.html), [stabilizing](https://dalcyhq.github.io/stabilizing.html), [video noise reduction](https://dalcyhq.github.io/video-denoise.html), [blend modes](https://dalcyhq.github.io/blend-modes.html) |
+| Sound and captions | [Audio finishing](https://dalcyhq.github.io/audio-finishing.html), [pitch](https://dalcyhq.github.io/pitch.html), [sound pictures](https://dalcyhq.github.io/sound-pictures.html), [Japanese captions](https://dalcyhq.github.io/japanese-captions.html), [captions import](https://dalcyhq.github.io/captions-import.html) |
+| Hand off and scale | [OpenTimelineIO export](https://dalcyhq.github.io/otio-export.html), [input seeking](https://dalcyhq.github.io/input-seeking.html), [chunked rendering](https://dalcyhq.github.io/chunked-rendering.html), [delivery codecs](https://dalcyhq.github.io/delivery-codecs.html), [NVIDIA hardware encoding](https://dalcyhq.github.io/hardware-encoding.html), [copy cut](https://dalcyhq.github.io/copy-cut.html) |
+
+## dalcy-ui
+
+[dalcy-ui](https://github.com/dalcyhq/dalcy-ui) is a separate program, in its first stage. It is a browser page on
+your own machine that opens a folder and shows its project as a timeline, with a viewer, scopes and dalcy's jobs. It
+runs dalcy for its sheets, stills, drafts and scope checks. [Screenshots](https://dalcyhq.github.io/ui.html).
+
+## More examples
+
+Each folder has a `fetch.sh` that downloads its media. The credits for each source are in its `edit.dalcy.yaml`.
+
+- `examples/tos/` grades four clips from three Tears of Steel shots, with a moving title, a logo and music under
+  them. Footage © Blender Foundation, [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/). Music: "Local Forecast -
+  Elevator", Kevin MacLeod, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+- `examples/key/` keys a green-screen shot from Tears of Steel over a shot of a balcony. Footage © Blender
+  Foundation, [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/).
+- `examples/interview/` cuts the pauses from a minute of an interview with Hannah Cloke and burns in captions from
+  `dalcy captions`. Footage © The Royal Society, [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/).
+- `examples/ja/` burns Japanese captions from `dalcy captions` over a minute of a spoken Japanese Wikipedia article.
+  Recording by 麦茶亭しげちー, [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).
+
+[docs/design.md](docs/design.md) describes the project file and the whole editor.
 
 ## License
 
