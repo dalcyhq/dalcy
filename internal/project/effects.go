@@ -3,6 +3,7 @@ package project
 import (
 	"bufio"
 	"io"
+	"maps"
 	"math"
 	"os"
 	"path/filepath"
@@ -363,10 +364,10 @@ func (r *resolver) curve(tl *Timeline, p fieldPath, v any, kind valueKind, lengt
 	return out, ok
 }
 
-// onlyFields reports every field of m that is not one of the names.
+// onlyFields reports every field of m that is not one of the names, in name order so the report is the same each run.
 func (r *resolver) onlyFields(p fieldPath, m map[string]any, names ...string) bool {
 	ok := true
-	for k := range m {
+	for _, k := range slices.Sorted(maps.Keys(m)) {
 		if !slices.Contains(names, k) {
 			r.d.errorf(CodeUnknownField, p.child(k), "unknown field %q; use %s", k, strings.Join(names, ", "))
 			ok = false
@@ -909,14 +910,19 @@ func (r *resolver) clipCompress(p fieldPath, fields map[string]any, pc *PlacedCl
 		r.d.errorf(CodeEffect, p, "the clip plays no sound to compress")
 		return false
 	}
+	// The fields are read in the order of CompressLimits, so a bad field is reported the same way on every run.
 	vals := map[string]*float64{}
-	for name, v := range fields {
+	for _, f := range CompressLimits() {
+		v, set := fields[f.Name]
+		if !set {
+			continue
+		}
 		n, good := number(v)
 		if !good {
-			r.d.errorf(CodeEffect, p.child(name), "write %s as a number", name)
+			r.d.errorf(CodeEffect, p.child(f.Name), "write %s as a number", f.Name)
 			return false
 		}
-		vals[name] = &n
+		vals[f.Name] = &n
 	}
 	pc.Compress = r.placeCompress(p, &CompressSpec{vals["threshold"], vals["ratio"], vals["attack"], vals["release"], vals["makeup"]})
 	return pc.Compress != nil
