@@ -60,6 +60,21 @@ func (r *Report) expect(ok bool, name CheckName, format string, args ...any) {
 	r.add(name, status, format, args...)
 }
 
+// checkAudioLength compares the sound of m with want seconds, both by its decoded samples and by its timestamps. A
+// stream whose last packets carry collapsed timestamps decodes to its full length but plays short. A file that gives no
+// length by timestamps fails: its sound could play short. dalcy's renders always give one.
+func (r *Report) checkAudioLength(m *Measurement, want, frame float64, of string) {
+	tolerance := lengthFrames*frame + aacFrame
+	if m.AudioPlayed <= 0 {
+		r.expect(false, CheckAudioLength, "sound is %.3fs; its length by timestamps is not measured, as the file gives "+
+			"none; %s is %.3fs", m.AudioDuration, of, want)
+		return
+	}
+	ok := math.Abs(m.AudioDuration-want) <= tolerance && math.Abs(m.AudioPlayed-want) <= tolerance
+	r.expect(ok, CheckAudioLength, "sound is %.3fs (%.3fs by its timestamps); %s is %.3fs",
+		m.AudioDuration, m.AudioPlayed, of, want)
+}
+
 // Verify compares the measurement m of file with what tl says a render of it should be. tl and m must not be nil.
 func Verify(ctx context.Context, tools *ffmpeg.Tools, tl *project.Timeline, file string, m *Measurement) (*Report, error) {
 	r := &Report{File: file, Pass: true, Measured: m}
@@ -71,9 +86,7 @@ func Verify(ctx context.Context, tools *ffmpeg.Tools, tl *project.Timeline, file
 
 	r.expect(math.Abs(m.Duration-want) <= lengthFrames*frame+1e-6, CheckVideoLength,
 		"picture is %.3fs; the timeline is %.3fs", m.Duration, want)
-	mix := float64(tl.SoundFrames()) * frame
-	r.expect(math.Abs(m.AudioDuration-mix) <= lengthFrames*frame+aacFrame, CheckAudioLength,
-		"sound is %.3fs; the timeline's mix is %.3fs", m.AudioDuration, mix)
+	r.checkAudioLength(m, float64(tl.SoundFrames())*frame, frame, "the timeline's mix")
 	r.expect(m.Frames == tl.Frames(), CheckFrameCount, "%d frames; the timeline has %d", m.Frames, tl.Frames())
 
 	got := fmt.Sprintf("%s %g fps %s, %s %d Hz %d ch", m.Size, m.FPS, m.VideoCodec, m.AudioCodec, m.SampleRate, m.Channels)

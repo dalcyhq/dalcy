@@ -50,9 +50,7 @@ func (r *Report) verifyCopy(ctx context.Context, tools *ffmpeg.Tools, tl *projec
 		m.Frames, lo, hi, plan.Frames(), plan.Start, plan.Out, plan.Delay)
 	src := plan.Source
 	if plan.Audio {
-		want := float64(plan.Frames()) * frame
-		r.expect(math.Abs(m.AudioDuration-want) <= lengthFrames*frame+aacFrame, CheckAudioLength,
-			"sound is %.3fs; the copy's span is %.3fs", m.AudioDuration, want)
+		r.checkAudioLength(m, float64(plan.Frames())*frame, frame, "the copy's span")
 	}
 	audio, rate := "", 0
 	if plan.Audio {
