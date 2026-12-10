@@ -680,13 +680,13 @@ func (g *graph) sound(w Window, label string) {
 		}
 		order = append(order, i)
 	}
-	g.duck(streams)
+	length := at(w.To) - at(w.From)
+	g.duck(streams, length)
 	var mix strings.Builder
 	for _, i := range order {
 		fmt.Fprintf(&mix, "[%s]", streams[i])
 	}
 	tracks := len(order)
-	length := at(w.To) - at(w.From)
 	switch tracks {
 	case 0:
 		g.chain("anullsrc=r=%d:cl=%s,atrim=end_sample=%d,aformat=sample_fmts=fltp[%s]", g.tl.AudioRate, project.MixLayout, length, label)
@@ -706,9 +706,12 @@ func (g *graph) sound(w Window, label string) {
 // duck lowers each ducked track's stream under its key track's, and updates streams. The key stream is split so that
 // it still goes to the mix. The key is first made into a steady signal that is full level whenever there is sound
 // above -45 dB and silent otherwise, so that sidechaincompress at ratio 20 lowers the track by close to the amount
-// whatever the level of the key: the threshold is where a full-level key is that many dB over it. The key is padded with
-// silence, because sidechaincompress ends with its shorter input and the track must play out and recover.
-func (g *graph) duck(streams map[int]string) {
+// whatever the level of the key: the threshold is where a full-level key is that many dB over it. sidechaincompress
+// ends as soon as either input ends, dropping samples of the other that it has not paired yet, so both inputs are
+// padded with silence and the result is trimmed to the window's length samples: the track then always plays out and
+// recovers. With only the key padded, the track lost up to 0.16 s of its end in 3 of 40 renders run 4 at a time, when
+// the key's branch fell behind.
+func (g *graph) duck(streams map[int]string, length int64) {
 	byKey := map[int][]int{}
 	for i, t := range g.tl.Tracks {
 		if _, ok := streams[i]; ok && t.Duck != nil {
@@ -729,8 +732,9 @@ func (g *graph) duck(streams map[int]string) {
 			threshold := math.Max(0.000976, math.Pow(10, -d.Amount/duckGain/20))
 			g.chain("[t%da_k%d]compand=attacks=0.002:decays=0.05:points=-60/-115|-45/-115|-44/0|0/0:soft-knee=0.01,apad[t%da_key]",
 				key, n, i)
-			g.chain("[%s][t%da_key]sidechaincompress=threshold=%g:ratio=20:attack=%g:release=%g:makeup=1[t%da_d]",
-				streams[i], i, threshold, d.Attack, d.Release, i)
+			g.chain("[%s]apad[t%da_p]", streams[i], i)
+			g.chain("[t%da_p][t%da_key]sidechaincompress=threshold=%g:ratio=20:attack=%g:release=%g:makeup=1,"+
+				"atrim=end_sample=%d[t%da_d]", i, i, threshold, d.Attack, d.Release, length, i)
 			streams[i] = fmt.Sprintf("t%da_d", i)
 		}
 	}
