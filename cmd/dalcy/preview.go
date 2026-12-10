@@ -71,7 +71,7 @@ func (a *app) graph(ctx context.Context) int {
 		return a.emit(graphResult{Command: append([]string{tools.FFmpeg}, plan.Args...), Graph: plan.Graph, Notes: notesOf(plan), Diagnostics: ds})
 	}
 	a.warn(ds)
-	fmt.Fprintf(a.stdout, "%s\n# %s\n", plan.Script(tools.FFmpeg, a.depth()), graphName)
+	fmt.Fprintf(a.stdout, "%s\n# render writes this graph to %s\n", plan.Script(tools.FFmpeg, a.depth()), graphName)
 	for _, n := range plan.Notes {
 		fmt.Fprintf(a.stdout, "# %s\n", n)
 	}
