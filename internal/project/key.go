@@ -14,7 +14,7 @@ type ClipKey struct {
 	// Level is the luma, from 0 (black) to 1 (white) on the picture's full-range scale, that is cleared, and Tolerance how
 	// far from it a pixel still is.
 	Level, Tolerance float64
-	// Matrix (`bt601`, `bt709` or `bt2020`) and Range (`tv` or `pc`) are how the source picture is coded. The key works on
+	// Matrix (`bt601` or `bt709`) and Range (`tv` or `pc`) are how the source picture is coded. The key works on
 	// the picture converted to BT.601 full range, and its result is converted back.
 	Matrix, Range string
 	// Color is the key color, `#RRGGBB`.
@@ -151,6 +151,9 @@ func (r *resolver) garbage(tl *Timeline, p fieldPath, fields map[string]any, k *
 		return true
 	}
 	gp := p.child("garbage")
+	if body, _ := raw.(map[string]any); !r.onlyFields(gp, body, fieldSets["key.garbage"]...) {
+		return false
+	}
 	m, ok := r.invertWindow(tl, gp, raw, pc.Length(), "garbage")
 	if !ok {
 		return false
