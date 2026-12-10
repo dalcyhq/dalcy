@@ -50,7 +50,8 @@ type CheckInfo struct {
 	Problem string
 }
 
-// Catalog lists the checks in the order a report holds them. copy_cut is only in the report of a copy render.
+// Catalog lists the checks in the order the report of an ordinary render holds them. copy_cut is only in the report
+// of a copy render, whose order copyProblem gives.
 func Catalog() []CheckInfo {
 	frames := fmt.Sprintf("%g frame", lengthFrames)
 	return []CheckInfo{
