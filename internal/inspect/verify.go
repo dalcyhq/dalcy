@@ -61,14 +61,16 @@ func (r *Report) expect(ok bool, name CheckName, format string, args ...any) {
 }
 
 // checkAudioLength compares the sound of m with want seconds, both by its decoded samples and by its timestamps. A
-// stream whose last packets carry collapsed timestamps decodes to its full length but plays short. A stream length of
-// zero means the file gives none, and only the samples are compared.
+// stream whose last packets carry collapsed timestamps decodes to its full length but plays short. A file that gives no
+// length by timestamps fails: its sound could play short. dalcy's renders always give one.
 func (r *Report) checkAudioLength(m *Measurement, want, frame float64, of string) {
 	tolerance := lengthFrames*frame + aacFrame
-	ok := math.Abs(m.AudioDuration-want) <= tolerance
-	if m.AudioPlayed > 0 {
-		ok = ok && math.Abs(m.AudioPlayed-want) <= tolerance
+	if m.AudioPlayed <= 0 {
+		r.expect(false, CheckAudioLength, "sound is %.3fs; its length by timestamps is not measured, as the file gives "+
+			"none; %s is %.3fs", m.AudioDuration, of, want)
+		return
 	}
+	ok := math.Abs(m.AudioDuration-want) <= tolerance && math.Abs(m.AudioPlayed-want) <= tolerance
 	r.expect(ok, CheckAudioLength, "sound is %.3fs (%.3fs by its timestamps); %s is %.3fs",
 		m.AudioDuration, m.AudioPlayed, of, want)
 }
