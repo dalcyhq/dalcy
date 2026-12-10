@@ -226,6 +226,11 @@ func (a *app) render(ctx context.Context) int {
 	if tl == nil {
 		return code
 	}
+	if a.renderOutput != "" {
+		if err := checkInside(tl.Dir, resolve(tl.Dir, a.renderOutput)); err != nil {
+			return a.fail(exitProject, "usage", fmt.Errorf("-o: %w", err))
+		}
+	}
 	if tl.Output.Copy {
 		return a.copyRender(ctx, tools, tl, ds)
 	}
