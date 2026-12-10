@@ -89,10 +89,10 @@ dalcy check -p cut.dalcy.yaml
 dalcy render --report -p cut.dalcy.yaml
 ```
 
-`check` prints `cut.dalcy.yaml: ok: 4 clips, 192 frames (8s) at 960x400, 24 fps`. `render` writes `cut.mp4`.
-With `--report` it also verifies the file: `cut.verify.json` holds a pass or fail for each
-[check](https://dalcyhq.github.io/checks.html), `cut.sheet.png` shows one labelled still per second, and
-`.dalcy/render.sh` holds the FFmpeg command that made the file. The title and the sheet labels need fonts that
+`check` prints `cut.dalcy.yaml: ok: 4 clips, 192 frames (8s) at 960x400, 24 fps`. `render` writes `cut.mp4`
+and verifies it against the project. With `--report` it also writes `cut.verify.json` with a pass or fail for each
+[check](https://dalcyhq.github.io/checks.html), `cut.sheet.png` with one labelled still per second, and
+`.dalcy/render.sh` with the FFmpeg command that made the file. The title and the sheet labels need fonts that
 FFmpeg finds through fontconfig. To look at an edit without a full render, see [Eyes](https://dalcyhq.github.io/eyes.html).
 
 ## With an agent
