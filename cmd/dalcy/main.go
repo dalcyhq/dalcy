@@ -440,6 +440,10 @@ func describe(info *ffmpeg.MediaInfo) string {
 	parts := []string{fmt.Sprintf("%.3fs", info.Duration)}
 	if v := info.Video; v != nil {
 		parts = append(parts, fmt.Sprintf("video %s %dx%d %.3f fps", v.Codec, v.Width, v.Height, v.FrameRate()))
+		if v.Rotation != 0 {
+			w, h := v.DisplaySize()
+			parts = append(parts, fmt.Sprintf("rotation %d (shown %dx%d)", v.Rotation, w, h))
+		}
 	}
 	if s := info.Audio; s != nil {
 		parts = append(parts, fmt.Sprintf("audio %s %d Hz %d ch", s.Codec, s.SampleRate, s.Channels))

@@ -308,7 +308,8 @@ files are named, it uses only those, relative to `dir`, in the order given, and 
 error. Each media file is listed under `media` with a name made from its file name (other characters become `_`, and
 a repeat gets `_2`, `_3`). Each video file becomes one clip that plays the whole file on the track `main`, and each
 audio-only file one on the track `audio`; images are listed and not placed. `output.size` and `output.fps` come from
-the first video file (`--size WxH` overrides the size). The output file is the name after `-o`, else the
+the first video file, with the picture as it is shown: a file stored with a quarter-turn rotation, as phones store
+portrait video, gives its height by its width (`--size WxH` overrides the size). The output file is the name after `-o`, else the
 replaced project's, else the first of `out.mp4`, `out-2.mp4` that does not exist in `dir`. Every path is written as a YAML scalar, so names with `#` or `: ` read back unchanged. A folder with no
 video file is refused with exit 1 and a message saying so, because a project needs a picture.
 
@@ -324,7 +325,7 @@ and frames, and the frames of the program.
 
 | Command | Job | Output | Task |
 |---|---|---|---|
-| `dalcy probe <file>...` | Size, frame rate, length, sound channels of each file (`ffprobe`) | text / JSON | 1 |
+| `dalcy probe <file>...` | Size, display rotation, frame rate, length, sound channels of each file (`ffprobe`) | text / JSON | 1 |
 | `dalcy check` | Load and validate the project, print every problem with path and line | text / JSON, exit 1 on errors | 1 |
 | `dalcy render` | Compile, run ffmpeg, save the graph; from task 3 also run `verify`; with `--report` also save the command and write a sheet | `out.mp4`; with `--report` also `out.verify.json`, `out.sheet.png` and `.dalcy/render.sh` | 1; checks in 3 |
 | `dalcy graph` | Print the ffmpeg command, the filter graph and the seek note of each clip without running it | text | 2 |

@@ -39,6 +39,9 @@ type VideoStream struct {
 	Tag    string `json:"tag,omitempty"`
 	Width  int    `json:"width"`
 	Height int    `json:"height"`
+	// Rotation is the display rotation in degrees from the stream's display matrix, as ffprobe reports it (90, -90,
+	// 180), or 0 when the stream has none. Width and Height are the stored picture; DisplaySize gives the shown one.
+	Rotation int `json:"rotation,omitempty"`
 	// RateNum/RateDen is the stream's frame rate (r_frame_rate).
 	RateNum int `json:"rate_num"`
 	RateDen int `json:"rate_den"`
@@ -99,6 +102,15 @@ type AudioStream struct {
 	Played float64 `json:"played_s,omitempty"`
 }
 
+// DisplaySize returns the picture's width and height as it is shown: Width and Height swapped when Rotation is a
+// quarter or three-quarter turn, as phones store portrait video.
+func (v *VideoStream) DisplaySize() (int, int) {
+	if v.Rotation%90 == 0 && (v.Rotation/90)%2 != 0 {
+		return v.Height, v.Width
+	}
+	return v.Width, v.Height
+}
+
 // FrameRate returns the video frame rate in frames per second.
 func (v *VideoStream) FrameRate() float64 {
 	if v.RateDen == 0 {
@@ -135,7 +147,7 @@ func roundRatio(a, b int64) int {
 }
 
 // cacheVersion changes when Probe describes a file differently, so that older cache entries are not used.
-const cacheVersion = 12
+const cacheVersion = 13
 
 // Prober reads media files with ffprobe and keeps the results in an optional cache directory, keyed by absolute
 // path, size and modification time.
@@ -356,6 +368,10 @@ type probeOutput struct {
 		Disposition struct {
 			AttachedPic int `json:"attached_pic"`
 		} `json:"disposition"`
+		SideData []struct {
+			Type     string  `json:"side_data_type"`
+			Rotation float64 `json:"rotation"`
+		} `json:"side_data_list"`
 		NbFrames      string `json:"nb_frames"`
 		Duration      string `json:"duration"`
 		StartTime     string `json:"start_time"`
@@ -391,6 +407,11 @@ func parseProbe(path string, b []byte) (*MediaInfo, error) {
 				RateNum: num, RateDen: den, Frames: frames, Duration: parseFloat(s.Duration),
 				StartTime: parseFloat(s.StartTime), PixFmt: s.PixFmt, Profile: unknownToEmpty(s.Profile), ColorSpace: s.ColorSpace, ColorRange: s.ColorRange, ChromaLocation: unspecifiedToEmpty(s.ChromaLoc), AlphaMode: s.Tags.AlphaMode == "1",
 				ConstantRate: num > 0 && den > 0 && avgNum*den == num*avgDen,
+			}
+			for _, d := range s.SideData {
+				if d.Type == "Display Matrix" {
+					info.Video.Rotation = int(math.Round(d.Rotation))
+				}
 			}
 			tickNum, tickDen := parseRate(s.TimeBase)
 			info.Video.TickNum, info.Video.TickDen = int64(tickNum), int64(tickDen)
