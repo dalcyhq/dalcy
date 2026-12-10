@@ -86,7 +86,8 @@ func Starter(ctx context.Context, prober Prober, dir string, files []string, siz
 	for _, m := range found {
 		if v := m.info.Video; v != nil && !isImage(m.file) {
 			if auto {
-				size = fmt.Sprintf("%dx%d", v.Width&^1, v.Height&^1)
+				w, h := v.DisplaySize()
+				size = fmt.Sprintf("%dx%d", w&^1, h&^1)
 			}
 			fps = max(1, min(240, int(math.Round(v.FrameRate()))))
 			break
