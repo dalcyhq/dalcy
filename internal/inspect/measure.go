@@ -54,8 +54,8 @@ type Measurement struct {
 	Black         []Span    `json:"black"`
 	Cuts          []float64 `json:"cuts"`
 	LumaPerSecond []float64 `json:"luma_per_s"`
-	// AudioPlayed is the sound's length by its timestamps, as ffprobe reads it, which players follow. It is the
-	// container's length when the container gives none for the stream.
+	// AudioPlayed is the sound's length by its timestamps, which players follow (see ffmpeg.AudioStream.Played). It
+	// is zero when the file does not give it.
 	AudioPlayed float64 `json:"audio_played_s,omitempty"`
 }
 
@@ -93,7 +93,7 @@ func Measure(ctx context.Context, tools *ffmpeg.Tools, file string, info *ffmpeg
 		Silence: []Span{}, Black: []Span{}, Cuts: []float64{}, LumaPerSecond: []float64{},
 	}
 	if a := info.Audio; a != nil {
-		m.AudioCodec, m.SampleRate, m.Channels, m.AudioPlayed = a.Codec, a.SampleRate, a.Channels, a.Duration
+		m.AudioCodec, m.SampleRate, m.Channels, m.AudioPlayed = a.Codec, a.SampleRate, a.Channels, a.Played
 	}
 	if err := m.readFrames(filepath.Join(workDir, frames)); err != nil {
 		return nil, err
