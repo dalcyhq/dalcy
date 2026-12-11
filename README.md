@@ -18,6 +18,7 @@ Ask Claude Code or another coding agent for a cut in plain words. The agent runs
 file, looks at the stills and checks dalcy makes, and fixes the file until the render matches. You keep the file. You
 can read it, review it in git and render it again without the agent.
 [See a real run](https://dalcyhq.github.io/agents.html).
+[Visit the dalcy website](https://dalcyhq.github.io/).
 
 <img src="docs/readme/flow.svg" alt="The agent writes edit.dalcy.yaml. dalcy reads it and runs FFmpeg, which writes out.mp4. dalcy verifies the video against the project and gives the agent stills, contact sheets and checks as JSON.">
 
@@ -51,7 +52,7 @@ need an FFmpeg built with `--enable-whisper` and a whisper.cpp model
 
 To shorten awkward pauses and remove speech fillers, run `dalcy tighten --clip ID` in a project.
 Preview and apply the edit plan to keep each removal as a separate operation.
-See [Tightening a clip](docs/tighten.md).
+See [Tightening a clip](docs/tighten.md) and the [before and after examples](https://dalcyhq.github.io/tighten.html).
 
 ## A first cut
 
@@ -135,7 +136,8 @@ Each link goes to a page with a clip, still or output that dalcy made, and the c
 
 [dalcy-ui](https://github.com/dalcyhq/dalcy-ui) is a separate program, in its first stage. It is a browser page on
 your own machine that opens a folder and shows its project as a timeline, with a viewer, scopes and dalcy's jobs. It
-runs dalcy for its sheets, stills, drafts and scope checks. [Screenshots](https://dalcyhq.github.io/ui.html).
+runs dalcy for its sheets, stills, drafts and scope checks. [dalcy-ui overview](https://dalcyhq.github.io/ui.html) ·
+[Install dalcy-ui](https://dalcyhq.github.io/ui-install.html).
 
 The screenshot shows dalcy-ui's viewer with a draft from dalcy and the browser's scopes. Footage: *Tears of Steel*,
 © Blender Foundation, [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/).
