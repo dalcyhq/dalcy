@@ -68,7 +68,18 @@ func (a *app) tighten(ctx context.Context) int {
 	end := begin + clip.Info.Audio.Duration
 	fps := float64(tl.FPS)
 	played := inspect.Span{From: clip.SoundOffset + float64(clip.In)/fps, To: clip.SoundOffset + float64(clip.Out)/fps}
-	quiet, err := inspect.Silences(ctx, tools, file, work, a.noise, min(a.minSilence, inspect.FillerGap), end)
+	probeMin := max(a.minSilence, 2*tightenSilencePad)
+	if rt := clip.Retime; rt != nil {
+		speed := project.MinSpeed
+		if rt.P > 0 {
+			speed = float64(rt.P) / float64(rt.Q)
+		}
+		probeMin *= speed
+	}
+	if model != "" {
+		probeMin = min(probeMin, inspect.FillerGap)
+	}
+	quiet, err := inspect.Silences(ctx, tools, file, work, a.noise, probeMin, end)
 	if err != nil {
 		return a.ffmpegFailed(err)
 	}
@@ -79,7 +90,7 @@ func (a *app) tighten(ctx context.Context) int {
 			return a.transcribeFailed(err)
 		}
 	}
-	ops := tightenOps(tl, clip, played, quiet, fillers, a.minSilence)
+	ops := tightenOps(tl, clip, quiet, fillers, a.minSilence)
 	if len(ops) == 0 {
 		if a.json {
 			return a.emit(planResult{Base: tl.Revision, Frames: tl.Frames(), Steps: []planStep{}, Diagnostics: ds})
@@ -98,31 +109,27 @@ func (a *app) tighten(ctx context.Context) int {
 	return a.publishPlan(ctx, src, ops)
 }
 
-func tightenOps(tl *project.Timeline, clip *project.PlacedClip, played inspect.Span,
-	quiet, fillers []inspect.Span, minSilence float64) []project.Op {
-	spans := slices.Clone(fillers)
-	for _, s := range quiet {
-		from, to := max(s.From, played.From), min(s.To, played.To)
-		if to-from <= 2*tightenSilencePad {
-			continue
-		}
-		start, end, _, ok := tl.ProgramSpan(clip, from, to)
-		if ok && end-start+1e-9 >= minSilence {
-			spans = append(spans, inspect.Span{From: from + tightenSilencePad, To: to - tightenSilencePad})
-		}
-	}
+func tightenOps(tl *project.Timeline, clip *project.PlacedClip, quiet, fillers []inspect.Span,
+	minSilence float64) []project.Op {
 	type interval struct{ from, to int }
-	cuts := make([]interval, 0, len(spans))
+	cuts := make([]interval, 0, len(quiet)+len(fillers))
 	fps := float64(tl.FPS)
-	for _, s := range spans {
-		from, to, _, ok := tl.ProgramSpan(clip, s.From, s.To)
-		if !ok {
-			continue
-		}
+	addCut := func(from, to float64) {
 		// Round inward so a frame straddling a cut stays in the program.
 		start, end := int(math.Ceil(from*fps-1e-9)), int(math.Floor(to*fps+1e-9))
 		if start < end {
 			cuts = append(cuts, interval{start, end})
+		}
+	}
+	for _, s := range quiet {
+		from, to, _, ok := tl.ProgramSpan(clip, s.From, s.To)
+		if ok && to-from+1e-9 >= minSilence {
+			addCut(from+tightenSilencePad, to-tightenSilencePad)
+		}
+	}
+	for _, s := range fillers {
+		if from, to, _, ok := tl.ProgramSpan(clip, s.From, s.To); ok {
+			addCut(from, to)
 		}
 	}
 	slices.SortFunc(cuts, func(a, b interval) int { return cmp.Compare(a.from, b.from) })

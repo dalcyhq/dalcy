@@ -54,6 +54,7 @@ func Fillers(ctx context.Context, tools *ffmpeg.Tools, file, model, lang, work s
 		return nil, err
 	}
 	cuts := wordFillers(t.Words, lang)
+	quiet = slices.DeleteFunc(slices.Clone(quiet), func(s Span) bool { return s.To-s.From+1e-9 < FillerGap })
 	var scratch string
 	for i := 1; i < len(quiet); i++ {
 		left, right := quiet[i-1], quiet[i]

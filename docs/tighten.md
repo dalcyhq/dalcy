@@ -1,7 +1,7 @@
 # Tightening a clip
 
 `dalcy tighten --clip ID` makes an edit plan for a clip with source audio. It trims silences of at least 0.75 seconds
-below −40 dB, keeping 0.12 seconds at each end of a pause. Shorter pauses stay in place. Use `--min` and `--noise`
+below −40 dB, keeping 0.12 seconds at each end. Both times refer to playback, including any change in speed. Use `--min` and `--noise`
 to adjust detection. With `--language en` (the default) or `--language ja`, pass a Whisper model with `--model`
 or set `DALCY_WHISPER_MODEL`. Languages without a filler list get silence trimming and need no model.
 
