@@ -605,7 +605,12 @@ func (g *graph) plainPiece(p piece, base bool, label string) {
 	if c.Kind == project.ClipImage {
 		pic = g.input(c)
 	}
-	scale := fmt.Sprintf("[%d:v:0]%s%s", pic, head, ffmpeg.FitFilter(tl.Width, tl.Height))
+	fit := ffmpeg.FitFilter(tl.Width, tl.Height)
+	if l := c.Level; l != nil {
+		fit = fmt.Sprintf("rotate=%g*PI/180,crop=%d:%d:exact=1,scale=%d:%d,setsar=1",
+			l.Rotate, l.W, l.H, tl.Width, tl.Height)
+	}
+	scale := fmt.Sprintf("[%d:v:0]%s%s", pic, head, fit)
 	if after != "" {
 		scale += "," + strings.TrimSuffix(after, ",")
 	}

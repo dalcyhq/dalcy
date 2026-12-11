@@ -41,7 +41,8 @@ type VideoStream struct {
 	Height int    `json:"height"`
 	// Rotation is the display rotation in degrees from the stream's display matrix, as ffprobe reports it (90, -90,
 	// 180), or 0 when the stream has none. Width and Height are the stored picture; DisplaySize gives the shown one.
-	Rotation int `json:"rotation,omitempty"`
+	Rotation int    `json:"rotation,omitempty"`
+	SAR      string `json:"sample_aspect_ratio,omitempty"`
 	// RateNum/RateDen is the stream's frame rate (r_frame_rate).
 	RateNum int `json:"rate_num"`
 	RateDen int `json:"rate_den"`
@@ -147,7 +148,7 @@ func roundRatio(a, b int64) int {
 }
 
 // cacheVersion changes when Probe describes a file differently, so that older cache entries are not used.
-const cacheVersion = 13
+const cacheVersion = 14
 
 // Prober reads media files with ffprobe and keeps the results in an optional cache directory, keyed by absolute
 // path, size and modification time.
@@ -353,6 +354,7 @@ type probeOutput struct {
 		CodecTag     string `json:"codec_tag_string"`
 		Width        int    `json:"width"`
 		Height       int    `json:"height"`
+		SAR          string `json:"sample_aspect_ratio"`
 		RFrameRate   string `json:"r_frame_rate"`
 		AvgFrameRate string `json:"avg_frame_rate"`
 		PixFmt       string `json:"pix_fmt"`
@@ -403,7 +405,7 @@ func parseProbe(path string, b []byte) (*MediaInfo, error) {
 			frames, _ := strconv.Atoi(s.NbFrames)
 			avgNum, avgDen := parseRate(s.AvgFrameRate)
 			info.Video = &VideoStream{
-				Codec: s.CodecName, Tag: s.CodecTag, Width: s.Width, Height: s.Height,
+				Codec: s.CodecName, Tag: s.CodecTag, Width: s.Width, Height: s.Height, SAR: s.SAR,
 				RateNum: num, RateDen: den, Frames: frames, Duration: parseFloat(s.Duration),
 				StartTime: parseFloat(s.StartTime), PixFmt: s.PixFmt, Profile: unknownToEmpty(s.Profile), ColorSpace: s.ColorSpace, ColorRange: s.ColorRange, ChromaLocation: unspecifiedToEmpty(s.ChromaLoc), AlphaMode: s.Tags.AlphaMode == "1",
 				ConstantRate: num > 0 && den > 0 && avgNum*den == num*avgDen,

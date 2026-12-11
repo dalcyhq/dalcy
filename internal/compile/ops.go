@@ -33,7 +33,7 @@ func (g *graph) programPicture(w Window, label string) {
 
 func (g *graph) programBase(w Window, label string) {
 	tl := g.tl
-	if len(tl.Steps) == 0 {
+	if !tl.HasProgramOps() {
 		g.picture(w, label)
 		return
 	}
@@ -51,6 +51,8 @@ func (g *graph) programBase(w Window, label string) {
 	for i, s := range tl.Steps {
 		next := fmt.Sprintf("e%d", i)
 		switch {
+		case s.LevelClip != nil:
+			continue // already applied while composing the base
 		case s.Layer != nil:
 			g.layer(at, next, s)
 		case s.From >= frames:
@@ -74,7 +76,7 @@ func (g *graph) programBase(w Window, label string) {
 // programSound puts the window's samples of the program on the pad named label. Layers leave the sound as it is.
 func (g *graph) programSound(w Window, label string) {
 	tl := g.tl
-	if len(tl.Steps) == 0 {
+	if !tl.HasProgramOps() {
 		g.sound(w, label)
 		return
 	}
@@ -83,7 +85,7 @@ func (g *graph) programSound(w Window, label string) {
 	g.sound(Window{To: frames}, "basea")
 	at := "basea"
 	for i, s := range tl.Steps {
-		if s.Layer != nil {
+		if s.Layer != nil || s.LevelClip != nil {
 			continue
 		}
 		next := fmt.Sprintf("ea%d", i)

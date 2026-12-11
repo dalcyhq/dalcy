@@ -1,8 +1,8 @@
 # Layered effects through ordered edits
 
-Each operation takes the current timeline as input and produces the timeline for the next operation. A picture
-effect processes the frames present when the agent adds it. A later cut removes those processed frames along
-with their sound. A cut made first changes which frames the next effect receives.
+Each layer or cut takes the current timeline as input and produces the timeline for the next layer or cut.
+A later cut removes the frames a layer processed, along with their sound. A cut made first changes which
+frames the next layer receives. A [`clip.level` op](design.md#ops) acts on the clip before composition.
 
 ## The two orders
 

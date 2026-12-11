@@ -10,14 +10,14 @@ import (
 // Each cut is the frame nearest to an even share, so a part may start anywhere in a clip: every effect of a clip is
 // a function of its own frames, and a window renders them as the whole render does.
 //
-// A project with ops is refused, because the ops count frames from the start of the program and every window would
+// A project with layers or cuts is refused, because they count frames from the start of the program and every window would
 // compose all of it.
 func Splits(tl *project.Timeline, n int) ([]Window, error) {
 	frames := tl.Frames()
 	switch {
 	case n < 1:
 		return nil, fmt.Errorf("chunks must be at least 1, not %d", n)
-	case len(tl.Steps) > 0:
+	case tl.HasProgramOps():
 		return nil, fmt.Errorf("chunks cannot split a project with ops: each part would compose the whole program")
 	case n > frames:
 		return nil, fmt.Errorf("chunks %d is more than the %d frames of the picture", n, frames)

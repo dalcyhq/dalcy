@@ -64,10 +64,10 @@ The initial editor runs without an embedded model, server, GUI or live preview. 
 
 ## 3. Project file
 
-The YAML stores a starting assembly (`tracks`) and ordered editing instructions (`ops`). A missing `ops`
-means the base assembly is the result. Each instruction reads the timeline produced by its predecessors.
-`layer.add` applies picture effects at its position in this sequence. `range.cut` removes a range of the
-current picture and sound. See [the two operation orders](layering.md#the-two-orders).
+The YAML stores a starting assembly (`tracks`) and editing instructions (`ops`). A missing `ops`
+means the base assembly is the result. `clip.level` changes a source picture before the tracks are composed.
+`layer.add` and `range.cut` run in order on the resulting picture and sound.
+See [the two operation orders](layering.md#the-two-orders).
 
 ### Sample
 
@@ -271,19 +271,29 @@ The bar is part of the title layer, so `transform`, fades, `opacity` and a grade
 
 ### Ops
 
-`ops` is an ordered list of edits to the program the tracks compose. Each applies to the picture and sound the one
-before it left, so its times are the program's at that step; [layered effects](layering.md) gives the model.
+`ops` lists edits. Cuts and layers apply to the picture and sound the previous cut or layer left, so their times
+are the program's at that step. See [layered effects](layering.md) for the evaluation rules.
 
 ```yaml
 ops:
   - {op: layer.add, id: grade, from: 28s, to: 34s, effects: [{color: {saturation: 0}}]}
   - {op: range.cut, from: 30s, to: 32s}
+  - {op: clip.level, id: interview, rotate: -2.5}
 ```
 
 | Op | Fields | What it does |
 |---|---|---|
 | `range.cut` | `from`, `to` | Removes the range from every track and closes the gap. Blends and keyframes keep the values each surviving frame had. It may not remove all the picture. |
 | `layer.add` | `id`, `effects`, and optionally `from`, `to`, `rect` | Changes the picture of the range (all of it by default) with constant `color` `contrast`, `gamma` and `saturation`, `curves` or `lut`, inside `rect: {x, y, w, h}` if given, or under the effect's own [`mask`](#masks); a layer with a `rect` takes no mask. Sound is untouched. |
+| `clip.level` | `id` of a video clip, `rotate` in clockwise degrees from −45 to 45 | Rotates the source before composition, crops a centered rectangle to the output aspect ratio, and scales it to the output size. One angle applies to the whole clip. |
+
+`dalcy level --clip ID` estimates roll from vertical lines in sampled source frames. With `--water-horizon`,
+it looks for one long boundary between brighter and darker regions. It reports an angle and confidence, and
+plans one `clip.level` op for consistent roll from half a degree through eight degrees. The correction has
+the opposite sign from the estimated roll. The crop rounds both dimensions inward to even pixels and leaves
+an allowance for interpolation at the source edges. `check` warns when resizing needs to upscale the crop.
+The op takes square-pixel video and refuses a clip with stabilization, video denoise, smooth slow motion,
+a mask or a key.
 
 `check` reads the ops in order and stops at the first wrong one. `check --json` gives the project's `revision`, the
 SHA-256 of its bytes, and the ops as `steps`.

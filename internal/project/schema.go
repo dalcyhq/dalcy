@@ -4,12 +4,13 @@ import "slices"
 
 // Op names. The resolver switches on them and `dalcy guide` lists them.
 const (
-	OpRangeCut = "range.cut"
-	OpLayerAdd = "layer.add"
+	OpRangeCut  = "range.cut"
+	OpLayerAdd  = "layer.add"
+	OpClipLevel = "clip.level"
 )
 
 // OpNames lists the supported ops.
-var OpNames = []string{OpRangeCut, OpLayerAdd}
+var OpNames = []string{OpRangeCut, OpLayerAdd, OpClipLevel}
 
 // EffectNames lists the supported effects in the order the guide shows them.
 var EffectNames = []string{

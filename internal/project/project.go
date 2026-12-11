@@ -44,13 +44,14 @@ type Captions struct {
 	Font string `yaml:"font"`
 }
 
-// Op is one edit as written. `range.cut` takes From and To; `layer.add` takes the other fields too.
+// Op is one edit as written. Each op uses the fields for its kind.
 type Op struct {
 	Op      string           `yaml:"op" json:"op"`
 	ID      string           `yaml:"id,omitempty" json:"id"`
 	From    string           `yaml:"from,omitempty" json:"from"`
 	To      string           `yaml:"to,omitempty" json:"to"`
 	Effects []map[string]any `yaml:"effects,omitempty" json:"effects"`
+	Rotate  *float64         `yaml:"rotate,omitempty" json:"rotate"`
 	Rect    *Rect            `yaml:"rect,omitempty" json:"rect"`
 }
 
