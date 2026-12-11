@@ -45,9 +45,13 @@ go install github.com/dalcyhq/dalcy/cmd/dalcy@latest
 ```
 
 dalcy needs Go 1.26 to build and FFmpeg 9.1 or newer to run. It finds `ffmpeg` through `DALCY_FFMPEG` or on `PATH`,
-looks for `ffprobe` beside it or on `PATH`, and refuses an older FFmpeg. Transcription and caption generation also
+looks for `ffprobe` beside it or on `PATH`, and refuses an older FFmpeg. Transcription, caption generation and filler detection also
 need an FFmpeg built with `--enable-whisper` and a whisper.cpp model
 ([Footage understanding](https://dalcyhq.github.io/footage-understanding.html)).
+
+To shorten awkward pauses and remove speech fillers, run `dalcy tighten --clip ID` in a project.
+Preview and apply the edit plan to keep each removal as a separate operation.
+See [Tightening a clip](docs/tighten.md).
 
 ## A first cut
 

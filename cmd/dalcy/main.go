@@ -48,6 +48,7 @@ var commands = []command{
 	{"verify", "dalcy verify [-p project] [--json] <file>"},
 	{"scenes", "dalcy scenes [--threshold N] [-p project] [--json] <file>"},
 	{"silence", "dalcy silence [--noise DB] [--min SECONDS] [-p project] [--json] <file>"},
+	{"tighten", "dalcy tighten --clip ID [--min SECONDS] [--noise DB] [--model FILE] [--language CODE] [-p project] [--json]"},
 	{"transcribe", "dalcy transcribe [--model FILE] [--language CODE] [-p project] [--json] <file>"},
 	{"init", "dalcy init [--force] [--size WxH] [-o FILE] [dir [file...]] [--json]"},
 	{"captions", "dalcy captions [--model FILE] [--language CODE] [-o FILE] [-p project] [--json]\n" +
@@ -86,6 +87,7 @@ An agent that edits video with dalcy runs "dalcy guide" for its instructions.
 // flag out of their entries.
 var refusedPlan = map[string]string{
 	"captions": "captions writes beside the project, so it takes no --plan",
+	"tighten":  "tighten makes a new edit plan from the project, so it takes no --plan",
 }
 
 // commandNames returns the names in the commands table.
@@ -129,6 +131,7 @@ type app struct {
 	// threshold, noise, minSilence and model are the flags of scenes, silence and transcribe.
 	threshold, noise, minSilence float64
 	model, output, language      string
+	clipID                       string
 	// textOnly makes load skip the font search, for a command that writes caption text and draws none.
 	textOnly bool
 	force    bool
@@ -270,6 +273,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 			return a.importCaptions(ctx, operands[1])
 		}
 		return a.captions(ctx)
+	case "tighten":
+		return a.tighten(ctx)
 	case "scenes", "silence", "transcribe":
 		return a.understand(ctx, command, operands[0])
 	case "measure":
@@ -318,6 +323,12 @@ func (a *app) newFlags(command string) *flag.FlagSet {
 		fs.StringVar(&a.renderOutput, "o", "", "file a full render writes, relative to the project and inside its folder; default output.file")
 	case "scenes":
 		fs.Float64Var(&a.threshold, "threshold", defaultSceneThreshold, "scdet score of a cut")
+	case "tighten":
+		fs.StringVar(&a.clipID, "clip", "", "id of the clip to tighten")
+		fs.Float64Var(&a.noise, "noise", defaultSilenceNoise, "level in dB below which sound is silent")
+		fs.Float64Var(&a.minSilence, "min", tightenSilenceMin, "shortest silence in seconds")
+		fs.StringVar(&a.model, "model", "", "whisper model for languages with a filler list")
+		fs.StringVar(&a.language, "language", "en", "spoken language (fillers reviewed for en and ja)")
 	case "silence":
 		fs.Float64Var(&a.noise, "noise", defaultSilenceNoise, "level in dB below which sound is silent")
 		fs.Float64Var(&a.minSilence, "min", defaultSilenceMin, "shortest silence in seconds")

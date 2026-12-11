@@ -21,6 +21,17 @@ To change a project that exists, use `dalcy edit plan`, look at the candidate wi
 Other commands: `dalcy graph`, `dalcy scope`, `dalcy sound`, `dalcy measure`, `dalcy verify`, `dalcy captions`, `dalcy captions import`
 and `dalcy export`.
 
+## Tighten a clip
+
+Run `dalcy tighten` with `--clip` set to the clip ID and pass `--json` to get the plan ID. Use `--language` set to
+ja for Japanese. English and Japanese need `--model` or the DALCY_WHISPER_MODEL environment variable. Another
+language code gets silence trimming. Use the `commands` topic for detection flags.
+
+If the command returns a plan ID, run `dalcy render` with `--plan` set to that ID and pass `--draft`. Listen
+around the cuts. Each `range.cut` removes that time across all tracks. Apply the checked plan with
+`dalcy edit apply` and `--plan` set to that ID. Delete a cut's operation from the project to undo that removal.
+An empty plan ID means there were no cuts.
+
 ## A session
 
 A test runs these lines in a project folder that holds the example project of the `project` topic and its media. Each
