@@ -167,6 +167,7 @@ type PlacedClip struct {
 	// Volume is the level of that sound in dB; empty leaves it as it is.
 	Volume Curve
 	Effects
+	Level *Level
 	// Analysis is the stabilizing analysis of the clip, set by the command that ran it before the clip is compiled.
 	Analysis *Analysis
 	// SoundOffset is the time in the media file, in seconds from its start, of the clip's source time zero. On a

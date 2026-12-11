@@ -32,6 +32,13 @@ around the cuts. Each `range.cut` removes that time across all tracks. Apply the
 `dalcy edit apply` and `--plan` set to that ID. Delete a cut's operation from the project to undo that removal.
 An empty plan ID means there were no cuts.
 
+## Level a clip
+
+Run `dalcy level` with `--clip` set to the clip ID. Use `--water-horizon` for a shot with a clear boundary
+between sky and water. Preview the plan with `dalcy still` at the chosen time or `dalcy render` with `--draft`.
+Set `--plan` to the plan ID for preview and for `dalcy edit apply`. Check any warning about upscaling the crop.
+If the command skips an uncertain shot, set `rotate` by hand in a `clip.level` op.
+
 ## A session
 
 A test runs these lines in a project folder that holds the example project of the `project` topic and its media. Each

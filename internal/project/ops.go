@@ -2,15 +2,22 @@ package project
 
 import (
 	"image"
+	"slices"
 	"strings"
 )
 
-// Step is one op, with its range in frames of the program as the ops before it left it.
+// Step is one op. A time range uses the program frames at this step.
 type Step struct {
 	// From and To are the range; To is not included.
 	From, To int
-	// Layer is the picture change of a `layer.add`. It is nil for a `range.cut`, which removes the range.
-	Layer *Layer
+	Layer    *Layer
+	// LevelClip is the clip changed before the program is composed.
+	LevelClip *PlacedClip
+}
+
+// HasProgramOps reports whether the composed program needs a layer or cut.
+func (tl *Timeline) HasProgramOps() bool {
+	return slices.ContainsFunc(tl.Steps, func(s Step) bool { return s.LevelClip == nil })
 }
 
 // Layer is a color change of part of the program's picture.
@@ -46,7 +53,7 @@ type Segment struct{ At, From, To int }
 func (tl *Timeline) Segments() []Segment {
 	out := []Segment{{To: tl.BaseSoundFrames()}}
 	for _, s := range tl.Steps {
-		if s.Layer != nil {
+		if s.Layer != nil || s.LevelClip != nil {
 			continue
 		}
 		var kept []Segment
@@ -116,6 +123,8 @@ func (r *resolver) resolveOps(tl *Timeline) {
 		switch o.Op {
 		case OpRangeCut:
 			step, ok = r.cut(tl, p, o)
+		case OpClipLevel:
+			step, ok = r.level(tl, p, o)
 		case OpLayerAdd:
 			step, ok = r.layer(tl, p, o, ids)
 		default:
@@ -129,7 +138,7 @@ func (r *resolver) resolveOps(tl *Timeline) {
 }
 
 func (r *resolver) cut(tl *Timeline, p fieldPath, o Op) (Step, bool) {
-	if o.ID != "" || o.Effects != nil || o.Rect != nil {
+	if o.ID != "" || o.Rotate != nil || o.Effects != nil || o.Rect != nil {
 		r.d.errorf(CodeInvalid, p, "range.cut takes only `from` and `to`")
 		return Step{}, false
 	}
@@ -152,6 +161,10 @@ func (r *resolver) cut(tl *Timeline, p fieldPath, o Op) (Step, bool) {
 }
 
 func (r *resolver) layer(tl *Timeline, p fieldPath, o Op, ids map[string]struct{}) (Step, bool) {
+	if o.Rotate != nil {
+		r.d.errorf(CodeInvalid, p.child("rotate"), "layer.add takes no rotate")
+		return Step{}, false
+	}
 	step := Step{To: tl.Frames(), Layer: &Layer{ID: o.ID}}
 	if o.ID == "" {
 		r.d.errorf(CodeRequired, p.child("id"), "layer.add needs an `id`")

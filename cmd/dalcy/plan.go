@@ -39,6 +39,7 @@ type planStep struct {
 }
 
 type planResult struct {
+	Level       *levelResult         `json:"level,omitempty"`
 	Plan        string               `json:"plan"`
 	Base        string               `json:"base_revision"`
 	Candidate   string               `json:"candidate_revision"`
@@ -131,10 +132,10 @@ func (a *app) editPlan(ctx context.Context) int {
 	if len(add) == 0 {
 		return a.fail(exitProject, "usage", fmt.Errorf("%s: the array is empty", opsForm))
 	}
-	return a.publishPlan(ctx, src, add)
+	return a.publishPlan(ctx, src, add, nil)
 }
 
-func (a *app) publishPlan(ctx context.Context, src []byte, add []project.Op) int {
+func (a *app) publishPlan(ctx context.Context, src []byte, add []project.Op, level *levelResult) int {
 	base := project.Revision(src)
 	candidate, err := project.AppendOps(src, add)
 	if err != nil {
@@ -174,14 +175,21 @@ func (a *app) publishPlan(ctx context.Context, src []byte, add []project.Op) int
 	for i := range ds {
 		ds[i].File = a.shownFile
 	}
-	res := planResult{Plan: id, Base: base, Candidate: rev, Frames: tl.Frames(), Diagnostics: ds}
+	res := planResult{Level: level, Plan: id, Base: base, Candidate: rev, Frames: tl.Frames(), Diagnostics: ds}
 	res.Steps = planSteps(tl, len(tl.Steps)-len(add))
 	if a.json {
 		return a.emit(res)
 	}
 	a.warn(ds)
+	if level != nil {
+		a.printLevel(level)
+	}
 	fmt.Fprintf(a.stdout, "plan %s: %d frames\n", id, res.Frames)
 	for _, s := range res.Steps {
+		if s.Op == project.OpClipLevel {
+			fmt.Fprintf(a.stdout, "  op %d %s clip %q\n", s.Index, s.Op, s.ID)
+			continue
+		}
 		fmt.Fprintf(a.stdout, "  op %d %s frames %d-%d: %d -> %d frames\n", s.Index, s.Op, s.From, s.To, s.FramesBefore, s.FramesAfter)
 	}
 	return exitOK
@@ -272,6 +280,8 @@ func planSteps(tl *project.Timeline, first int) []planStep {
 			FramesBefore: tl.FramesAfter(i), FramesAfter: tl.FramesAfter(i + 1)}
 		if s.Layer != nil {
 			step.Op, step.ID = "layer.add", s.Layer.ID
+		} else if s.LevelClip != nil {
+			step.Op, step.ID = project.OpClipLevel, s.LevelClip.ID
 		}
 		steps = append(steps, step)
 	}

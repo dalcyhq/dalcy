@@ -124,6 +124,11 @@ func (b *builder) clipMetadata(c *project.PlacedClip, p part) (map[string]any, [
 func (b *builder) ops() []map[string]any {
 	var out []map[string]any
 	for _, s := range b.tl.Steps {
+		if c := s.LevelClip; c != nil {
+			out = append(out, map[string]any{"op": project.OpClipLevel, "id": c.ID, "rotate": c.Level.Rotate})
+			b.warn("clip %s: leveling is kept in metadata.dalcy.ops", c.ID)
+			continue
+		}
 		if s.Layer == nil {
 			out = append(out, map[string]any{"op": "range.cut", "from": s.From, "to": s.To})
 			continue

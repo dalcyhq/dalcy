@@ -106,7 +106,7 @@ func (a *app) tighten(ctx context.Context) int {
 	if rev := project.Revision(src); rev != tl.Revision {
 		return a.fail(exitProject, "stale_base", fmt.Errorf("the project changed to revision %s while finding cuts", rev))
 	}
-	return a.publishPlan(ctx, src, ops)
+	return a.publishPlan(ctx, src, ops, nil)
 }
 
 func tightenOps(tl *project.Timeline, clip *project.PlacedClip, quiet, fillers []inspect.Span,
