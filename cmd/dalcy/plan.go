@@ -131,6 +131,11 @@ func (a *app) editPlan(ctx context.Context) int {
 	if len(add) == 0 {
 		return a.fail(exitProject, "usage", fmt.Errorf("%s: the array is empty", opsForm))
 	}
+	return a.publishPlan(ctx, src, add)
+}
+
+func (a *app) publishPlan(ctx context.Context, src []byte, add []project.Op) int {
+	base := project.Revision(src)
 	candidate, err := project.AppendOps(src, add)
 	if err != nil {
 		return a.fail(exitProject, "project_file", err)
