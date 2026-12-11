@@ -14,12 +14,18 @@ import (
 )
 
 // Tilt estimates clockwise roll in degrees and gives a reason to skip when the frames disagree or give little evidence.
-func Tilt(ctx context.Context, tools ffmpeg.Tools, file string, from, to float64, water bool) (float64, float64, string, error) {
-	const samples = 5
+func Tilt(ctx context.Context, tools ffmpeg.Tools, file string, from, fps float64, frames int, water bool) (float64, float64, string, error) {
+	if frames < 3 || float64(frames)/fps < 0.5 {
+		return 0, 0, "clip too short to judge tilt", nil
+	}
+	samples := min(5, frames)
 	var angles []float64
 	var total float64
 	for i := range samples {
-		at := from + (to-from)*float64(2*i+1)/(2*samples)
+		index := (2*i + 1) * frames / (2 * samples)
+		at := from + float64(index)/fps
+		// Input seek reads source frames before conversion to project FPS.
+		// In a short trim those seeks can repeatedly land on a frame the trim never shows.
 		cmd := exec.CommandContext(ctx, tools.FFmpeg, "-v", "error", "-nostdin", "-threads", "2",
 			"-ss", fmt.Sprintf("%.6f", at), "-i", file, "-map", "0:v:0",
 			"-filter_threads", "1", "-vf", ffmpeg.FitFilter(480, 480)+",format=gray",
@@ -57,7 +63,7 @@ func Tilt(ctx context.Context, tools ffmpeg.Tools, file string, from, to float64
 			return angle, 0, "tilt changes during the clip", nil
 		}
 	}
-	confidence := min(1, 2*total/samples)
+	confidence := min(1, 2*total/float64(samples))
 	if math.Abs(angle) > 8 {
 		return angle, confidence, "angle too large, likely deliberate", nil
 	}

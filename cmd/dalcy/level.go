@@ -33,7 +33,7 @@ func (a *app) level(ctx context.Context) int {
 	fps := float64(tl.FPS)
 	start := max(0, clip.Info.Video.StartTime-clip.Info.StartTime)
 	angle, confidence, reason, err := inspect.Tilt(ctx, *tools, resolve(tl.Dir, clip.File),
-		start+float64(clip.In)/fps, start+float64(clip.Out)/fps, a.waterHorizon)
+		start+float64(clip.In)/fps, fps, clip.Out-clip.In, a.waterHorizon)
 	if err != nil {
 		return a.ffmpegFailed(err)
 	}
