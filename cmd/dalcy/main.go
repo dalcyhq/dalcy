@@ -51,6 +51,7 @@ var commands = []command{
 	{"tighten", "dalcy tighten --clip ID [--min SECONDS] [--noise DB] [--model FILE] [--language CODE] [-p project] [--json]"},
 	{"level", "dalcy level --clip ID [--water-horizon] [-p project] [--json]"},
 	{"transcribe", "dalcy transcribe [--model FILE] [--language CODE] [-p project] [--json] <file>"},
+	{"detect", "dalcy detect --from T --to T [--every SECONDS] [--min SECONDS] --model XML [--classes NAME:ID,...] [--format coco6|ssd7] [-p project] [--json] <file>"},
 	{"init", "dalcy init [--force] [--size WxH] [-o FILE] [dir [file...]] [--json]"},
 	{"captions", "dalcy captions [--model FILE] [--language CODE] [-o FILE] [-p project] [--json]\n" +
 		"dalcy captions import [-o FILE] [-p project] [--json] <file.srt|file.vtt>"},
@@ -130,11 +131,14 @@ type app struct {
 	fullDecode bool
 	// at is still's --at.
 	at string
-	// threshold, noise, minSilence and model are the flags of scenes, silence and transcribe.
-	threshold, noise, minSilence float64
-	model, output, language      string
-	clipID                       string
-	waterHorizon                 bool
+	// threshold, noise, minSilence and model are the flags of scenes, silence, transcribe and detect.
+	threshold, noise, minSilence                 float64
+	model, output, language                      string
+	clipID                                       string
+	waterHorizon                                 bool
+	detectFrom, detectTo, detectEvery, detectMin float64
+	detectClasses, detectFormat                  string
+	detectConfidence                             float64
 	// textOnly makes load skip the font search, for a command that writes caption text and draws none.
 	textOnly bool
 	force    bool
@@ -282,6 +286,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return a.level(ctx)
 	case "scenes", "silence", "transcribe":
 		return a.understand(ctx, command, operands[0])
+	case "detect":
+		return a.detect(ctx, operands[0])
 	case "measure":
 		return a.measure(ctx, operands[0])
 	case "verify":
@@ -337,6 +343,15 @@ func (a *app) newFlags(command string) *flag.FlagSet {
 	case "level":
 		fs.StringVar(&a.clipID, "clip", "", "id of the clip to level")
 		fs.BoolVar(&a.waterHorizon, "water-horizon", false, "look for a long boundary between water and sky")
+	case "detect":
+		fs.Float64Var(&a.detectFrom, "from", 0, "start time in source seconds")
+		fs.Float64Var(&a.detectTo, "to", 0, "end time in source seconds")
+		fs.Float64Var(&a.detectEvery, "every", 1, "sample spacing in seconds")
+		fs.Float64Var(&a.detectMin, "min", 3, "minimum no-person span to suggest, in seconds")
+		fs.StringVar(&a.model, "model", "", "OpenVINO IR XML model with a coco6 or ssd7 output")
+		fs.StringVar(&a.detectClasses, "classes", "person:0", "comma-separated labels and class ids, such as person:0,car:2")
+		fs.StringVar(&a.detectFormat, "format", "coco6", "OpenVINO output format: coco6 or ssd7")
+		fs.Float64Var(&a.detectConfidence, "confidence", 0.4, "minimum detection confidence")
 	case "silence":
 		fs.Float64Var(&a.noise, "noise", defaultSilenceNoise, "level in dB below which sound is silent")
 		fs.Float64Var(&a.minSilence, "min", defaultSilenceMin, "shortest silence in seconds")
@@ -482,5 +497,5 @@ func describe(info *ffmpeg.MediaInfo) string {
 
 // rawFile reports whether command reads one raw media file and no project.
 func (a *app) rawFile(command string) bool {
-	return command == "scenes" || command == "silence" || command == "transcribe"
+	return command == "scenes" || command == "silence" || command == "transcribe" || command == "detect"
 }
