@@ -349,6 +349,7 @@ and frames, and the frames of the program.
 | `dalcy scenes <file>` | Cut points in raw footage (`scdet`) | JSON | 8 |
 | `dalcy silence <file>` | Silent ranges in raw footage (`silencedetect`) | JSON | 8 |
 | `dalcy transcribe <file>` | Words with start and end times (whisper.cpp) | JSON | 8 |
+| `dalcy detect <file>` | Sampled object detections and suggested empty ranges (local OpenVINO model) | JSON | 25 |
 | `dalcy captions` | SRT from the transcripts of the clips on the timeline | SRT | 8 |
 | `dalcy captions import <file>` | Check an `.srt` or `.vtt` file and write it as the project's SRT | text / JSON, exit 1 on a refused cue | 8 |
 | `dalcy edit plan --base REV --ops FILE` | Build an isolated candidate and report its steps | plan ID, revisions, resolved steps | 7 |
@@ -1194,7 +1195,7 @@ names the file and the process so that it can be deleted once that process is go
 
 ### Raw footage
 
-Three commands read one raw file and print JSON, before any project exists:
+Four commands read one raw file and print JSON, before any project exists:
 
 - `dalcy scenes <file> [--threshold N]` lists the cuts `scdet` finds, each with its time and score (default 10).
 - `dalcy silence <file> [--noise DB] [--min SECONDS]` lists the silent ranges `silencedetect` finds (defaults -40 dB
@@ -1209,6 +1210,27 @@ Three commands read one raw file and print JSON, before any project exists:
   `transcribe` fails and names the missing build. The filter gives some words the same start and end; they are kept as given. The words are kept in
   `.dalcy/transcripts/`, keyed by the file, the model and the language, so a second run costs nothing. In Japanese the filter
 returns whole sentences, not words, and each entry of the transcript is one sentence.
+
+- `dalcy detect <file> --from T --to T [--every SECONDS] [--min SECONDS] --model MODEL.xml` samples frames and runs a
+  local OpenVINO model. `--from` and `--to` use seconds from the start of the video stream. The default
+  `--classes person:0` selects the person class; `--classes person:0,car:2` selects
+  more than one class. Class names are labels for the supplied model's numeric class ids. The `coco6` format expects
+  fixed NCHW RGB input scaled to 0–1 and output rows `[x1,y1,x2,y2,confidence,class_id]` in model-input pixels. The
+  `ssd7` format expects fixed NCHW BGR input in 0–255 and output rows
+  `[image_id,class_id,confidence,x1,y1,x2,y2]` with normalized boxes. The model can be replaced by another OpenVINO IR
+  that follows one of these contracts. Set `DALCY_OPENVINO_PYTHON` when OpenVINO, NumPy and OpenCV are installed in a
+  Python environment other than `python3`.
+  A compatible example is the `detr-resnet-50` export in Intel's
+  [crowd-detection repository](https://huggingface.co/Intel/crowd-detection), using the
+  [Apache-2.0 DETR weights](https://huggingface.co/facebook/detr-resnet-50). The same repository's YOLO26 variants
+  use AGPL-3.0. Check each model's own license before using it. The model runs locally and Dalcy does not upload frames.
+  Its `export_and_quantize.sh detr-resnet-50 FP16` command writes
+  `detr-resnet-50_openvino_model/detr-resnet-50.xml`; the first export downloads the model and Python packages.
+  The command reports the decoded frame presentation timestamps, class labels, confidence and normalized boxes. It
+  suggests an empty range only across consecutive samples with no selected class. The maximum is 300 samples. Sparse
+  sampling and model misses can hide objects between samples, so the range is a review suggestion, not proof of
+  absence. The command does not change the project or media. Inspect suggested ranges with `dalcy sheet <file>` or
+  `dalcy still --at T` before creating edit operations.
 
 `dalcy captions [--model FILE] [--language CODE] [-o FILE]` writes an SRT (default `captions.srt` beside the project) from the
 transcripts of the media the timeline plays. Each word moves to program time through the clip's in point and its
