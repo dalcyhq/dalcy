@@ -59,8 +59,14 @@ type detectionTrack struct {
 
 const (
 	maxDetectionsPerSample = 100
-	maxTrackGapSeconds     = 2.0
+	maxTrackGapSeconds     = 2.05
 )
+
+func detectionTrackGap(every float64) float64 {
+	// Allow one missed sample at close sampling intervals, with an overall gap cap.
+	// The small margin covers frame timestamp rounding; longer gaps start a new track.
+	return min(every*2+0.05, maxTrackGapSeconds)
+}
 
 func (a *app) detect(ctx context.Context, file string) int {
 	classes, err := parseDetectionClasses(a.detectClasses)
@@ -194,15 +200,17 @@ func (a *app) detect(ctx context.Context, file string) int {
 		"file":  file,
 		"range": map[string]float64{"from": a.detectFrom, "to": a.detectTo},
 		"model": filepath.Base(model), "format": a.detectFormat, "classes": classesPresent,
-		"sample_every_s": a.detectEvery, "samples": samples, "tracks": tracks,
+		"sample_every_s": a.detectEvery, "minimum_confidence": a.detectConfidence, "samples": samples, "tracks": tracks,
 		"tracking": map[string]any{
-			"method":                "greedy class match ordered by box overlap then center distance",
-			"identities_guaranteed": false, "gaps_over_2_seconds_start_a_new_track": true,
+			"method":                      "greedy class match ordered by box overlap then center distance",
+			"identities_guaranteed":       false,
+			"one_missed_sample_bridged":   a.detectEvery <= 1,
+			"maximum_gap_cap_seconds":     maxTrackGapSeconds,
 		},
 		"coverage": map[string]any{
 			"complete": false, "sampled_frames": len(samples),
 			"between_sample_frames_checked": false,
-			"warning":                       "Only the listed timestamps were checked. Boxes are interpolated only between adjacent observations of one track; no box is drawn across a missing sample or a longer gap. The detector can miss faces or objects between samples.",
+			"warning":                       "Only the listed timestamps were checked. Boxes may be interpolated across one missed sample of the same track; matte_coverage lists these uncertain ranges. Longer gaps stay uncovered. The detector can miss faces or objects between samples.",
 		},
 		"suggested_empty_ranges": emptyRanges(samples, a.detectMin),
 		"warning":                "Review every sampled detection and any generated matte. Sampling can miss objects between frames, and the selected model can miss objects. A matte is a proposal, not proof that every face is covered.",
@@ -237,7 +245,7 @@ type trackCandidate struct {
 func assignDetectionTracks(samples []detectSample, every float64) []detectionTrack {
 	const minIoU = 0.02
 	const maxCenterDistance = 1.5
-	maxGap := min(every*1.5, maxTrackGapSeconds)
+	maxGap := detectionTrackGap(every)
 	active := make(map[int]*trackMatch)
 	allTracks := make(map[int]*trackMatch)
 	nextID := 1
