@@ -141,7 +141,7 @@ func writeDetectionMatte(ctx context.Context, tools *ffmpeg.Tools, video *ffmpeg
 		covered := false
 		for _, id := range trackIDs {
 			box, ok := boxAt(observations[id], t, maxBridge)
-			x, y, w, h := 0, 0, 0, 0
+			x, y, w, h := inactiveMatteBox(width, height)
 			if ok {
 				x, y, w, h = boxPixels(box, padding, width, height)
 				covered = covered || w > 0 && h > 0
@@ -170,7 +170,7 @@ func writeDetectionMatte(ctx context.Context, tools *ffmpeg.Tools, video *ffmpeg
 	for _, id := range trackIDs {
 		obs := observations[id]
 		box, ok := boxAt(obs, 0, maxBridge)
-		x, y, w, h := 0, 0, 0, 0
+		x, y, w, h := inactiveMatteBox(width, height)
 		if ok {
 			x, y, w, h = boxPixels(box, padding, width, height)
 		}
@@ -209,6 +209,12 @@ func writeDetectionMatte(ctx context.Context, tools *ffmpeg.Tools, video *ffmpeg
 		return nil, err
 	}
 	return coverage, nil
+}
+
+// inactiveMatteBox disables a drawbox without using zero dimensions: FFmpeg treats a zero width or height as the
+// full input dimension. Positioning a one-pixel box just beyond the frame keeps it from painting any pixels.
+func inactiveMatteBox(width, height int) (x, y, w, h int) {
+	return width, height, 1, 1
 }
 
 func validMatteOutput(output string) bool {
