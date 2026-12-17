@@ -51,7 +51,7 @@ var commands = []command{
 	{"tighten", "dalcy tighten --clip ID [--min SECONDS] [--noise DB] [--model FILE] [--language CODE] [-p project] [--json]"},
 	{"level", "dalcy level --clip ID [--water-horizon] [-p project] [--json]"},
 	{"transcribe", "dalcy transcribe [--model FILE] [--language CODE] [-p project] [--json] <file>"},
-	{"detect", "dalcy detect --from T --to T [--every SECONDS] [--min SECONDS] --model XML [--classes NAME:ID,...] [--format coco6|ssd7] [--matte-out FILE] [-p project] [--json] <file>"},
+	{"detect", "dalcy detect --from T --to T [--every SECONDS] [--min SECONDS] --model XML [--classes NAME:ID,...] [--format coco6|ssd7] [--matte-out FILE] [--matte-padding FRACTION] [-p project] [--json] <file>"},
 	{"init", "dalcy init [--force] [--size WxH] [-o FILE] [dir [file...]] [--json]"},
 	{"captions", "dalcy captions [--model FILE] [--language CODE] [-o FILE] [-p project] [--json]\n" +
 		"dalcy captions import [-o FILE] [-p project] [--json] <file.srt|file.vtt>"},
