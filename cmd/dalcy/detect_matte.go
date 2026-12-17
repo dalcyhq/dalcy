@@ -99,7 +99,7 @@ func writeDetectionMatte(ctx context.Context, tools *ffmpeg.Tools, video *ffmpeg
 		return nil, err
 	}
 	commandPath := commands.Name()
-	defer os.Remove(commandPath)
+	defer func() { _ = os.Remove(commandPath) }()
 	var body strings.Builder
 	maxBridge := min(every*1.5, maxTrackGapSeconds)
 	coverage := &matteCoverage{FrameCount: frames,
@@ -245,10 +245,6 @@ func paddedBox(box [4]float64, fraction float64) [4]float64 {
 	return box
 }
 
-func clampPixel(value float64, limit int) int {
-	return max(0, min(int(math.Round(value)), limit))
-}
-
 func boxPixels(box [4]float64, padding float64, width, height int) (x, y, w, h int) {
 	box = paddedBox(box, padding)
 	x1 := max(0, min(int(math.Floor(box[0]*float64(width))), width))
@@ -297,7 +293,7 @@ func writeMatteFFmpeg(ctx context.Context, ffmpegPath, work, graph string, frame
 	if err != nil {
 		return err
 	}
-	defer log.Close()
+	defer func() { _ = log.Close() }()
 	cmd := exec.CommandContext(ctx, ffmpegPath, "-hide_banner", "-loglevel", "error", "-nostdin",
 		"-filter_complex", graph, "-map", "[out]", "-frames:v", fmt.Sprint(frames), "-an",
 		"-c:v", "ffv1", "-level", "3", "-pix_fmt", "gray", "-f", "matroska", "pipe:1")
