@@ -8,13 +8,11 @@ import (
 	"github.com/dalcyhq/dalcy/internal/project"
 )
 
-// HardwareRefusal returns nil when the project does not use a hardware encoder or this machine encodes with it,
-// and otherwise an error that names the reason: a size the table refuses, or an encoder that does not open. It checks
-// the size the render encodes (project.EncodedSize, which a draft scales down) and opens the encoder with one real
-// picture of that size, because a listed encoder can still fail to open. Only render and check call it, so a command
-// that encodes nothing never applies the size rule. Nothing falls back to software.
+// HardwareRefusal returns nil when the project does not use a hardware encoder, a draft uses the browser-compatible
+// software encoder, or this machine can encode with it. It otherwise reports why the project's encoder cannot open.
+// Only render and check call it, so commands that encode nothing never apply the size rule.
 func HardwareRefusal(ctx context.Context, tools *ffmpeg.Tools, tl *project.Timeline, draft bool) error {
-	if tl.Output.Hardware == "" {
+	if draft || tl.Output.Hardware == "" {
 		return nil
 	}
 	vc, _ := project.LookupVideo(tl.Output.VideoCodec)
@@ -33,22 +31,20 @@ func HardwareRefusal(ctx context.Context, tools *ffmpeg.Tools, tl *project.Timel
 	return nil
 }
 
-// EditSizeRefusal returns why an edit codec cannot write the picture a render encodes (project.EncodedSize, which a
-// draft scales down), or nil. The loader refuses an output size below the codec's smallest picture; this catches the
-// draft picture, and render, check and Build all call it.
+// EditSizeRefusal returns why an edit codec cannot write the full-render picture, or nil. Drafts use H.264 and do not
+// inherit the project's edit-codec profile or minimum picture size.
 func EditSizeRefusal(tl *project.Timeline, draft bool) error {
+	if draft {
+		return nil
+	}
 	vc, _ := project.LookupVideo(tl.Output.VideoCodec)
 	if len(vc.Profiles) == 0 {
 		return nil
 	}
-	w, h := project.EncodedSize(tl.Width, tl.Height, draft)
+	w, h := project.EncodedSize(tl.Width, tl.Height, false)
 	if w >= vc.MinWidth && h >= vc.MinHeight {
 		return nil
 	}
-	picture := "the output picture"
-	if draft {
-		picture = "the --draft picture"
-	}
-	return fmt.Errorf("%s writes pictures of at least %dx%d, not %s (%dx%d); render without --draft or use a larger output.size",
-		vc.Name, vc.MinWidth, vc.MinHeight, picture, w, h)
+	return fmt.Errorf("%s writes pictures of at least %dx%d, not the output picture (%dx%d); use a larger output.size",
+		vc.Name, vc.MinWidth, vc.MinHeight, w, h)
 }

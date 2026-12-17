@@ -94,14 +94,27 @@ func Build(tl *project.Timeline, graphFile string, o Options) (*Plan, error) {
 		return &Plan{Graph: g.String(), Args: append(g.inputArgs(), "-/filter_complex", graphFile, "-map", "[outa]", "-f", "null", "-")}, nil
 	}
 	picture := "outv"
-	vc, _ := project.LookupVideo(tl.Output.VideoCodec)
-	ac, _ := project.LookupAudio(tl.Output.AudioCodec)
+	videoCodec := tl.Output.VideoCodec
+	audioCodec := tl.Output.AudioCodec
+	audioRate := tl.AudioRate
+	draftCRF := tl.Output.CRF
+	if o.Draft {
+		videoCodec = project.DefaultVideoCodec
+		audioCodec = project.DefaultAudioCodec
+		audioRate = 48000
+		draftCRF = vcDefaultCRF(videoCodec)
+		if tl.Output.VideoCodec == "h264" || tl.Output.VideoCodec == "h265" {
+			draftCRF = min(tl.Output.CRF, 51)
+		}
+	}
+	vc, _ := project.LookupVideo(videoCodec)
+	ac, _ := project.LookupAudio(audioCodec)
 	preset := tl.Output.Preset
 	if err := EditSizeRefusal(tl, o.Draft); err != nil {
 		return nil, err
 	}
 	if o.Draft {
-		preset = DraftPreset(tl)
+		preset = vc.DraftPreset
 		if tl.Height > DraftHeight {
 			picture = "fullv"
 		}
@@ -147,33 +160,43 @@ func Build(tl *project.Timeline, graphFile string, o Options) (*Plan, error) {
 		args = append(args, "-map", "[outa]")
 	}
 	if o.Part != PartSound {
-		encoder, pixFmt := encoderArgs(tl, vc, preset)
+		encoder, pixFmt := encoderArgs(tl, vc, preset, o.Draft, draftCRF)
 		args = append(args, encoder...)
 		// The tag is for MP4 only; a part is MPEG-TS and the join sets the tag.
 		if vc.MP4Tag != "" && o.Part == PartAll && strings.EqualFold(filepath.Ext(output), ".mp4") {
 			args = append(args, "-tag:v", vc.MP4Tag)
 		}
 		args = append(args, "-pix_fmt", pixFmt, "-r", strconv.Itoa(tl.FPS))
-		if vc.Threads && tl.Output.Hardware == "" {
+		if vc.Threads && (o.Draft || tl.Output.Hardware == "") {
 			args = append(args, "-threads:v", strconv.Itoa(EncoderThreads))
 		}
 	}
 	if o.Part != PartPicture {
 		// The loader refused a rate the codec does not take, so this does not fail here.
-		af, err := ac.Output(tl.AudioRate)
+		af, err := ac.Output(audioRate)
 		if err != nil {
 			return nil, err
 		}
 		args = append(args, "-c:a", ac.Encoder)
 		if !ac.Lossless() {
-			args = append(args, "-b:a", tl.Output.AudioBitrate)
+			bitrate := tl.Output.AudioBitrate
+			if o.Draft {
+				bitrate = ac.DefaultBitrate
+			}
+			args = append(args, "-b:a", bitrate)
 		}
 		args = append(args, "-ar", strconv.Itoa(af.Rate))
 	}
-	// faststart is an MP4 muxer option; a part is written in another container. The project's other containers
-	// ignore it, but a project that names none of them keeps the option it always had.
-	if c, known := project.LookupContainer(tl.Output.Container); o.Part == PartAll && (!known || c.FastStart) {
+	// A draft always uses MP4. Full renders keep the project's container behavior.
+	container := tl.Output.Container
+	if o.Draft {
+		container = "mp4"
+	}
+	if c, known := project.LookupContainer(container); o.Part == PartAll && (!known || c.FastStart) {
 		args = append(args, "-movflags", "+faststart")
+	}
+	if o.Draft && o.Part == PartAll {
+		args = append(args, "-f", "mp4")
 	}
 	args = append(args, "-progress", "pipe:1", "-nostats", out)
 	frames := w.To - w.From
@@ -183,19 +206,25 @@ func Build(tl *project.Timeline, graphFile string, o Options) (*Plan, error) {
 	return &Plan{Graph: g.String(), Args: args, Output: out, Frames: frames, Notes: g.notes}, nil
 }
 
-// DraftPreset returns the fastest preset of the project's encoder, software or hardware.
-func DraftPreset(tl *project.Timeline) string {
-	vc, _ := project.LookupVideo(tl.Output.VideoCodec)
-	if tl.Output.Hardware != "" {
-		return vc.NVENC.DraftPreset
-	}
+// DraftPreset returns the fastest preset of the software H.264 draft encoder.
+func DraftPreset(_ *project.Timeline) string {
+	vc, _ := project.LookupVideo(project.DefaultVideoCodec)
 	return vc.DraftPreset
 }
 
 // encoderArgs returns the encoder, preset and quality options for the project's video codec, and the pixel format
 // to write. Hardware, software and edit codecs all come from here, so a render and `check` read one table. An edit
 // codec's quality is its profile, and its pixel format is always passed: ffmpeg would otherwise pick its own.
-func encoderArgs(tl *project.Timeline, vc *project.VideoCodec, preset string) ([]string, string) {
+
+func vcDefaultCRF(codec string) int {
+	vc, _ := project.LookupVideo(codec)
+	return vc.DefaultCRF
+}
+
+func encoderArgs(tl *project.Timeline, vc *project.VideoCodec, preset string, draft bool, draftCRF int) ([]string, string) {
+	if draft {
+		return []string{"-c:v", vc.Encoder, vc.PresetFlag, preset, "-crf", strconv.Itoa(draftCRF)}, "yuv420p"
+	}
 	if p, ok := vc.LookupProfile(tl.Output.Profile); ok && len(vc.Profiles) > 0 {
 		return append([]string{"-c:v", vc.Encoder}, p.Args...), p.PixFmt
 	}

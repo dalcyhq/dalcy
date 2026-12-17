@@ -618,12 +618,17 @@ passes the measured values into the final render. Check the result against the l
 The tables in `internal/project/codec.go` are the only place that names an encoder, so the compiler, the checks and
 the guide read the same values. The container comes from the extension of `output.file`.
 
-| `output.video.codec` | Encoder | `crf` (default) | `preset` (default) | `--draft` | `--chunks` |
-|---|---|---|---|---|---|
-| `h264` | libx264 | 0-51 (18) | x264 names (`medium`) | `ultrafast` | yes |
-| `h265` | libx265, tag `hvc1` in MP4 | 0-51 (22) | x264 names (`medium`) | `ultrafast` | yes |
-| `av1` | libsvtav1 | 0-63 (30) | `0`-`13` (`8`) | `12` | refused |
-| `vp9` | libvpx-vp9 with `-b:v 0 -row-mt 1` | 0-63 (30) | `0`-`8` as `-cpu-used` (`2`) | `8` | refused |
+| `output.video.codec` | Encoder | `crf` (default) | `preset` (default) | `--chunks` |
+|---|---|---|---|---|
+| `h264` | libx264 | 0-51 (18) | x264 names (`medium`) | yes |
+| `h265` | libx265, tag `hvc1` in MP4 | 0-51 (22) | x264 names (`medium`) | yes |
+| `av1` | libsvtav1 | 0-63 (30) | `0`-`13` (`8`) | refused |
+| `vp9` | libvpx-vp9 with `-b:v 0 -row-mt 1` | 0-63 (30) | `0`-`8` as `-cpu-used` (`2`) | refused |
+
+Every `--draft` render writes MP4 with software H.264 (`yuv420p`), AAC at 48 kHz and faststart. It uses the H.264
+`ultrafast` preset. H.264 and H.265 projects keep their configured CRF, capped at 51; other codecs use H.264's default
+CRF. Drafts ignore project video profiles, hardware encoders, audio codecs, audio bitrates, sample rates and output
+extensions. Full renders use the project settings.
 
 Three more video codecs are for editing and archive. They take `output.video.profile` in place of `crf` and `preset`,
 and a project that sets `crf` or `preset` with one, or `profile` with another codec, is refused when it loads.
@@ -636,7 +641,7 @@ and a project that sets `crf` or `preset` with one, or `profile` with another co
 
 The compiler always passes the profile's pixel format, because prores_ks converts any other format to `yuv422p10le`
 without a message and dnxhd writes no file for a format its profile does not take. dnxhd also writes nothing below
-256x120, so the loader refuses a smaller `output.size`, and `--draft` refuses a draft picture below it. ffprobe reports
+256x120, so the loader refuses a smaller `output.size`. ffprobe reports
 a profile name for ProRes and DNxHR and none for FFV1. FFV1 writes nothing below 4x4 for some pixel formats, so the
 loader refuses a smaller size. Each profile has a worst size per pixel and a least frame size, measured from noise and
 a solid color at sizes from the codec's smallest picture to 1920x1080. The loader refuses a project whose size bound
@@ -697,13 +702,11 @@ refuses without a mode: a codec with no NVENC row and a `crf` or `preset` outsid
 refuse `output.copy` with hardware as `copy_output`, since a copy writes no encoding.
 `--chunks` is refused too (parts that separate encoder sessions write are not shown to join exactly).
 
-The picture size is checked where the mode is known. `project.EncodedSize` is the one function that gives the size a
-render encodes: the output size, or the `--draft` size, which scales a tall picture to 480 lines. `compile.HardwareRefusal`
-applies the table's size range to that size and then opens the encoder with one real picture of it, because a name in
-`ffmpeg -encoders` does not show that the encoder opens. Only `render`, `render --draft`, `check` and `check --draft`
-call it; `still`, `sheet`, `graph` and the other commands that load a project never apply the size rule. A refusal names
-the picture, such as "the --draft picture (64x480)". Nothing falls back to
-software. `verify` has no hardware check: whether a file came from NVENC shows only in an encoder tag that some
+The picture size is checked where the mode is known. `project.EncodedSize` gives the size a full render encodes.
+`compile.HardwareRefusal` applies the table's size range to that picture and opens the encoder with one real picture,
+because a name in `ffmpeg -encoders` does not show that the encoder opens. Full `render` and `check` call it; drafts
+always use software H.264 and do not check the project's hardware encoder. `still`, `sheet`, `graph` and other commands
+that load a project never apply the hardware size rule. `verify` has no hardware check: whether a file came from NVENC shows only in an encoder tag that some
 containers do not write, so a check would not be exact on every correct render. Hardware output is not repeatable
 across GPUs and drivers; only the software path keeps byte-identical renders.
 
