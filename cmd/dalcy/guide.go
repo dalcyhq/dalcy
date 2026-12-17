@@ -339,6 +339,10 @@ func schemaText() (string, error) {
 // codecsText lists the output codecs and containers from the codec tables the loader and compiler use.
 func codecsText() (string, error) {
 	var b strings.Builder
+	b.WriteString("`render --draft` writes `.dalcy/preview/draft.mp4` (or a range-named MP4) with software H.264, `yuv420p`, " +
+		"AAC at 48 kHz, and MP4 faststart. It ignores the project's video codec, profile, hardware encoder, audio codec, " +
+		"audio bitrate, sample rate, and output extension. H.264 and H.265 projects keep their configured CRF, capped at " +
+		"51; other codecs use H.264's default CRF. Drafts use H.264's `ultrafast` preset. Full renders use the project settings.\n\n")
 	fmt.Fprintf(&b, "## Output codecs\n\n`output.video.codec` is one of these (default `%s`). A lower `crf` is better "+
 		"quality and a bigger file; the same `crf` gives a different size on each encoder.\n\n", project.DefaultVideoCodec)
 	for _, c := range project.VideoCodecs {
@@ -352,9 +356,9 @@ func codecsText() (string, error) {
 				profileFormats(&c), minSize(&c))
 			continue
 		}
-		fmt.Fprintf(&b, "- `%s` (ffmpeg %s): `crf` 0 to %d, default %d. `preset` (%s) is one of %s, default `%s`; "+
-			"`--draft` uses `%s`. `--chunks`: %s.\n", c.Name, c.Encoder, c.CRFMax, c.DefaultCRF, c.PresetScale,
-			backticked(c.Presets), c.DefaultPreset, c.DraftPreset, join)
+		fmt.Fprintf(&b, "- `%s` (ffmpeg %s): `crf` 0 to %d, default %d. `preset` (%s) is one of %s, default `%s`. "+
+			"`--chunks`: %s.\n", c.Name, c.Encoder, c.CRFMax, c.DefaultCRF, c.PresetScale,
+			backticked(c.Presets), c.DefaultPreset, join)
 	}
 	b.WriteString(nvencText())
 	fmt.Fprintf(&b, "\n`output.audio.codec` is one of these (default `%s`):\n\n", project.DefaultAudioCodec)
@@ -435,14 +439,13 @@ func nvencText() string {
 			size = fmt.Sprintf("Picture size %dx%d to %dx%d", h.MinWidth, h.MinHeight, h.MaxWidth, h.MaxHeight)
 		}
 		fmt.Fprintf(&b, "- `%s` (ffmpeg %s): `crf` is the constant quality value, 1 to %d, default %d. `preset` is one of %s, "+
-			"default `%s`; `--draft` uses `%s`. %s.\n", c.Name, h.Encoder, h.CQMax, h.DefaultCQ, backticked(h.Presets),
-			h.DefaultPreset, h.DraftPreset, size)
+			"default `%s`. %s.\n", c.Name, h.Encoder, h.CQMax, h.DefaultCQ, backticked(h.Presets), h.DefaultPreset, size)
 	}
-	b.WriteString("\n`check` and `render` first encode one picture at the size the render encodes (`--draft` scales to 480 lines, so a tall, narrow picture can be refused for its draft size only: `check --draft` and `render --draft` say so, and a full render is not affected), and refuse with the reason when the " +
+	b.WriteString("\nFull `check` and `render` first encode one picture at the size the render encodes and refuse with the reason when the " +
 		"encoder cannot open. Whether an encoder opens depends on the machine, driver and ffmpeg build, so " +
-		"listing in `ffmpeg -encoders` proves nothing. Nothing falls back to software: remove `hardware` " +
+		"listing in `ffmpeg -encoders` proves nothing. Full renders never fall back to software: remove `hardware` " +
 		"to encode in software. `--chunks` and `output.copy` are refused with `hardware`, and so is a codec with no NVENC " +
-		"encoder. `verify` cannot tell hardware from software output.\n")
+		"encoder. Draft renders always use software H.264 and do not check the project's hardware encoder. `verify` cannot tell hardware from software output.\n")
 	fmt.Fprintf(&b, "\nThe same `crf` gives a different size on NVENC, so the defaults were picked from measured renders of the %s "+
 		"(size and SSIM against a lossless render):\n\n", nvencFixture)
 	for _, r := range nvencRuns {

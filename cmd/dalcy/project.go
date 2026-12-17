@@ -294,6 +294,9 @@ func (a *app) render(ctx context.Context) int {
 		}
 		opts.Draft = a.draft
 		ext := filepath.Ext(tl.Output.File)
+		if a.draft {
+			ext = ".mp4"
+		}
 		opts.Output = filepath.Join(a.previewDir(), name+ext)
 		graphName = filepath.Join(a.previewDir(), name+".graph.txt")
 		logName = filepath.Join(a.previewDir(), name+".log")
