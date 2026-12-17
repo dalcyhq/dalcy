@@ -59,13 +59,17 @@ type detectionTrack struct {
 
 const (
 	maxDetectionsPerSample = 100
-	maxTrackGapSeconds     = 2.05
+	maxTrackGapSeconds     = 2.0
 )
 
 func detectionTrackGap(every float64) float64 {
 	// Allow one missed sample at close sampling intervals, with an overall gap cap.
 	// The small margin covers frame timestamp rounding; longer gaps start a new track.
 	return min(every*2+0.05, maxTrackGapSeconds)
+}
+
+func canBridgeOneMissedSample(every float64) bool {
+	return 2*every <= maxTrackGapSeconds
 }
 
 func (a *app) detect(ctx context.Context, file string) int {
@@ -202,10 +206,11 @@ func (a *app) detect(ctx context.Context, file string) int {
 		"model": filepath.Base(model), "format": a.detectFormat, "classes": classesPresent,
 		"sample_every_s": a.detectEvery, "minimum_confidence": a.detectConfidence, "samples": samples, "tracks": tracks,
 		"tracking": map[string]any{
-			"method":                      "greedy class match ordered by box overlap then center distance",
-			"identities_guaranteed":       false,
-			"one_missed_sample_bridged":   a.detectEvery <= 1,
-			"maximum_gap_cap_seconds":     maxTrackGapSeconds,
+			"method":                                "greedy class match ordered by box overlap then center distance",
+			"identities_guaranteed":                 false,
+			"gaps_over_2_seconds_start_a_new_track": true,
+			"one_missed_sample_bridged":             canBridgeOneMissedSample(a.detectEvery),
+			"maximum_gap_cap_seconds":               maxTrackGapSeconds,
 		},
 		"coverage": map[string]any{
 			"complete": false, "sampled_frames": len(samples),
