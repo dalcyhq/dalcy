@@ -35,24 +35,20 @@ type Matte struct {
 	Packed bool `json:",omitempty"`
 }
 
-// matte reads `matte: {file}` of a mask on clip pc: the file is checked against the limits above, its size and length
-// against the clip's, and named in the timeline's MatteFiles. Every refusal names the file and the field. A mask that is
-// not on a clip (a layer effect's) takes no matte.
-func (r *resolver) matte(tl *Timeline, p fieldPath, raw any, pc *PlacedClip) (*Matte, bool) {
+// matte reads `matte: {file}` of a clip or layer mask: the file is checked against the limits above, its size, shape and
+// frame count against the picture and range, and named in the timeline's MatteFiles.
+func (r *resolver) matte(tl *Timeline, p fieldPath, raw any, pc *PlacedClip, length int) (*Matte, bool) {
 	fields, _ := raw.(map[string]any)
 	if !r.onlyFields(p, fields, fieldSets["matte"]...) {
 		return nil, false
 	}
 	file, _ := fields["file"].(string)
 	switch {
-	case pc == nil:
-		r.d.errorf(CodeEffect, p, "only a clip's mask takes a matte; a layer effect has no clip to follow it")
-		return nil, false
 	case file == "":
 		r.d.errorf(CodeRequired, p.child("file"), "matte takes a `file`, a video of the matte")
 		return nil, false
-	case pc.Length() > MaxMatteFrames:
-		r.d.errorf(CodeRange, p, "a clip of %d frames is too long for the matte %s; the most is %d frames", pc.Length(), file, MaxMatteFrames)
+	case length > MaxMatteFrames:
+		r.d.errorf(CodeRange, p, "a masked range of %d frames is too long for the matte %s; the most is %d frames", length, file, MaxMatteFrames)
 		return nil, false
 	}
 	path := r.abs(file)
@@ -83,8 +79,8 @@ func (r *resolver) matte(tl *Timeline, p fieldPath, raw any, pc *PlacedClip) (*M
 	v := info.Video
 	// The clip's fitted picture has the aspect of the clip's source, or of the output for a color clip.
 	cw, ch := tl.Width, tl.Height
-	if pc.Info != nil && pc.Info.Video != nil {
-		cw, ch = pc.Info.Video.Width, pc.Info.Video.Height
+	if pc != nil && pc.Info != nil && pc.Info.Video != nil {
+		cw, ch = pc.Info.Video.DisplaySize()
 	}
 	mine, want := float64(v.Width)/float64(v.Height), float64(cw)/float64(ch)
 	switch {
@@ -101,9 +97,14 @@ func (r *resolver) matte(tl *Timeline, p fieldPath, raw any, pc *PlacedClip) (*M
 	case why != "":
 		r.d.errorf(CodeMediaFile, p.child("file"), "matte file %s %s", file, why)
 		return nil, false
-	case frames < pc.Length():
-		r.d.errorf(CodeRange, p.child("file"), "matte file %s has %d frames at %d fps; the clip needs %d, counted from the clip's first frame",
-			file, frames, tl.FPS, pc.Length())
+	case frames < length:
+		if pc != nil {
+			r.d.errorf(CodeRange, p.child("file"), "matte file %s has %d frames at %d fps; the clip needs %d",
+				file, frames, tl.FPS, length)
+		} else {
+			r.d.errorf(CodeRange, p.child("file"), "matte file %s has %d frames at %d fps; the layer range needs %d, counted from its first frame",
+				file, frames, tl.FPS, length)
+		}
 		return nil, false
 	}
 	if !slices.Contains(tl.MatteFiles, filepath.Clean(file)) {

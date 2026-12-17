@@ -49,6 +49,6 @@ func (r *resolver) matteMask(tl *Timeline, p fieldPath, fields map[string]any, r
 		}
 	}
 	var ok bool
-	m.Matte, ok = r.matte(tl, p.child("matte"), raw, pc)
+	m.Matte, ok = r.matte(tl, p.child("matte"), raw, pc, pc.Length())
 	return m, ok
 }

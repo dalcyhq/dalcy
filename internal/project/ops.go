@@ -29,17 +29,18 @@ type Layer struct {
 	Rect image.Rectangle
 }
 
-// LayerEffect is one color change of a layer: exactly one of Color, Curves and LUT is set.
+// LayerEffect is one picture change of a layer: exactly one of Color, Curves, LUT and Mosaic is set.
 type LayerEffect struct {
 	Color  *LayerColor
 	Curves []Channel
 	LUT    string
+	Mosaic int
 	// Mask limits where the change shows; nil for all of the layer.
 	Mask *Mask
 }
 
 // Grade returns the effect as a clip's color change, for the effects that are not a constant color.
-func (e LayerEffect) Grade() Grade { return Grade{Curves: e.Curves, LUT: e.LUT} }
+func (e LayerEffect) Grade() Grade { return Grade{Curves: e.Curves, LUT: e.LUT, Mosaic: e.Mosaic} }
 
 // LayerColor holds one constant `color` effect of a layer; 1 leaves a property as it is.
 type LayerColor struct {
@@ -202,10 +203,10 @@ func (r *resolver) layer(tl *Timeline, p fieldPath, o Op, ids map[string]struct{
 		}
 		step.Layer.Rect = image.Rect(rc.X, rc.Y, rc.X+rc.W, rc.Y+rc.H)
 	}
-	return step, r.layerEffects(tl, p.child("effects"), o.Effects, step.Layer)
+	return step, r.layerEffects(tl, p.child("effects"), o.Effects, step.Layer, step.To-step.From)
 }
 
-func (r *resolver) layerEffects(tl *Timeline, p fieldPath, effects []map[string]any, layer *Layer) bool {
+func (r *resolver) layerEffects(tl *Timeline, p fieldPath, effects []map[string]any, layer *Layer, length int) bool {
 	if len(effects) == 0 {
 		r.d.errorf(CodeRequired, p, "layer.add needs `effects`, such as [{color: {saturation: 0}}]")
 		return false
@@ -218,12 +219,12 @@ func (r *resolver) layerEffects(tl *Timeline, p fieldPath, effects []map[string]
 			name = k
 			fields, _ = v.(map[string]any)
 		}
-		if len(item) != 1 || len(fields) == 0 || name != "color" && name != "curves" && name != "lut" {
-			r.d.errorf(CodeEffect, ip, "a layer effect is {color: {...}} with contrast, gamma or saturation, or curves or lut")
+		if len(item) != 1 || len(fields) == 0 || name != "color" && name != "curves" && name != "lut" && name != "mosaic" {
+			r.d.errorf(CodeEffect, ip, "a layer effect is color, curves, lut or mosaic")
 			return false
 		}
 		ep := ip.child(name)
-		mask, rest, ok := r.splitMask(tl, ep, fields, 0, nil)
+		mask, rest, ok := r.splitMask(tl, ep, fields, length, nil)
 		if !ok {
 			return false
 		}
@@ -239,6 +240,10 @@ func (r *resolver) layerEffects(tl *Timeline, p fieldPath, effects []map[string]
 			var g Grade
 			g, ok = r.toneCurves(ep, rest)
 			effect.Curves = g.Curves
+		case "mosaic":
+			var g Grade
+			g, ok = r.mosaic(ep, rest)
+			effect.Mosaic = g.Mosaic
 		default:
 			var g Grade
 			g, ok = r.lut(ep, rest)

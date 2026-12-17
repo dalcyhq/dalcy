@@ -1,0 +1,323 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"math"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"sort"
+	"strings"
+
+	"github.com/dalcyhq/dalcy/internal/ffmpeg"
+)
+
+const (
+	maxMatteFrames      = 30000
+	maxMatteCommands    = 200000
+	maxMatteDimension   = 3840
+	maxMattePixels      = uint64(8_000_000_000)
+	maxMatteBytes       = int64(512 << 20)
+	defaultMattePadding = 0.25
+	maxMattePadding     = 1.0
+)
+
+type trackObservation struct {
+	at  float64
+	box [4]float64
+}
+
+type matteCoverage struct {
+	Complete        bool         `json:"complete"`
+	FrameCount      int          `json:"frame_count"`
+	CoveredFrames   int          `json:"frames_with_a_box"`
+	UncoveredRanges []emptyRange `json:"uncovered_ranges"`
+	Warning         string       `json:"warning"`
+}
+
+// writeDetectionMatte writes a grayscale box matte from the sampled tracks. It only interpolates between adjacent
+// observed samples of one track, and it leaves every other frame black.
+func writeDetectionMatte(ctx context.Context, tools *ffmpeg.Tools, video *ffmpeg.VideoStream, samples []detectSample,
+	from, to, every float64, output string, padding float64, work string) (*matteCoverage, error) {
+	if video == nil || video.RateNum <= 0 || video.RateDen <= 0 || !video.ConstantRate {
+		return nil, fmt.Errorf("a moving matte needs a constant-frame-rate video")
+	}
+	if !validMatteOutput(output) {
+		return nil, fmt.Errorf("--matte-out must be a new .mkv file under analysis/")
+	}
+	if math.IsNaN(padding) || math.IsInf(padding, 0) || padding < 0 || padding > maxMattePadding {
+		return nil, fmt.Errorf("--matte-padding must be from 0 to %g", maxMattePadding)
+	}
+	duration := to - from
+	if duration <= 0 || math.IsInf(duration, 0) || math.IsNaN(duration) {
+		return nil, fmt.Errorf("matte duration must be positive")
+	}
+	rate := float64(video.RateNum) / float64(video.RateDen)
+	framesFloat := math.Ceil(duration * rate)
+	if framesFloat < 1 || framesFloat > maxMatteFrames {
+		return nil, fmt.Errorf("matte range needs more than %d frames; shorten the range", maxMatteFrames)
+	}
+	frames := int(framesFloat)
+	width, height := video.DisplaySize()
+	if width < 1 || height < 1 || width > maxMatteDimension || height > maxMatteDimension {
+		return nil, fmt.Errorf("matte dimensions must fit within %d by %d", maxMatteDimension, maxMatteDimension)
+	}
+	if uint64(frames)*uint64(width)*uint64(height) > maxMattePixels {
+		return nil, fmt.Errorf("matte would process more than %d pixels; shorten the range or lower the output size", maxMattePixels)
+	}
+	if len(samples) == 0 {
+		return nil, fmt.Errorf("matte has no sampled frames")
+	}
+	observations := make(map[int][]trackObservation)
+	for _, sample := range samples {
+		for _, object := range sample.Objects {
+			if object.TrackID <= 0 || !validNormalizedBox(object.Box) {
+				continue
+			}
+			observations[object.TrackID] = append(observations[object.TrackID], trackObservation{at: sample.At - from, box: object.Box})
+		}
+	}
+	trackIDs := make([]int, 0, len(observations))
+	for id, points := range observations {
+		sort.Slice(points, func(i, j int) bool { return points[i].at < points[j].at })
+		observations[id] = points
+		trackIDs = append(trackIDs, id)
+	}
+	sort.Ints(trackIDs)
+	commandCount := int64(frames) * int64(len(trackIDs)) * 4
+	if commandCount > maxMatteCommands {
+		return nil, fmt.Errorf("matte would need %d box updates; reduce the range or number of tracks (limit %d)", commandCount, maxMatteCommands)
+	}
+	if len(trackIDs) == 0 {
+		return nil, fmt.Errorf("no objects were detected, so no matte was written")
+	}
+	commands, err := os.CreateTemp(work, "matte-sendcmd-*.txt")
+	if err != nil {
+		return nil, err
+	}
+	commandPath := commands.Name()
+	defer os.Remove(commandPath)
+	var body strings.Builder
+	maxBridge := min(every*1.5, maxTrackGapSeconds)
+	coverage := &matteCoverage{FrameCount: frames,
+		Warning:         "A lit matte pixel means only that a detector box was drawn. It does not prove the face is covered; black intervals are uncovered.",
+		UncoveredRanges: make([]emptyRange, 0)}
+	uncoveredStart := -1
+	closeUncovered := func(end int) {
+		if uncoveredStart < 0 {
+			return
+		}
+		coverage.UncoveredRanges = append(coverage.UncoveredRanges, emptyRange{
+			From:   from + float64(uncoveredStart)*float64(video.RateDen)/float64(video.RateNum),
+			To:     min(to, from+float64(end)*float64(video.RateDen)/float64(video.RateNum)),
+			Reason: "no tracked detection box was drawn; this interval is uncovered",
+		})
+		uncoveredStart = -1
+	}
+	for frame := 0; frame < frames; frame++ {
+		if err := ctx.Err(); err != nil {
+			_ = commands.Close()
+			return nil, err
+		}
+		t := float64(frame) * float64(video.RateDen) / float64(video.RateNum)
+		covered := false
+		for _, id := range trackIDs {
+			box, ok := boxAt(observations[id], t, maxBridge)
+			x, y, w, h := 0, 0, 0, 0
+			if ok {
+				x, y, w, h = boxPixels(box, padding, width, height)
+				covered = covered || w > 0 && h > 0
+			}
+			name := fmt.Sprintf("box%d", id)
+			fmt.Fprintf(&body, "%.9f drawbox@%s x %d; %.9f drawbox@%s y %d; %.9f drawbox@%s w %d; %.9f drawbox@%s h %d;\n",
+				t, name, x, t, name, y, t, name, w, t, name, h)
+		}
+		if covered {
+			coverage.CoveredFrames++
+			closeUncovered(frame)
+		} else if uncoveredStart < 0 {
+			uncoveredStart = frame
+		}
+	}
+	closeUncovered(frames)
+	if _, err := commands.WriteString(body.String()); err != nil {
+		_ = commands.Close()
+		return nil, err
+	}
+	if err := commands.Close(); err != nil {
+		return nil, err
+	}
+	filters := []string{fmt.Sprintf("color=c=black:s=%dx%d:r=%d/%d:d=%.9f,format=gray,sendcmd=f='%s'",
+		width, height, video.RateNum, video.RateDen, duration, escapeFilterPath(commandPath))}
+	for _, id := range trackIDs {
+		obs := observations[id]
+		box, ok := boxAt(obs, 0, maxBridge)
+		x, y, w, h := 0, 0, 0, 0
+		if ok {
+			x, y, w, h = boxPixels(box, padding, width, height)
+		}
+		filters = append(filters, fmt.Sprintf("drawbox@box%d=x=%d:y=%d:w=%d:h=%d:color=white:t=fill", id, x, y, w, h))
+	}
+	graph := strings.Join(filters, ",") + "[out]"
+	tmpOutput := filepath.Join(work, "matte-output.mkv")
+	if err := writeMatteFFmpeg(ctx, tools.FFmpeg, work, graph, frames, tmpOutput); err != nil {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		if errors.Is(err, errMatteOutputTooLarge) {
+			return nil, fmt.Errorf("matte output would exceed %d bytes; shorten the range", maxMatteBytes)
+		}
+		return nil, fmt.Errorf("ffmpeg could not write the matte: %w", err)
+	}
+	fileInfo, err := os.Stat(tmpOutput)
+	if err != nil {
+		return nil, err
+	}
+	if fileInfo.Size() > maxMatteBytes {
+		return nil, fmt.Errorf("matte is larger than %d bytes; shorten the range", maxMatteBytes)
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if err := os.MkdirAll(filepath.Dir(output), 0o700); err != nil {
+		return nil, err
+	}
+	if _, err := os.Lstat(output); err == nil {
+		return nil, fmt.Errorf("matte output already exists")
+	} else if !os.IsNotExist(err) {
+		return nil, err
+	}
+	if err := os.Rename(tmpOutput, output); err != nil {
+		return nil, err
+	}
+	return coverage, nil
+}
+
+func validMatteOutput(output string) bool {
+	if output == "" || filepath.IsAbs(output) || !filepath.IsLocal(output) || filepath.Clean(output) != output || strings.Contains(output, `\`) {
+		return false
+	}
+	return strings.HasPrefix(output, "analysis/") && strings.HasSuffix(strings.ToLower(output), ".mkv")
+}
+
+func validNormalizedBox(box [4]float64) bool {
+	for _, value := range box {
+		if math.IsNaN(value) || math.IsInf(value, 0) || value < 0 || value > 1 {
+			return false
+		}
+	}
+	return box[2] > box[0] && box[3] > box[1]
+}
+
+func boxAt(points []trackObservation, at, maxGap float64) ([4]float64, bool) {
+	if len(points) == 0 {
+		return [4]float64{}, false
+	}
+	index := sort.Search(len(points), func(i int) bool { return points[i].at >= at })
+	if index < len(points) && math.Abs(points[index].at-at) < 1e-6 {
+		return points[index].box, true
+	}
+	if index == 0 || index == len(points) {
+		return [4]float64{}, false
+	}
+	left, right := points[index-1], points[index]
+	span := right.at - left.at
+	if span <= 0 || span > maxGap || at-left.at > maxGap || right.at-at > maxGap {
+		return [4]float64{}, false
+	}
+	u := (at - left.at) / span
+	var box [4]float64
+	for i := range box {
+		box[i] = left.box[i] + (right.box[i]-left.box[i])*u
+	}
+	return box, true
+}
+
+func paddedBox(box [4]float64, fraction float64) [4]float64 {
+	width, height := box[2]-box[0], box[3]-box[1]
+	box[0] = max(0, box[0]-width*fraction)
+	box[1] = max(0, box[1]-height*fraction)
+	box[2] = min(1, box[2]+width*fraction)
+	box[3] = min(1, box[3]+height*fraction)
+	return box
+}
+
+func clampPixel(value float64, limit int) int {
+	return max(0, min(int(math.Round(value)), limit))
+}
+
+func boxPixels(box [4]float64, padding float64, width, height int) (x, y, w, h int) {
+	box = paddedBox(box, padding)
+	x1 := max(0, min(int(math.Floor(box[0]*float64(width))), width))
+	y1 := max(0, min(int(math.Floor(box[1]*float64(height))), height))
+	x2 := max(0, min(int(math.Ceil(box[2]*float64(width))), width))
+	y2 := max(0, min(int(math.Ceil(box[3]*float64(height))), height))
+	return x1, y1, max(x2-x1, 0), max(y2-y1, 0)
+}
+
+var errMatteOutputTooLarge = fmt.Errorf("matte output exceeds size limit")
+
+type cappedWriter struct {
+	writer io.Writer
+	left   int64
+	err    error
+}
+
+func (w *cappedWriter) Write(p []byte) (int, error) {
+	if int64(len(p)) <= w.left {
+		n, err := w.writer.Write(p)
+		w.left -= int64(n)
+		return n, err
+	}
+	n, err := w.writer.Write(p[:w.left])
+	w.left -= int64(n)
+	if err != nil {
+		return n, err
+	}
+	w.err = errMatteOutputTooLarge
+	return n, w.err
+}
+
+func writeMatteFFmpeg(ctx context.Context, ffmpegPath, work, graph string, frames int, output string) error {
+	file, err := os.OpenFile(output, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	if err != nil {
+		return err
+	}
+	succeeded := false
+	defer func() {
+		_ = file.Close()
+		if !succeeded {
+			_ = os.Remove(output)
+		}
+	}()
+	log, err := os.Create(filepath.Join(work, "matte-ffmpeg.log"))
+	if err != nil {
+		return err
+	}
+	defer log.Close()
+	cmd := exec.CommandContext(ctx, ffmpegPath, "-hide_banner", "-loglevel", "error", "-nostdin",
+		"-filter_complex", graph, "-map", "[out]", "-frames:v", fmt.Sprint(frames), "-an",
+		"-c:v", "ffv1", "-level", "3", "-pix_fmt", "gray", "-f", "matroska", "pipe:1")
+	cmd.Dir = work
+	limited := &cappedWriter{writer: file, left: maxMatteBytes}
+	cmd.Stdout = limited
+	cmd.Stderr = log
+	if err := cmd.Run(); err != nil {
+		if errors.Is(limited.err, errMatteOutputTooLarge) {
+			return errMatteOutputTooLarge
+		}
+		return err
+	}
+	if err := file.Sync(); err != nil {
+		return err
+	}
+	succeeded = true
+	return nil
+}
+
+func escapeFilterPath(path string) string {
+	return strings.NewReplacer("\\", "\\\\", "'", "\\'", ":", "\\:", ",", "\\,", "[", "\\[", "]", "\\]").Replace(path)
+}

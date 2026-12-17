@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -10,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -30,6 +32,7 @@ type detection struct {
 	ClassID    int        `json:"class_id"`
 	Confidence float64    `json:"confidence"`
 	Box        [4]float64 `json:"box"`
+	TrackID    int        `json:"track_id,omitempty"`
 }
 
 type detectSample struct {
@@ -42,6 +45,22 @@ type emptyRange struct {
 	To     float64 `json:"to"`
 	Reason string  `json:"reason"`
 }
+
+type detectionTrack struct {
+	ID             int     `json:"id"`
+	Class          string  `json:"class"`
+	ClassID        int     `json:"class_id"`
+	From           float64 `json:"from"`
+	To             float64 `json:"to"`
+	Observations   int     `json:"observations"`
+	MeanConfidence float64 `json:"mean_confidence"`
+	MaxGap         float64 `json:"max_gap_s"`
+}
+
+const (
+	maxDetectionsPerSample = 100
+	maxTrackGapSeconds     = 2.0
+)
 
 func (a *app) detect(ctx context.Context, file string) int {
 	classes, err := parseDetectionClasses(a.detectClasses)
@@ -144,7 +163,28 @@ func (a *app) detect(ctx context.Context, file string) int {
 		return a.fail(exitFFmpeg, "detector", fmt.Errorf("detector returned %d frames for %d samples", len(objects), len(samples)))
 	}
 	for i := range samples {
+		if len(objects[i]) > maxDetectionsPerSample {
+			return a.fail(exitFFmpeg, "detector", fmt.Errorf("detector returned more than %d objects in one frame", maxDetectionsPerSample))
+		}
+		for _, object := range objects[i] {
+			if object.Class == "" || object.ClassID < 0 || math.IsNaN(object.Confidence) || math.IsInf(object.Confidence, 0) ||
+				object.Confidence < 0 || object.Confidence > 1 || !validNormalizedBox(object.Box) {
+				return a.fail(exitFFmpeg, "detector", fmt.Errorf("detector returned an invalid class, confidence, or box"))
+			}
+		}
 		samples[i].Objects = objects[i]
+	}
+	tracks := assignDetectionTracks(samples, a.detectEvery)
+	var matteFile string
+	var matteReport *matteCoverage
+	if a.detectMatteOutput != "" {
+		coverage, err := writeDetectionMatte(ctx, tools, info.Video, samples, a.detectFrom, a.detectTo, a.detectEvery,
+			a.detectMatteOutput, a.detectMattePadding, work)
+		if err != nil {
+			return a.fail(exitFFmpeg, "matte", err)
+		}
+		matteReport = coverage
+		matteFile = filepath.ToSlash(a.detectMatteOutput)
 	}
 	classesPresent := make([]string, len(classes))
 	for i, class := range classes {
@@ -154,11 +194,144 @@ func (a *app) detect(ctx context.Context, file string) int {
 		"file":  file,
 		"range": map[string]float64{"from": a.detectFrom, "to": a.detectTo},
 		"model": filepath.Base(model), "format": a.detectFormat, "classes": classesPresent,
-		"sample_every_s": a.detectEvery, "samples": samples,
+		"sample_every_s": a.detectEvery, "samples": samples, "tracks": tracks,
+		"tracking": map[string]any{
+			"method":                "greedy class match ordered by box overlap then center distance",
+			"identities_guaranteed": false, "gaps_over_2_seconds_start_a_new_track": true,
+		},
+		"coverage": map[string]any{
+			"complete": false, "sampled_frames": len(samples),
+			"between_sample_frames_checked": false,
+			"warning":                       "Only the listed timestamps were checked. Boxes are interpolated only between adjacent observations of one track; no box is drawn across a missing sample or a longer gap. The detector can miss faces or objects between samples.",
+		},
 		"suggested_empty_ranges": emptyRanges(samples, a.detectMin),
-		"warning":                "Ranges only cover sampled timestamps. A person or object can appear between samples or be missed by the selected model. Review every suggested range with dalcy sheet or still before editing.",
+		"warning":                "Review every sampled detection and any generated matte. Sampling can miss objects between frames, and the selected model can miss objects. A matte is a proposal, not proof that every face is covered.",
+	}
+	if matteFile != "" {
+		result["matte_file"] = matteFile
+		result["matte_padding_fraction"] = a.detectMattePadding
+		result["matte_coverage"] = matteReport
 	}
 	return a.emit(result)
+}
+
+type trackMatch struct {
+	id      int
+	class   string
+	classID int
+	lastAt  float64
+	lastBox [4]float64
+	count   int
+	confSum float64
+	from    float64
+	maxGap  float64
+}
+
+type trackCandidate struct {
+	track  int
+	object int
+	iou    float64
+	dist   float64
+}
+
+func assignDetectionTracks(samples []detectSample, every float64) []detectionTrack {
+	const minIoU = 0.02
+	const maxCenterDistance = 1.5
+	maxGap := min(every*1.5, maxTrackGapSeconds)
+	active := make(map[int]*trackMatch)
+	allTracks := make(map[int]*trackMatch)
+	nextID := 1
+	for si := range samples {
+		sample := &samples[si]
+		ids := make([]int, 0, len(active))
+		for id, track := range active {
+			if sample.At-track.lastAt <= maxGap {
+				ids = append(ids, id)
+			} else {
+				delete(active, id)
+			}
+		}
+		slices.Sort(ids)
+		candidates := make([]trackCandidate, 0, len(ids)*len(sample.Objects))
+		for _, id := range ids {
+			track := active[id]
+			for oi, object := range sample.Objects {
+				if object.ClassID != track.classID {
+					continue
+				}
+				iou := boxIoU(track.lastBox, object.Box)
+				distance := boxCenterDistance(track.lastBox, object.Box)
+				if iou >= minIoU || distance <= maxCenterDistance {
+					candidates = append(candidates, trackCandidate{track: id, object: oi, iou: iou, dist: distance})
+				}
+			}
+		}
+		slices.SortFunc(candidates, func(a, b trackCandidate) int {
+			if a.iou != b.iou {
+				return cmp.Compare(b.iou, a.iou)
+			}
+			if a.dist != b.dist {
+				return cmp.Compare(a.dist, b.dist)
+			}
+			if a.track != b.track {
+				return cmp.Compare(a.track, b.track)
+			}
+			return cmp.Compare(a.object, b.object)
+		})
+		matchedTracks, matchedObjects := map[int]struct{}{}, map[int]struct{}{}
+		for _, candidate := range candidates {
+			if _, ok := matchedTracks[candidate.track]; ok {
+				continue
+			}
+			if _, ok := matchedObjects[candidate.object]; ok {
+				continue
+			}
+			track := active[candidate.track]
+			object := &sample.Objects[candidate.object]
+			object.TrackID = candidate.track
+			track.maxGap = max(track.maxGap, sample.At-track.lastAt)
+			track.lastAt, track.lastBox = sample.At, object.Box
+			track.count++
+			track.confSum += object.Confidence
+			matchedTracks[candidate.track] = struct{}{}
+			matchedObjects[candidate.object] = struct{}{}
+		}
+		for oi := range sample.Objects {
+			if _, ok := matchedObjects[oi]; ok {
+				continue
+			}
+			object := &sample.Objects[oi]
+			id := nextID
+			nextID++
+			object.TrackID = id
+			track := &trackMatch{id: id, class: object.Class, classID: object.ClassID, lastAt: sample.At,
+				lastBox: object.Box, count: 1, confSum: object.Confidence, from: sample.At}
+			active[id], allTracks[id] = track, track
+		}
+	}
+	tracks := make([]detectionTrack, 0, len(allTracks))
+	for _, track := range allTracks {
+		tracks = append(tracks, detectionTrack{ID: track.id, Class: track.class, ClassID: track.classID,
+			From: track.from, To: track.lastAt, Observations: track.count,
+			MeanConfidence: track.confSum / float64(track.count), MaxGap: track.maxGap})
+	}
+	slices.SortFunc(tracks, func(a, b detectionTrack) int { return cmp.Compare(a.ID, b.ID) })
+	return tracks
+}
+
+func boxIoU(a, b [4]float64) float64 {
+	x1, y1 := max(a[0], b[0]), max(a[1], b[1])
+	x2, y2 := min(a[2], b[2]), min(a[3], b[3])
+	intersection := max(x2-x1, 0) * max(y2-y1, 0)
+	areaA := max(a[2]-a[0], 0) * max(a[3]-a[1], 0)
+	areaB := max(b[2]-b[0], 0) * max(b[3]-b[1], 0)
+	return intersection / max(areaA+areaB-intersection, math.SmallestNonzeroFloat64)
+}
+
+func boxCenterDistance(a, b [4]float64) float64 {
+	ax, ay := (a[0]+a[2])/2, (a[1]+a[3])/2
+	bx, by := (b[0]+b[2])/2, (b[1]+b[3])/2
+	return math.Hypot(ax-bx, ay-by) / max(math.Hypot(a[2]-a[0], a[3]-a[1]), math.Hypot(b[2]-b[0], b[3]-b[1]))
 }
 
 func validDetectOptions(from, to, every, minDuration, confidence float64, format string) bool {
@@ -306,8 +479,13 @@ for path in images:
         cls = int(cls)
         if score < threshold or cls not in class_by_id:
             continue
-        found.append({"class": class_by_id[cls], "class_id": cls, "confidence": score,
-            "box": [max(0.0, x1 / width), max(0.0, y1 / height), min(1.0, x2 / width), min(1.0, y2 / height)]})
+        box = [min(1.0, max(0.0, x1 / width)), min(1.0, max(0.0, y1 / height)),
+            min(1.0, max(0.0, x2 / width)), min(1.0, max(0.0, y2 / height))]
+        if box[2] <= box[0] or box[3] <= box[1]:
+            continue
+        if len(found) >= 100:
+            raise ValueError("model returned more than 100 selected objects in one frame")
+        found.append({"class": class_by_id[cls], "class_id": cls, "confidence": score, "box": box})
     all_objects.append(found)
 print(json.dumps(all_objects, separators=(",", ":")))
 `

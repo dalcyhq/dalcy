@@ -764,6 +764,7 @@ and its test. The first version has these:
 | `vignette` | `strength` (0.05 to 1); `mask` | `vignette` with `dither=0` |
 | `blur` | **radius** (Gaussian sigma in output pixels, 0 to 200, at least one key above 0), `mask` | `gblur` with `sigma` and `sigmaV` sent together by `sendcmd` |
 | `sharpen` | `amount` (0.1 to 5), `size` (odd, 3 to 23, default 5), `mask` | `unsharp`, luma only; constant, because `unsharp` takes no commands |
+| `mosaic` | **size** (square pixel blocks, 8 to 128), `mask` | `pixelize`, limited by the same matte or window as other masked grades |
 | `fade_in`, `fade_out` | length | alpha as for `opacity`, `afade` |
 | `volume` (clip field) | **dB** | `volume` with `eval=frame` |
 | `audio_eq` | `bands`: up to 8 of `type` (`highpass`, `lowpass`, `peak`), `freq` Hz, and for `peak` `gain` dB and `q` | `equalizer`, `highpass`, `lowpass` |
@@ -778,7 +779,7 @@ and its test. The first version has these:
 | `blend` (track) | one of the modes in `project.BlendModes`, default `normal` | `blend` in `gbrp`, `alphaextract`, `alphamerge`, `overlay` |
 | `filter` | raw ffmpeg filter text | inserted as written with a validation warning |
 
-`color`, `curves`, `lut`, `balance`, `vignette`, `blur` and `sharpen` change the clip's source picture, in the order the
+`color`, `curves`, `lut`, `balance`, `vignette`, `blur`, `sharpen` and `mosaic` change the clip's source picture, in the order the
 clip lists them, before bars are added around it and before `transform`, `opacity` and fades.
 
 `balance` and `vignette` are constants. `colorbalance` weighs an offset by the lightness of the whole pixel, not by the
@@ -788,7 +789,7 @@ dither is off because its random numbers carry on from frame to frame, which wou
 
 ### Masks
 
-`color`, `curves`, `lut`, `balance`, `vignette`, `blur` and `sharpen` take a `mask` field that limits where the change shows. A mask has a `qualifier`, a
+`color`, `curves`, `lut`, `balance`, `vignette`, `blur`, `sharpen` and `mosaic` take a `mask` field that limits where the change shows. A mask has a `qualifier`, a
 `window` or both, and `invert`:
 
 ```yaml
@@ -863,7 +864,8 @@ reading the render's own pixels could warn on a correct render. `window_motion` 
 dalcy does not segment: the pinned FFmpeg has no neural-network filters. An outside model that cuts out a subject writes a
 video of the matte, and `matte: {file}` makes it the mask. It stands in for the `window` and `qualifier` of a grade's
 `mask`, and for the window of a `shape_mask`; `invert` swaps inside and outside as it does for a window. A matte stands
-alone in its mask, and a layer effect's mask, which has no clip, takes none.
+alone in its mask. A layer effect can use a matte at output size; its frame 0 matches the first frame of the layer
+effect's range.
 
 The file's luma is the matte: white shows the picture or the change, black does not, in the range the file says it is
 coded in (limited range is expanded to full by a `lut` on the luma plane, which is taken as coded, since no scale filter expands a gray stream). An alpha channel is ignored. The matte is in the clip's fitted picture,
@@ -1211,7 +1213,7 @@ Four commands read one raw file and print JSON, before any project exists:
   `.dalcy/transcripts/`, keyed by the file, the model and the language, so a second run costs nothing. In Japanese the filter
 returns whole sentences, not words, and each entry of the transcript is one sentence.
 
-- `dalcy detect <file> --from T --to T [--every SECONDS] [--min SECONDS] --model MODEL.xml` samples frames and runs a
+- `dalcy detect <file> --from T --to T [--every SECONDS] [--min SECONDS] --model MODEL.xml [--matte-out analysis/FILE.mkv]` samples frames and runs a
   local OpenVINO model. `--from` and `--to` use seconds from the start of the video stream. The default
   `--classes person:0` selects the person class; `--classes person:0,car:2` selects
   more than one class. Class names are labels for the supplied model's numeric class ids. The `coco6` format expects
@@ -1226,7 +1228,12 @@ returns whole sentences, not words, and each entry of the transcript is one sent
   use AGPL-3.0. Check each model's own license before using it. The model runs locally and Dalcy does not upload frames.
   Its `export_and_quantize.sh detr-resnet-50 FP16` command writes
   `detr-resnet-50_openvino_model/detr-resnet-50.xml`; the first export downloads the model and Python packages.
-  The command reports the decoded frame presentation timestamps, class labels, confidence and normalized boxes. It
+  The command reports decoded frame presentation timestamps, class labels, confidence, normalized boxes and heuristic
+  box tracks. Track IDs associate class-matched boxes by overlap and center distance; they do not identify a person.
+  With `--matte-out`, Dalcy writes a grayscale FFV1 matte under `analysis/`. The matte expands each box by 25 percent
+  by default, and `--matte-padding` changes that fraction from 0 to 1. It interpolates only between adjacent observed
+  samples of the same track. A missing sample or a longer gap leaves that part black and is listed in `matte_coverage`.
+  The matte draws rectangles, not face segmentation, and cannot prove a face is fully covered. The command reports the decoded frame presentation timestamps, class labels, confidence and normalized boxes. It
   suggests an empty range only across consecutive samples with no selected class. The maximum is 300 samples. Sparse
   sampling and model misses can hide objects between samples, so the range is a review suggestion, not proof of
   absence. The command does not change the project or media. Inspect suggested ranges with `dalcy sheet <file>` or

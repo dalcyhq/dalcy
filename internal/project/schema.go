@@ -14,7 +14,7 @@ var OpNames = []string{OpRangeCut, OpLayerAdd, OpClipLevel}
 
 // EffectNames lists the supported effects in the order the guide shows them.
 var EffectNames = []string{
-	"transform", "opacity", "color", "curves", "lut", "balance", "vignette", "blur", "sharpen", "chroma_key", "luma_key", "shape_mask", "stabilize",
+	"transform", "opacity", "color", "curves", "lut", "balance", "vignette", "blur", "sharpen", "mosaic", "chroma_key", "luma_key", "shape_mask", "stabilize",
 	"video_denoise", "fade_in", "fade_out", "audio_eq", "hum", "denoise", "compress", "pan", "pitch",
 }
 
@@ -38,6 +38,7 @@ var fieldSets = map[string][]string{
 	"vignette":       {"strength", "mask"},
 	"blur":           {"radius", "mask"},
 	"sharpen":        {"amount", "size", "mask"},
+	"mosaic":         {"size", "mask"},
 	"chroma_key":     {"color", "similarity", "softness", "spill", "garbage"},
 	"luma_key":       {"luma", "tolerance", "softness", "garbage"},
 	"shape_mask":     append(slices.Clone(windowInvertFields), "matte"),
