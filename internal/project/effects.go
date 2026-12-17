@@ -66,8 +66,8 @@ func (c Curve) At(frame float64) float64 {
 	return c[len(c)-1].Value
 }
 
-// Grade is one change of a clip's source picture. Exactly one of Color, Curves, LUT, Balance, Vignette, Blur and
-// Sharpen is set.
+// Grade is one change of a clip's source picture. Exactly one of Color, Curves, LUT, Balance, Vignette, Blur, Sharpen
+// and Mosaic is set.
 type Grade struct {
 	Color  *Color
 	Curves []Channel
@@ -79,6 +79,8 @@ type Grade struct {
 	Blur Curve
 	// Sharpen is an unsharp mask on the luma.
 	Sharpen *Sharpen
+	// Mosaic pixelates square blocks of this many pixels on each side.
+	Mosaic int `json:"Mosaic,omitempty"`
 	// LUT is a 3D lookup table file, relative to Timeline.Dir unless absolute.
 	LUT string
 	// Mask limits where the change shows; nil for the whole picture.
@@ -438,7 +440,7 @@ func (r *resolver) effect(tl *Timeline, p fieldPath, name string, body any, pc *
 		}
 	case "opacity":
 		pc.Opacity, ok = r.curve(tl, p, body, opacity, pc.Length())
-	case "color", "curves", "lut", "balance", "vignette", "blur", "sharpen":
+	case "color", "curves", "lut", "balance", "vignette", "blur", "sharpen", "mosaic":
 		mask, rest, good := r.splitMask(tl, p, fields, pc.Length(), pc)
 		if !good {
 			return false
@@ -461,6 +463,8 @@ func (r *resolver) effect(tl *Timeline, p fieldPath, name string, body any, pc *
 			grade, good = r.blur(tl, p, rest, pc.Length())
 		case "sharpen":
 			grade, good = r.sharpen(p, rest)
+		case "mosaic":
+			grade, good = r.mosaic(p, rest)
 		default:
 			grade, good = r.lut(p, rest)
 		}

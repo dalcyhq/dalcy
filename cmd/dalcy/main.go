@@ -51,7 +51,7 @@ var commands = []command{
 	{"tighten", "dalcy tighten --clip ID [--min SECONDS] [--noise DB] [--model FILE] [--language CODE] [-p project] [--json]"},
 	{"level", "dalcy level --clip ID [--water-horizon] [-p project] [--json]"},
 	{"transcribe", "dalcy transcribe [--model FILE] [--language CODE] [-p project] [--json] <file>"},
-	{"detect", "dalcy detect --from T --to T [--every SECONDS] [--min SECONDS] --model XML [--classes NAME:ID,...] [--format coco6|ssd7] [-p project] [--json] <file>"},
+	{"detect", "dalcy detect --from T --to T [--every SECONDS] [--min SECONDS] --model XML [--classes NAME:ID,...] [--format coco6|ssd7] [--matte-out FILE] [--matte-padding FRACTION] [-p project] [--json] <file>"},
 	{"init", "dalcy init [--force] [--size WxH] [-o FILE] [dir [file...]] [--json]"},
 	{"captions", "dalcy captions [--model FILE] [--language CODE] [-o FILE] [-p project] [--json]\n" +
 		"dalcy captions import [-o FILE] [-p project] [--json] <file.srt|file.vtt>"},
@@ -139,6 +139,8 @@ type app struct {
 	detectFrom, detectTo, detectEvery, detectMin float64
 	detectClasses, detectFormat                  string
 	detectConfidence                             float64
+	detectMatteOutput                            string
+	detectMattePadding                           float64
 	// textOnly makes load skip the font search, for a command that writes caption text and draws none.
 	textOnly bool
 	force    bool
@@ -352,6 +354,8 @@ func (a *app) newFlags(command string) *flag.FlagSet {
 		fs.StringVar(&a.detectClasses, "classes", "person:0", "comma-separated labels and class ids, such as person:0,car:2")
 		fs.StringVar(&a.detectFormat, "format", "coco6", "OpenVINO output format: coco6 or ssd7")
 		fs.Float64Var(&a.detectConfidence, "confidence", 0.4, "minimum detection confidence")
+		fs.StringVar(&a.detectMatteOutput, "matte-out", "", "write a grayscale box matte under .dalcy/ui/analysis")
+		fs.Float64Var(&a.detectMattePadding, "matte-padding", 0.25, "fraction to expand each detected box in a matte")
 	case "silence":
 		fs.Float64Var(&a.noise, "noise", defaultSilenceNoise, "level in dB below which sound is silent")
 		fs.Float64Var(&a.minSilence, "min", defaultSilenceMin, "shortest silence in seconds")

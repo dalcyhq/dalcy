@@ -78,8 +78,7 @@ func (w *Window) Box(frame int) (x, y, bw, bh float64) {
 }
 
 // splitMask takes the `mask` field out of the fields of a color change and reads it. fields is not changed. length is
-// the frames of the clip the mask is on, which keys of its window are counted in; 0 when there is no clip, and keys
-// are refused. pc is the clip, nil when there is none, which a matte needs.
+// the frames the mask covers. pc is the clip, or nil for a layer mask whose matte uses output dimensions.
 func (r *resolver) splitMask(tl *Timeline, p fieldPath, fields map[string]any, length int, pc *PlacedClip) (*Mask, map[string]any, bool) {
 	raw, set := fields["mask"]
 	if !set {
@@ -119,7 +118,7 @@ func (r *resolver) mask(tl *Timeline, p fieldPath, v any, length int, pc *Placed
 			return nil, false
 		}
 		var good bool
-		m.Matte, good = r.matte(tl, p.child("matte"), raw, pc)
+		m.Matte, good = r.matte(tl, p.child("matte"), raw, pc, length)
 		return m, good
 	}
 	if !hasQ && !hasW {
@@ -132,7 +131,11 @@ func (r *resolver) mask(tl *Timeline, p fieldPath, v any, length int, pc *Placed
 	}
 	if hasW {
 		var good bool
-		m.Window, good = r.window(tl, p.child("window"), w, length)
+		windowLength := length
+		if pc == nil {
+			windowLength = 0
+		}
+		m.Window, good = r.window(tl, p.child("window"), w, windowLength)
 		ok = ok && good
 	}
 	if m.Qualifier != nil && m.Window != nil && m.Window.Keyed() {

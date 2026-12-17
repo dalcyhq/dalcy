@@ -66,3 +66,17 @@ func (r *resolver) sharpen(p fieldPath, fields map[string]any) (Grade, bool) {
 	}
 	return Grade{Sharpen: s}, true
 }
+
+// mosaic reads `mosaic: {size}`; the optional mask limits pixelation to a matte or window.
+func (r *resolver) mosaic(p fieldPath, fields map[string]any) (Grade, bool) {
+	if !r.onlyFields(p, fields, fieldSets["mosaic"]...) {
+		return Grade{}, false
+	}
+	size, ok := number(fields["size"])
+	n := int(size)
+	if !ok || float64(n) != size || n < 8 || n > 128 {
+		r.d.errorf(CodeEffect, p.child("size"), "write a whole block size from 8 to 128 pixels")
+		return Grade{}, false
+	}
+	return Grade{Mosaic: n}, true
+}

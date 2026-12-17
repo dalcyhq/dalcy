@@ -82,6 +82,8 @@ func (g *graph) change(gr project.Grade, from, name string, first, frames int, k
 		return name
 	case gr.Sharpen != nil:
 		chain.WriteString(FocusFilter(gr, 0))
+	case gr.Mosaic > 0:
+		fmt.Fprintf(&chain, "pixelize=width=%d:height=%d:mode=avg", gr.Mosaic, gr.Mosaic)
 	case gr.Curves != nil:
 		// The curve's own depth would follow the source; check counts on 8 bits.
 		chain.WriteString("format=gbrap,curves=")
