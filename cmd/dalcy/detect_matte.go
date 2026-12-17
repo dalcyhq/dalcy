@@ -35,6 +35,7 @@ type matteCoverage struct {
 	FrameCount      int          `json:"frame_count"`
 	CoveredFrames   int          `json:"frames_with_a_box"`
 	UncoveredRanges []emptyRange `json:"uncovered_ranges"`
+	UncertainRanges []emptyRange `json:"uncertain_ranges"`
 	Warning         string       `json:"warning"`
 }
 
@@ -101,10 +102,24 @@ func writeDetectionMatte(ctx context.Context, tools *ffmpeg.Tools, video *ffmpeg
 	commandPath := commands.Name()
 	defer func() { _ = os.Remove(commandPath) }()
 	var body strings.Builder
-	maxBridge := min(every*1.5, maxTrackGapSeconds)
+	maxBridge := detectionTrackGap(every)
 	coverage := &matteCoverage{FrameCount: frames,
-		Warning:         "A lit matte pixel means only that a detector box was drawn. It does not prove the face is covered; black intervals are uncovered.",
-		UncoveredRanges: make([]emptyRange, 0)}
+		Warning:         "A lit matte pixel means only that a detector box was drawn. It does not prove the face is covered. Interpolated gaps are uncertain; black intervals are uncovered.",
+		UncoveredRanges: make([]emptyRange, 0), UncertainRanges: make([]emptyRange, 0)}
+	uncertainThreshold := every * 1.5
+	for _, id := range trackIDs {
+		points := observations[id]
+		for i := 1; i < len(points); i++ {
+			gap := points[i].at - points[i-1].at
+			if gap > uncertainThreshold && gap <= maxBridge {
+				coverage.UncertainRanges = append(coverage.UncertainRanges, emptyRange{
+					From:   from + points[i-1].at,
+					To:     min(to, from+points[i].at),
+					Reason: "box positions were interpolated across a missed detector sample; inspect this interval",
+				})
+			}
+		}
+	}
 	uncoveredStart := -1
 	closeUncovered := func(end int) {
 		if uncoveredStart < 0 {
