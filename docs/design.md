@@ -1233,6 +1233,11 @@ returns whole sentences, not words, and each entry of the transcript is one sent
   With `--matte-out`, Dalcy writes a grayscale FFV1 matte under `analysis/`. The matte expands each box by 25 percent
   by default, and `--matte-padding` changes that fraction from 0 to 1. It interpolates only between adjacent observed
   samples of the same track. A missing sample or a longer gap leaves that part black and is listed in `matte_coverage`.
+  For a variable-frame-rate source, Dalcy writes the matte on a constant-rate grid at the source's nominal frame rate.
+  It places detections by decoded presentation timestamps relative to the first source frame, and the renderer resamples
+  the matte by time. The JSON report names the rational matte rate, requested duration and raster duration; Dalcy refuses
+  matte generation when ffprobe gives no nominal frame rate. This conversion does not make sparse detector samples cover
+  unsampled motion.
   The matte draws rectangles, not face segmentation, and cannot prove a face is fully covered. The command reports the decoded frame presentation timestamps, class labels, confidence and normalized boxes. It
   suggests an empty range only across consecutive samples with no selected class. The maximum is 300 samples. Sparse
   sampling and model misses can hide objects between samples, so the range is a review suggestion, not proof of

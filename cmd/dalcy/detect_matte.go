@@ -33,6 +33,12 @@ type trackObservation struct {
 type matteCoverage struct {
 	Complete        bool         `json:"complete"`
 	FrameCount      int          `json:"frame_count"`
+	FrameRateNum    int          `json:"frame_rate_num"`
+	FrameRateDen    int          `json:"frame_rate_den"`
+	DurationSeconds float64      `json:"duration_s"`
+	RasterDuration  float64      `json:"raster_duration_s"`
+	SourceVFR       bool         `json:"source_variable_frame_rate"`
+	TimingNote      string       `json:"timing_note,omitempty"`
 	CoveredFrames   int          `json:"frames_with_a_box"`
 	UncoveredRanges []emptyRange `json:"uncovered_ranges"`
 	UncertainRanges []emptyRange `json:"uncertain_ranges"`
@@ -43,8 +49,8 @@ type matteCoverage struct {
 // observed samples of one track, and it leaves every other frame black.
 func writeDetectionMatte(ctx context.Context, tools *ffmpeg.Tools, video *ffmpeg.VideoStream, samples []detectSample,
 	from, to, every float64, output string, padding float64, work string) (*matteCoverage, error) {
-	if video == nil || video.RateNum <= 0 || video.RateDen <= 0 || !video.ConstantRate {
-		return nil, fmt.Errorf("a moving matte needs a constant-frame-rate video")
+	if video == nil || video.RateNum <= 0 || video.RateDen <= 0 {
+		return nil, fmt.Errorf("a moving matte needs a video with a known nominal frame rate")
 	}
 	if !validMatteOutput(output) {
 		return nil, fmt.Errorf("--matte-out must be a new .mkv file under analysis/")
@@ -103,9 +109,14 @@ func writeDetectionMatte(ctx context.Context, tools *ffmpeg.Tools, video *ffmpeg
 	defer func() { _ = os.Remove(commandPath) }()
 	var body strings.Builder
 	maxBridge := detectionTrackGap(every)
-	coverage := &matteCoverage{FrameCount: frames,
+	coverage := &matteCoverage{FrameCount: frames, FrameRateNum: video.RateNum, FrameRateDen: video.RateDen,
+		DurationSeconds: duration, RasterDuration: float64(frames) * float64(video.RateDen) / float64(video.RateNum),
+		SourceVFR:       !video.ConstantRate,
 		Warning:         "A lit matte pixel means only that a detector box was drawn. It does not prove the face is covered. Interpolated gaps are uncertain; black intervals are uncovered.",
 		UncoveredRanges: make([]emptyRange, 0), UncertainRanges: make([]emptyRange, 0)}
+	if coverage.SourceVFR {
+		coverage.TimingNote = fmt.Sprintf("The source is variable-frame-rate. The matte uses a constant %.6g fps grid starting at --from; detector boxes use source presentation timestamps relative to the first frame, and rendering resamples the grid by time.", rate)
+	}
 	uncertainThreshold := every * 1.5
 	for _, id := range trackIDs {
 		points := observations[id]
