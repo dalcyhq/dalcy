@@ -49,8 +49,8 @@ type matteCoverage struct {
 	SampledDetectionsUsed       *int         `json:"sampled_detections_used,omitempty"`
 }
 
-// writeDetectionMatte writes a grayscale box matte from the sampled tracks. It places a singleton on its nearest
-// raster frame, interpolates between nearby observations of one track, and leaves other frames black.
+// writeDetectionMatte writes a grayscale box matte from the sampled tracks. It interpolates between nearby
+// observations of one track, keeps observed boxes on their nearest raster frame, and leaves other frames black.
 func writeDetectionMatte(ctx context.Context, tools *ffmpeg.Tools, video *ffmpeg.VideoStream, samples []detectSample,
 	from, to, every float64, output string, padding float64, work string) (*matteCoverage, error) {
 	if video == nil || video.RateNum <= 0 || video.RateDen <= 0 {
@@ -250,14 +250,28 @@ func validNormalizedBox(box [4]float64) bool {
 
 func matteBoxAt(points []trackObservation, at, rate, duration, maxGap float64) ([4]float64, bool) {
 	if len(points) != 1 {
-		return boxAt(points, at, maxGap)
+		if box, ok := boxAt(points, at, maxGap); ok {
+			return box, true
+		}
 	}
-	// An observed VFR timestamp need not fall on the matte's nominal frame grid.
-	point := points[0]
-	if point.at < 0 || point.at >= duration || math.Round(point.at*rate) != math.Round(at*rate) {
-		return [4]float64{}, false
+	// The observed box can occupy its nearest frame even when interpolation has no observations on both sides.
+	frame := math.Round(at * rate)
+	next := sort.Search(len(points), func(i int) bool { return points[i].at >= at })
+	var box [4]float64
+	closest := math.Inf(1)
+	for _, i := range [...]int{next - 1, next} {
+		if i < 0 || i >= len(points) {
+			continue
+		}
+		point := points[i]
+		if point.at < 0 || point.at >= duration || math.Round(point.at*rate) != frame {
+			continue
+		}
+		if distance := math.Abs(point.at - at); distance < closest {
+			closest, box = distance, point.box
+		}
 	}
-	return point.box, true
+	return box, !math.IsInf(closest, 1)
 }
 
 func boxAt(points []trackObservation, at, maxGap float64) ([4]float64, bool) {
