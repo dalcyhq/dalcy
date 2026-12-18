@@ -48,12 +48,19 @@ func (g *graph) programBase(w Window, label string) {
 		g.chain("[base]scale=flags=neighbor,format=yuv444p[e]")
 		at = "e"
 	}
+	// A cut can move frames from a layer's range into an earlier output window.
+	pruneFuture := w.To < frames && !slices.ContainsFunc(tl.Steps, func(s project.Step) bool {
+		return s.Layer == nil && s.LevelClip == nil
+	})
 	for i, s := range tl.Steps {
 		next := fmt.Sprintf("e%d", i)
 		switch {
 		case s.LevelClip != nil:
 			continue // already applied while composing the base
 		case s.Layer != nil:
+			if pruneFuture && s.From >= w.To && externalMatteMosaic(s.Layer) {
+				continue
+			}
 			g.layer(at, next, s)
 		case s.From >= frames:
 			continue // the cut is in sound that runs past the picture
@@ -71,6 +78,12 @@ func (g *graph) programBase(w Window, label string) {
 		back = ",scale=flags=neighbor,format=yuv420p"
 	}
 	g.chain("[%s]trim=start_frame=%d:end_frame=%d,setpts=PTS-STARTPTS%s[%s]", at, w.From, w.To, back, label)
+}
+
+func externalMatteMosaic(layer *project.Layer) bool {
+	return len(layer.Effects) > 0 && !slices.ContainsFunc(layer.Effects, func(e project.LayerEffect) bool {
+		return e.Mosaic == 0 || e.Mask == nil || e.Mask.Matte == nil
+	})
 }
 
 // programSound puts the window's samples of the program on the pad named label. Layers leave the sound as it is.
