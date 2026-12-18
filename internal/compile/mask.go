@@ -13,13 +13,14 @@ import (
 // merge happens at all.
 //
 // first is the clip frame of the picture's first frame, which the keys of a window are counted from, and frames how many
-// frames the picture holds, which a matte file is cut to.
+// frames the picture holds, which a matte file is cut to. matteStart is the
+// program frame where a layer's first matte frame takes effect.
 //
 // native is the format the picture has when it arrives. The merge is done in format, the one the picture is kept in (4:2:0 for a clip, which is padded and encoded in it;
 // 4:4:4 for a layer), so the samples the matte leaves out are not resampled and come out as they went in. A gray matte
 // holds one plane, and maskedmerge reads the chroma planes of a YUV matte as they are, so the matte is copied to every
 // plane, at half size for 4:2:0 chroma.
-func (g *graph) masked(m *project.Mask, from, name, native, format, gate string, first, frames int, apply func(from string) string) string {
+func (g *graph) masked(m *project.Mask, from, name, native, format, gate string, first, frames, matteStart int, apply func(from string) string) string {
 	planes := 3
 	if strings.HasPrefix(format, "yuva") {
 		planes = 4
@@ -47,7 +48,14 @@ func (g *graph) masked(m *project.Mask, from, name, native, format, gate string,
 		g.matteSource(m, name+"_f", first, frames)
 		g.chain("[%s_f][%s_s]scale2ref=flags=bicubic[%s_g][%s_r]", name, name, name, name)
 		g.chain("[%s_r]nullsink", name)
-		g.chain("[%s_g]split=%d%s", name, planes, pads.String())
+		matte := name + "_g"
+		if matteStart > 0 {
+			// maskedmerge needs a mask from frame zero. The layer gate ignores
+			// these clones until the first real matte frame meets the layer.
+			g.chain("[%s]tpad=start=%d:start_mode=clone[%s_t]", matte, matteStart, name)
+			matte = name + "_t"
+		}
+		g.chain("[%s]split=%d%s", matte, planes, pads.String())
 	} else {
 		// A qualifier reads the color of the picture as it was; a window needs only its size.
 		source := "format=gray,geq=lum='%s'"

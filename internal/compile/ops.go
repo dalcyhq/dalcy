@@ -169,13 +169,13 @@ func (g *graph) layer(at, next string, s project.Step) {
 		if mask == nil {
 			mask = &project.Mask{}
 		}
-		from = g.masked(mask, from, name, "yuv444p", "yuv444p", gate, 0, s.To-s.From, func(in string) string {
+		from = g.masked(mask, from, name, "yuv444p", "yuv444p", gate, 0, s.To-s.From, s.From, func(in string) string {
 			if e.Color != nil {
 				g.chain("[%s]%s[%s_c]", in, eq(e.Color, ""), name)
 				return name + "_c"
 			}
 			if e.Mosaic > 0 && mask.Matte != nil {
-				// Skip block averaging on frames the merge leaves unchanged. The matte keeps its own clock.
+				// Skip block averaging on frames the merge leaves unchanged.
 				return g.pixelize(in, name+"_c", e.Mosaic, gate)
 			}
 			return g.change(e.Grade(), in, name+"_c", 0, 0, false)
