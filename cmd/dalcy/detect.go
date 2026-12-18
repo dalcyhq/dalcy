@@ -670,7 +670,7 @@ func readFramePTSTicks(path string, video *ffmpeg.VideoStream, last bool, eligib
 	if err != nil {
 		return 0, false, err
 	}
-	defer log.Close()
+	defer func() { _ = log.Close() }()
 	timeBase := fmt.Sprintf("config in time_base: %d/%d,", video.TickNum, video.TickDen)
 	scan := bufio.NewScanner(log)
 	var pts int64
