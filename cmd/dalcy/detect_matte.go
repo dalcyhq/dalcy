@@ -49,8 +49,8 @@ type matteCoverage struct {
 	SampledDetectionsUsed       *int         `json:"sampled_detections_used,omitempty"`
 }
 
-// writeDetectionMatte writes a grayscale box matte from the sampled tracks. It only interpolates between adjacent
-// observed samples of one track, and it leaves every other frame black.
+// writeDetectionMatte writes a grayscale box matte from the sampled tracks. It places a singleton on its nearest
+// raster frame, interpolates between nearby observations of one track, and leaves other frames black.
 func writeDetectionMatte(ctx context.Context, tools *ffmpeg.Tools, video *ffmpeg.VideoStream, samples []detectSample,
 	from, to, every float64, output string, padding float64, work string) (*matteCoverage, error) {
 	if video == nil || video.RateNum <= 0 || video.RateDen <= 0 {
@@ -155,7 +155,7 @@ func writeDetectionMatte(ctx context.Context, tools *ffmpeg.Tools, video *ffmpeg
 		t := float64(frame) * float64(video.RateDen) / float64(video.RateNum)
 		covered := false
 		for _, id := range trackIDs {
-			box, ok := boxAt(observations[id], t, maxBridge)
+			box, ok := matteBoxAt(observations[id], t, rate, duration, maxBridge)
 			x, y, w, h := inactiveMatteBox(width, height)
 			if ok {
 				x, y, w, h = boxPixels(box, padding, width, height)
@@ -184,7 +184,7 @@ func writeDetectionMatte(ctx context.Context, tools *ffmpeg.Tools, video *ffmpeg
 		width, height, video.RateNum, video.RateDen, duration, escapeFilterPath(commandPath))}
 	for _, id := range trackIDs {
 		obs := observations[id]
-		box, ok := boxAt(obs, 0, maxBridge)
+		box, ok := matteBoxAt(obs, 0, rate, duration, maxBridge)
 		x, y, w, h := inactiveMatteBox(width, height)
 		if ok {
 			x, y, w, h = boxPixels(box, padding, width, height)
@@ -246,6 +246,18 @@ func validNormalizedBox(box [4]float64) bool {
 		}
 	}
 	return box[2] > box[0] && box[3] > box[1]
+}
+
+func matteBoxAt(points []trackObservation, at, rate, duration, maxGap float64) ([4]float64, bool) {
+	if len(points) != 1 {
+		return boxAt(points, at, maxGap)
+	}
+	// An observed VFR timestamp need not fall on the matte's nominal frame grid.
+	point := points[0]
+	if point.at < 0 || point.at >= duration || math.Round(point.at*rate) != math.Round(at*rate) {
+		return [4]float64{}, false
+	}
+	return point.box, true
 }
 
 func boxAt(points []trackObservation, at, maxGap float64) ([4]float64, bool) {
