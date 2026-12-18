@@ -80,6 +80,9 @@ func (a *app) detect(ctx context.Context, file string) int {
 	if !validDetectOptions(a.detectFrom, a.detectTo, a.detectEvery, a.detectMin, a.detectConfidence, a.detectFormat) || a.model == "" {
 		return a.fail(exitProject, "usage", fmt.Errorf("detect needs a model, a valid time range, positive --every, nonnegative --min, and confidence from 0 to 1"))
 	}
+	if !validMatteTrackConfidenceGate(a.detectConfidence, a.detectMatteTrackConfidenceGate, a.detectMatteOutput != "") {
+		return a.fail(exitProject, "usage", fmt.Errorf("--matte-track-confidence-gate requires --matte-out and must exceed --confidence, up to 1"))
+	}
 	count, err := sampleCount(a.detectFrom, a.detectTo, a.detectEvery)
 	if err != nil {
 		return a.fail(exitProject, "usage", err)
@@ -188,12 +191,21 @@ func (a *app) detect(ctx context.Context, file string) int {
 	var matteFile string
 	var matteReport *matteCoverage
 	if a.detectMatteOutput != "" {
-		coverage, err := writeDetectionMatte(ctx, tools, info.Video, samples, a.detectFrom, a.detectTo, a.detectEvery,
+		matteSamples := gateDetectionSamplesForMatte(samples, a.detectEvery, a.detectMatteTrackConfidenceGate)
+		coverage, err := writeDetectionMatte(ctx, tools, info.Video, matteSamples, a.detectFrom, a.detectTo, a.detectEvery,
 			a.detectMatteOutput, a.detectMattePadding, work)
 		if err != nil {
 			return a.fail(exitFFmpeg, "matte", err)
 		}
 		matteReport = coverage
+		if a.detectMatteTrackConfidenceGate > 0 {
+			gate := a.detectMatteTrackConfidenceGate
+			before, after := countSampledDetections(samples), countSampledDetections(matteSamples)
+			matteReport.TrackConfidenceGate = &gate
+			matteReport.SampledDetectionsBeforeGate = &before
+			matteReport.SampledDetectionsUsed = &after
+			matteReport.TrackConfidenceGateRule = matteTrackConfidenceGateRule
+		}
 		matteFile = filepath.ToSlash(a.detectMatteOutput)
 	}
 	classesPresent := make([]string, len(classes))
@@ -226,6 +238,55 @@ func (a *app) detect(ctx context.Context, file string) int {
 		result["matte_coverage"] = matteReport
 	}
 	return a.emit(result)
+}
+
+const matteTrackConfidenceGateRule = "A box is used when it meets the gate, or when its track met the gate on the immediately preceding sample. A gap over 1.5 sample intervals resets that evidence."
+
+func validMatteTrackConfidenceGate(detectConfidence, gate float64, hasMatte bool) bool {
+	if gate == 0 {
+		return true
+	}
+	return hasMatte && !math.IsNaN(gate) && !math.IsInf(gate, 0) && gate > detectConfidence && gate <= 1
+}
+
+func gateDetectionSamplesForMatte(samples []detectSample, every, gate float64) []detectSample {
+	if gate == 0 {
+		return samples
+	}
+	filtered := make([]detectSample, len(samples))
+	previousStrong := make(map[int]struct{})
+	for sampleIndex, sample := range samples {
+		if sampleIndex > 0 {
+			gap := sample.At - samples[sampleIndex-1].At
+			if gap <= 0 || gap > every*1.5 {
+				clear(previousStrong)
+			}
+		}
+		filtered[sampleIndex] = detectSample{At: sample.At, Objects: make([]detection, 0, len(sample.Objects))}
+		currentStrong := make(map[int]struct{})
+		for _, object := range sample.Objects {
+			if object.Confidence >= gate {
+				filtered[sampleIndex].Objects = append(filtered[sampleIndex].Objects, object)
+				if object.TrackID > 0 {
+					currentStrong[object.TrackID] = struct{}{}
+				}
+				continue
+			}
+			if _, ok := previousStrong[object.TrackID]; ok && object.TrackID > 0 {
+				filtered[sampleIndex].Objects = append(filtered[sampleIndex].Objects, object)
+			}
+		}
+		previousStrong = currentStrong
+	}
+	return filtered
+}
+
+func countSampledDetections(samples []detectSample) int {
+	count := 0
+	for _, sample := range samples {
+		count += len(sample.Objects)
+	}
+	return count
 }
 
 type trackMatch struct {
