@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"cmp"
 	"context"
 	"encoding/json"
@@ -14,6 +15,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/dalcyhq/dalcy/internal/ffmpeg"
 )
@@ -21,6 +23,11 @@ import (
 const maxDetectSamples = 300
 
 var framePTS = regexp.MustCompile(`pts_time:([0-9.+-]+)`)
+var framePTSTicks = regexp.MustCompile(` pts:\s*(\S+)\s+pts_time:`)
+var errNoDetectionFrame = errors.New("ffmpeg did not report the selected frame timestamp")
+
+const detectFrameFilter = "scale=1280:720:force_original_aspect_ratio=decrease,showinfo"
+const matteSeekTimeout = 10 * time.Second
 
 type detectionClass struct {
 	Name string `json:"name"`
@@ -123,6 +130,8 @@ func (a *app) detect(ctx context.Context, file string) int {
 
 	samples := make([]detectSample, 0, count)
 	images := make([]string, 0, count)
+	lastSeek := a.detectFrom
+	seekMatteEnd := a.detectMatteOutput != "" && knownDetectionClock(info.Video)
 	for i := 0; i < count; i++ {
 		if err := ctx.Err(); err != nil {
 			return a.fail(exitFFmpeg, "cancelled", err)
@@ -130,24 +139,57 @@ func (a *app) detect(ctx context.Context, file string) int {
 		at := min(a.detectFrom+float64(i)*a.detectEvery, a.detectTo)
 		img := filepath.Join(work, fmt.Sprintf("frame-%03d.jpg", i))
 		log := filepath.Join(work, fmt.Sprintf("ffmpeg-%03d.log", i))
-		args := []string{"-hide_banner", "-loglevel", "info", "-nostdin", "-y", "-ss", strconv.FormatFloat(at, 'f', 6, 64), "-copyts", "-i", abs,
-			"-map", "0:v:0", "-frames:v", "1", "-vf", "scale=1280:720:force_original_aspect_ratio=decrease,showinfo", "-update", "1", img}
-		if err := tools.Run(ctx, work, args, log, nil); err != nil {
-			if ctx.Err() != nil {
-				return a.fail(exitFFmpeg, "cancelled", ctx.Err())
+		var pts float64
+		if i == count-1 && seekMatteEnd {
+			end, found, err := extractMatteEndpoint(ctx, tools, info.Video, abs, work, img, log, lastSeek, a.detectTo)
+			if err != nil {
+				if ctx.Err() != nil {
+					return a.fail(exitFFmpeg, "cancelled", ctx.Err())
+				}
+				return a.ffmpegFailed(err)
 			}
-			return a.ffmpegFailed(err)
+			if !found {
+				continue
+			}
+			pts = end
+		} else {
+			args := append(detectFrameInput(abs, at), "-frames:v", "1", "-vf", detectFrameFilter, "-update", "1", img)
+			runErr := tools.Run(ctx, work, args, log, nil)
+			var frameTime float64
+			var frameErr error
+			if runErr == nil {
+				frameTime, frameErr = readFramePTS(log)
+			}
+			if seekMatteEnd && (emptyJPEGAtEOF(runErr) || errors.Is(frameErr, errNoDetectionFrame)) {
+				empty, err := confirmEmptyMatteSeek(ctx, tools, info.Video, abs, work, img, log, at)
+				if err != nil {
+					if ctx.Err() != nil {
+						return a.fail(exitFFmpeg, "cancelled", ctx.Err())
+					}
+					return a.fail(exitFFmpeg, "frame", err)
+				}
+				if empty {
+					i = count - 2 // Later ordinary seeks at or beyond this EOF cannot return a frame.
+					continue
+				}
+			}
+			if runErr != nil {
+				if ctx.Err() != nil {
+					return a.fail(exitFFmpeg, "cancelled", ctx.Err())
+				}
+				return a.ffmpegFailed(runErr)
+			}
+			if frameErr != nil {
+				return a.fail(exitFFmpeg, "frame", frameErr)
+			}
+			pts = frameTime - info.Video.StartTime
 		}
-		pts, err := readFramePTS(log)
-		if err != nil {
-			return a.fail(exitFFmpeg, "frame", err)
-		}
-		pts -= info.Video.StartTime
 		if pts < a.detectFrom || pts > a.detectTo || (len(samples) > 0 && pts <= samples[len(samples)-1].At) {
 			continue
 		}
 		images = append(images, img)
 		samples = append(samples, detectSample{At: pts, Objects: []detection{}})
+		lastSeek = at
 	}
 	python := os.Getenv("DALCY_OPENVINO_PYTHON")
 	if python == "" {
@@ -504,13 +546,171 @@ func readFramePTS(path string) (float64, error) {
 	}
 	matches := framePTS.FindAllSubmatch(data, -1)
 	if len(matches) == 0 {
-		return 0, fmt.Errorf("ffmpeg did not report the selected frame timestamp")
+		return 0, errNoDetectionFrame
 	}
 	pts, err := strconv.ParseFloat(string(matches[0][1]), 64)
 	if err != nil || math.IsNaN(pts) || math.IsInf(pts, 0) {
 		return 0, fmt.Errorf("ffmpeg reported an invalid frame timestamp")
 	}
 	return pts, nil
+}
+
+func detectFrameInput(file string, at float64) []string {
+	return []string{"-hide_banner", "-loglevel", "info", "-nostdin", "-y", "-ss",
+		strconv.FormatFloat(at, 'f', 6, 64), "-copyts", "-i", file, "-map", "0:v:0"}
+}
+
+// An empty seek can make FFmpeg 9.1 try to open MJPEG before a frame sets the color range.
+func emptyJPEGAtEOF(err error) bool {
+	var failed *ffmpeg.RunError
+	if !errors.As(err, &failed) {
+		return false
+	}
+	tail := strings.Join(failed.Tail, "\n")
+	return strings.Contains(tail, "No filtered frames for output stream") &&
+		strings.Contains(tail, "Could not open encoder before EOF") &&
+		strings.Contains(tail, "Non full-range YUV is non-standard")
+}
+
+func confirmEmptyMatteSeek(ctx context.Context, tools *ffmpeg.Tools, video *ffmpeg.VideoStream,
+	file, work, img, log string, at float64) (bool, error) {
+	if _, err := os.Stat(img); !os.IsNotExist(err) {
+		return false, nil
+	}
+	if _, found, err := readFramePTSTicks(log, video, false, nil); err != nil || found {
+		return false, err
+	}
+	scanCtx, cancel := context.WithTimeout(ctx, matteSeekTimeout)
+	defer cancel()
+	args := append([]string{"-xerror"}, detectFrameInput(file, at)...)
+	args = append(args, "-frames:v", "1", "-vf", "showinfo", "-f", "null", "-")
+	if err := tools.Run(scanCtx, work, args, log, nil); err != nil {
+		return false, fmt.Errorf("confirm empty matte seek: %w", err)
+	}
+	_, found, err := readFramePTSTicks(log, video, false, nil)
+	return !found, err
+}
+
+// extractMatteEndpoint finds an actual endpoint frame before asking FFmpeg to encode a JPEG.
+func extractMatteEndpoint(ctx context.Context, tools *ffmpeg.Tools, video *ffmpeg.VideoStream,
+	file, work, img, log string, earlier, to float64) (float64, bool, error) {
+	end := math.Nextafter(to*float64(video.TickDen)/float64(video.TickNum), math.Inf(1))
+	if end >= math.MaxInt64 || float64(video.FirstPTS)+end >= math.MaxInt64 {
+		return 0, false, fmt.Errorf("matte endpoint is outside the timestamp range")
+	}
+	endPTS := video.FirstPTS + int64(end) + 1
+	timeBase := fmt.Sprintf("settb=%d/%d,", video.TickNum, video.TickDen)
+	filter := fmt.Sprintf("%strim=end_pts=%d,showinfo", timeBase, endPTS)
+	relative := func(pts int64) float64 {
+		return float64(pts-video.FirstPTS) * float64(video.TickNum) / float64(video.TickDen)
+	}
+	eligible := func(pts int64) bool { return pts >= video.FirstPTS && relative(pts) <= to }
+	scanCtx, cancel := context.WithTimeout(ctx, matteSeekTimeout)
+	defer cancel()
+	for _, seek := range matteEndpointSeeks(video, earlier, to) {
+		args := append([]string{"-xerror"}, detectFrameInput(file, seek)...)
+		args = append(args, "-vf", filter, "-fps_mode", "passthrough", "-f", "null", "-")
+		if err := tools.Run(scanCtx, work, args, log, nil); err != nil {
+			if scanCtx.Err() != nil {
+				return 0, false, fmt.Errorf("scan matte endpoint: %w", scanCtx.Err())
+			}
+			return 0, false, err
+		}
+		pts, ok, err := readFramePTSTicks(log, video, true, eligible)
+		if err != nil {
+			return 0, false, err
+		}
+		if !ok {
+			continue
+		}
+		at := relative(pts)
+		// Seek just before the observed tick so formatting the seek time cannot skip it.
+		jpegFilter := fmt.Sprintf("%strim=start_pts=%d:end_pts=%d,%s", timeBase, pts, pts+1, detectFrameFilter)
+		args = append([]string{"-xerror"}, detectFrameInput(file, max(seek, at-1e-6))...)
+		args = append(args, "-frames:v", "1", "-vf", jpegFilter, "-update", "1", img)
+		if err := tools.Run(scanCtx, work, args, log, nil); err != nil {
+			return 0, false, err
+		}
+		got, ok, err := readFramePTSTicks(log, video, false, nil)
+		if err != nil {
+			return 0, false, err
+		}
+		if !ok || got != pts {
+			return 0, false, fmt.Errorf("ffmpeg did not extract the observed matte endpoint")
+		}
+		return at, true, nil
+	}
+	return 0, false, nil
+}
+
+func matteEndpointSeeks(video *ffmpeg.VideoStream, earlier, to float64) []float64 {
+	earlier = max(earlier, to-maxTrackGapSeconds)
+	near := earlier
+	if video.RateNum > 0 && video.RateDen > 0 {
+		near = max(near, to-2*float64(video.RateDen)/float64(video.RateNum))
+	}
+	seeks := []float64{near}
+	if earlier < near {
+		seeks = append(seeks, earlier)
+	}
+	return seeks
+}
+
+func knownDetectionClock(video *ffmpeg.VideoStream) bool {
+	if !video.FirstPTSKnown || video.TickNum <= 0 || video.TickDen <= 0 {
+		return false
+	}
+	base := float64(video.TickNum) / float64(video.TickDen)
+	return math.Abs(float64(video.FirstPTS)*base-video.StartTime) < 1e-6
+}
+
+// readFramePTSTicks reads the first or last selected image timestamp at the verified source time base.
+func readFramePTSTicks(path string, video *ffmpeg.VideoStream, last bool, eligible func(int64) bool) (int64, bool, error) {
+	log, err := os.Open(path)
+	if err != nil {
+		return 0, false, err
+	}
+	defer log.Close()
+	timeBase := fmt.Sprintf("config in time_base: %d/%d,", video.TickNum, video.TickDen)
+	scan := bufio.NewScanner(log)
+	var pts int64
+	var haveClock, found bool
+	for scan.Scan() {
+		line := scan.Text()
+		if !strings.Contains(line, "showinfo") {
+			continue
+		}
+		if strings.Contains(line, "config in time_base:") {
+			if !strings.Contains(line, timeBase) {
+				return 0, false, fmt.Errorf("ffmpeg reported an unexpected frame time base")
+			}
+			haveClock = true
+		}
+		if !strings.Contains(line, " n:") {
+			continue
+		}
+		match := framePTSTicks.FindStringSubmatch(line)
+		if !haveClock || match == nil {
+			return 0, false, fmt.Errorf("ffmpeg reported a frame without a readable timestamp")
+		}
+		tick, err := strconv.ParseInt(match[1], 10, 64)
+		if err != nil {
+			return 0, false, fmt.Errorf("parse ffmpeg frame timestamp: %w", err)
+		}
+		if eligible == nil || eligible(tick) {
+			pts, found = tick, true
+			if !last {
+				return pts, true, nil
+			}
+		}
+	}
+	if err := scan.Err(); err != nil {
+		return 0, false, err
+	}
+	if !haveClock {
+		return 0, false, fmt.Errorf("ffmpeg did not report the frame time base")
+	}
+	return pts, found, nil
 }
 
 const openVINOCode = `import json, sys
