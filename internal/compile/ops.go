@@ -159,6 +159,10 @@ func (g *graph) layer(at, next string, s project.Step) {
 				g.chain("[%s]%s[%s_c]", in, eq(e.Color, ""), name)
 				return name + "_c"
 			}
+			if e.Mosaic > 0 && mask.Matte != nil {
+				// Skip block averaging on frames the merge leaves unchanged. The matte keeps its own clock.
+				return g.pixelize(in, name+"_c", e.Mosaic, gate)
+			}
 			return g.change(e.Grade(), in, name+"_c", 0, 0, false)
 		})
 	}
