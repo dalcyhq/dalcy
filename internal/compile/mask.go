@@ -46,16 +46,16 @@ func (g *graph) masked(m *project.Mask, from, name, native, format, gate string,
 	if m.Matte != nil {
 		// The matte file is scaled to the picture, which goes no further.
 		g.matteSource(m, name+"_f", first, frames)
-		g.chain("[%s_f][%s_s]scale2ref=flags=bicubic[%s_g][%s_r]", name, name, name, name)
-		g.chain("[%s_r]nullsink", name)
-		matte := name + "_g"
+		matte := name + "_f"
 		if matteStart > 0 {
 			// maskedmerge needs a mask from frame zero. The layer gate ignores
 			// these clones until the first real matte frame meets the layer.
 			g.chain("[%s]tpad=start=%d:start_mode=clone[%s_t]", matte, matteStart, name)
 			matte = name + "_t"
 		}
-		g.chain("[%s]split=%d%s", matte, planes, pads.String())
+		g.chain("[%s][%s_s]scale2ref=flags=bicubic[%s_g][%s_r]", matte, name, name, name)
+		g.chain("[%s_r]nullsink", name)
+		g.chain("[%s_g]split=%d%s", name, planes, pads.String())
 	} else {
 		// A qualifier reads the color of the picture as it was; a window needs only its size.
 		source := "format=gray,geq=lum='%s'"
