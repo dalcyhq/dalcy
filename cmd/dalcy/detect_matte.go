@@ -31,18 +31,22 @@ type trackObservation struct {
 }
 
 type matteCoverage struct {
-	Complete        bool         `json:"complete"`
-	FrameCount      int          `json:"frame_count"`
-	FrameRateNum    int          `json:"frame_rate_num"`
-	FrameRateDen    int          `json:"frame_rate_den"`
-	DurationSeconds float64      `json:"duration_s"`
-	RasterDuration  float64      `json:"raster_duration_s"`
-	SourceVFR       bool         `json:"source_variable_frame_rate"`
-	TimingNote      string       `json:"timing_note,omitempty"`
-	CoveredFrames   int          `json:"frames_with_a_box"`
-	UncoveredRanges []emptyRange `json:"uncovered_ranges"`
-	UncertainRanges []emptyRange `json:"uncertain_ranges"`
-	Warning         string       `json:"warning"`
+	Complete                    bool         `json:"complete"`
+	FrameCount                  int          `json:"frame_count"`
+	FrameRateNum                int          `json:"frame_rate_num"`
+	FrameRateDen                int          `json:"frame_rate_den"`
+	DurationSeconds             float64      `json:"duration_s"`
+	RasterDuration              float64      `json:"raster_duration_s"`
+	SourceVFR                   bool         `json:"source_variable_frame_rate"`
+	TimingNote                  string       `json:"timing_note,omitempty"`
+	CoveredFrames               int          `json:"frames_with_a_box"`
+	UncoveredRanges             []emptyRange `json:"uncovered_ranges"`
+	UncertainRanges             []emptyRange `json:"uncertain_ranges"`
+	Warning                     string       `json:"warning"`
+	TrackConfidenceGate         *float64     `json:"track_confidence_gate,omitempty"`
+	TrackConfidenceGateRule     string       `json:"track_confidence_gate_rule,omitempty"`
+	SampledDetectionsBeforeGate *int         `json:"sampled_detections_before_gate,omitempty"`
+	SampledDetectionsUsed       *int         `json:"sampled_detections_used,omitempty"`
 }
 
 // writeDetectionMatte writes a grayscale box matte from the sampled tracks. It only interpolates between adjacent

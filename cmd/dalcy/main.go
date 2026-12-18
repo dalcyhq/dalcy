@@ -139,6 +139,7 @@ type app struct {
 	detectFrom, detectTo, detectEvery, detectMin float64
 	detectClasses, detectFormat                  string
 	detectConfidence                             float64
+	detectMatteTrackConfidenceGate               float64
 	detectMatteOutput                            string
 	detectMattePadding                           float64
 	// textOnly makes load skip the font search, for a command that writes caption text and draws none.
@@ -356,6 +357,8 @@ func (a *app) newFlags(command string) *flag.FlagSet {
 		fs.Float64Var(&a.detectConfidence, "confidence", 0.4, "minimum detection confidence")
 		fs.StringVar(&a.detectMatteOutput, "matte-out", "", "write a grayscale box matte under .dalcy/ui/analysis")
 		fs.Float64Var(&a.detectMattePadding, "matte-padding", 0.25, "fraction to expand each detected box in a matte")
+		fs.Float64Var(&a.detectMatteTrackConfidenceGate, "matte-track-confidence-gate", 0,
+			"retain a weaker matte box only when its track met this confidence on the previous sample; requires --matte-out")
 	case "silence":
 		fs.Float64Var(&a.noise, "noise", defaultSilenceNoise, "level in dB below which sound is silent")
 		fs.Float64Var(&a.minSilence, "min", defaultSilenceMin, "shortest silence in seconds")
