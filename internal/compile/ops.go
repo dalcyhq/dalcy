@@ -48,8 +48,8 @@ func (g *graph) programBase(w Window, label string) {
 		g.chain("[base]scale=flags=neighbor,format=yuv444p[e]")
 		at = "e"
 	}
-	// A cut can move frames from a layer's range into an earlier output window.
-	pruneFuture := w.To < frames && !slices.ContainsFunc(tl.Steps, func(s project.Step) bool {
+	// Cuts change the mapping between a layer's frame numbers and the output window.
+	cutFree := !slices.ContainsFunc(tl.Steps, func(s project.Step) bool {
 		return s.Layer == nil && s.LevelClip == nil
 	})
 	for i, s := range tl.Steps {
@@ -58,7 +58,9 @@ func (g *graph) programBase(w Window, label string) {
 		case s.LevelClip != nil:
 			continue // already applied while composing the base
 		case s.Layer != nil:
-			if pruneFuture && s.From >= w.To && externalMatteMosaic(s.Layer) {
+			expired := w.From > 0 && s.To <= w.From
+			future := w.To < frames && s.From >= w.To
+			if cutFree && (expired || future) && externalMatteMosaic(s.Layer) {
 				continue
 			}
 			g.layer(at, next, s)
