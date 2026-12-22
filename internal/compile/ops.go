@@ -37,9 +37,19 @@ func (g *graph) programBase(w Window, label string) {
 		g.picture(w, label)
 		return
 	}
-	// Ops count frames from the start of the program, so all of it is composed before the window is taken.
+	// Cuts change the mapping between the program's frame numbers and the base's.
+	cutFree := !slices.ContainsFunc(tl.Steps, func(s project.Step) bool {
+		return s.Layer == nil && s.LevelClip == nil
+	})
+	// Without cuts the two are the same, so the tracks are composed from the window's first frame, as a render without
+	// ops composes them, and start is taken off every program frame number below. Cuts count frames from the start of
+	// the program, so with any of them all of it is composed.
+	start := 0
+	if cutFree {
+		start = w.From
+	}
 	frames := tl.BaseFrames()
-	g.picture(Window{To: frames}, "base")
+	g.picture(Window{From: start, To: frames}, "base")
 	at := "base"
 	// Layers work on full-resolution color, so a rectangle may start on any pixel. Color is copied up and picked back
 	// down, not filtered, so what no layer touches comes out as it went in. A program of cuts alone is not converted.
@@ -48,21 +58,19 @@ func (g *graph) programBase(w Window, label string) {
 		g.chain("[base]scale=flags=neighbor,format=yuv444p[e]")
 		at = "e"
 	}
-	// Cuts change the mapping between a layer's frame numbers and the output window.
-	cutFree := !slices.ContainsFunc(tl.Steps, func(s project.Step) bool {
-		return s.Layer == nil && s.LevelClip == nil
-	})
 	for i, s := range tl.Steps {
 		next := fmt.Sprintf("e%d", i)
 		switch {
 		case s.LevelClip != nil:
 			continue // already applied while composing the base
 		case s.Layer != nil:
-			expired := w.From > 0 && s.To <= w.From
-			future := w.To < frames && s.From >= w.To
-			if cutFree && (expired || future) && externalMatteMosaic(s.Layer) {
+			// A layer that ended before the composed frames has no frame to change, nor matte frames left to read.
+			expired := start > 0 && s.To <= start
+			future := cutFree && w.To < frames && s.From >= w.To
+			if expired || future && externalMatteMosaic(s.Layer) {
 				continue
 			}
+			s.From, s.To = s.From-start, s.To-start
 			g.layer(at, next, s)
 		case s.From >= frames:
 			continue // the cut is in sound that runs past the picture
@@ -79,7 +87,7 @@ func (g *graph) programBase(w Window, label string) {
 	if layers {
 		back = ",scale=flags=neighbor,format=yuv420p"
 	}
-	g.chain("[%s]trim=start_frame=%d:end_frame=%d,setpts=PTS-STARTPTS%s[%s]", at, w.From, w.To, back, label)
+	g.chain("[%s]trim=start_frame=%d:end_frame=%d,setpts=PTS-STARTPTS%s[%s]", at, w.From-start, w.To-start, back, label)
 }
 
 func externalMatteMosaic(layer *project.Layer) bool {
@@ -136,9 +144,12 @@ func (g *graph) cut(in, out string, sound bool, from, to, length int, trim func(
 }
 
 // layer applies the color changes of a `layer.add` step to the pad `at` and leaves the result on the pad `next`. The
-// layer is in effect on the frames the step covers, and in its rectangle if it has one.
+// layer is in effect on the frames the step covers, and in its rectangle if it has one. The step's frames are counted
+// from the pad's first frame, and From is negative for a layer that began before it.
 func (g *graph) layer(at, next string, s project.Step) {
-	gate := fmt.Sprintf("gte(n,%d)*lt(n,%d)", s.From, s.To)
+	// A matte starts at its layer's first frame, so the frames of it that came before the pad are skipped.
+	skip := max(0, -s.From)
+	gate := fmt.Sprintf("gte(n,%d)*lt(n,%d)", max(0, s.From), s.To)
 	rc := s.Layer.Rect
 	if !rc.Empty() {
 		// A rectangle is cut out, changed and put back in place while the layer is on. No effect of it has a mask.
@@ -169,7 +180,7 @@ func (g *graph) layer(at, next string, s project.Step) {
 		if mask == nil {
 			mask = &project.Mask{}
 		}
-		from = g.masked(mask, from, name, "yuv444p", "yuv444p", gate, 0, s.To-s.From, s.From, func(in string) string {
+		from = g.masked(mask, from, name, "yuv444p", "yuv444p", gate, skip, s.To-s.From-skip, s.From+skip, func(in string) string {
 			if e.Color != nil {
 				g.chain("[%s]%s[%s_c]", in, eq(e.Color, ""), name)
 				return name + "_c"
