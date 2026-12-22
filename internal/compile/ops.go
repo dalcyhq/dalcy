@@ -43,9 +43,9 @@ func (g *graph) programBase(w Window, label string) {
 	})
 	// Without cuts the two are the same, so the tracks are composed from the window's first frame, as a render without
 	// ops composes them, and start is taken off every program frame number below. Cuts count frames from the start of
-	// the program, so with any of them all of it is composed.
+	// the program, so with any of them all of it is composed, as it is for tracks that need their earlier frames.
 	start := 0
-	if cutFree {
+	if cutFree && !needsLeadIn(tl) {
 		start = w.From
 	}
 	frames := tl.BaseFrames()
@@ -88,6 +88,23 @@ func (g *graph) programBase(w Window, label string) {
 		back = ",scale=flags=neighbor,format=yuv420p"
 	}
 	g.chain("[%s]trim=start_frame=%d:end_frame=%d,setpts=PTS-STARTPTS%s[%s]", at, w.From-start, w.To-start, back, label)
+}
+
+// needsLeadIn reports whether the pixels of the tracks' picture depend on the frame they are composed from. They do
+// with a keyed rotation, and with clips on one track that put their chroma samples in different places.
+func needsLeadIn(tl *project.Timeline) bool {
+	return slices.ContainsFunc(tl.Tracks, func(t *project.PlacedTrack) bool {
+		var chroma []string
+		for _, c := range t.Clips {
+			if len(c.Rotate) > 1 {
+				return true
+			}
+			if t.Kind == project.KindVideo && c.Kind == project.ClipMedia && c.Info != nil && c.Info.Video != nil {
+				chroma = append(chroma, c.Info.Video.ChromaLocation)
+			}
+		}
+		return len(slices.Compact(chroma)) > 1
+	})
 }
 
 func externalMatteMosaic(layer *project.Layer) bool {
