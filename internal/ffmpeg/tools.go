@@ -38,6 +38,9 @@ var ErrNotFound = errors.New("ffmpeg not found")
 // Find locates ffmpeg (from DALCY_FFMPEG, else PATH) and ffprobe (beside ffmpeg, else PATH), and refuses an
 // ffmpeg older than MinMajor.MinMinor.
 func Find(ctx context.Context) (*Tools, error) {
+	if _, err := stallTimeout(); err != nil {
+		return nil, err
+	}
 	ffmpegPath, err := lookFFmpeg()
 	if err != nil {
 		return nil, err
@@ -47,7 +50,7 @@ func Find(ctx context.Context) (*Tools, error) {
 		return nil, err
 	}
 
-	out, err := exec.CommandContext(ctx, ffmpegPath, "-hide_banner", "-version").Output()
+	out, err := Output(exec.CommandContext(ctx, ffmpegPath, "-hide_banner", "-version"))
 	if err != nil {
 		return nil, fmt.Errorf("failed to run %s -version: %w", ffmpegPath, err)
 	}

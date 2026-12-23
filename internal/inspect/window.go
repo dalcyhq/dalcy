@@ -115,8 +115,8 @@ func JudgeWindow(w *project.Window, frame int, got [4]float64) (problems, notes 
 // matteBox draws the matte of w at a clip frame and returns the box it fills: the left, top, right and bottom edge of
 // the pixels where it is at least half, in pixels from the upper left. An empty matte gives a box far outside the picture.
 func matteBox(ctx context.Context, tools *ffmpeg.Tools, tl *project.Timeline, w *project.Window, frame int) ([4]float64, error) {
-	out, err := exec.CommandContext(ctx, tools.FFmpeg, "-hide_banner", "-v", "error", "-nostdin", "-filter_complex",
-		compile.WindowMatte(tl, w, frame)+"[m]", "-map", "[m]", "-frames:v", "1", "-f", "rawvideo", "-").Output()
+	out, err := ffmpeg.Output(exec.CommandContext(ctx, tools.FFmpeg, "-hide_banner", "-v", "error", "-nostdin", "-filter_complex",
+		compile.WindowMatte(tl, w, frame)+"[m]", "-map", "[m]", "-frames:v", "1", "-f", "rawvideo", "-"))
 	if err != nil {
 		return [4]float64{}, fmt.Errorf("failed to draw the matte of a keyed window at clip frame %d: %w", frame, err)
 	}

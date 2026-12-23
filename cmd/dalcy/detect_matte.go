@@ -363,7 +363,7 @@ func writeMatteFFmpeg(ctx context.Context, ffmpegPath, work, graph string, frame
 	limited := &cappedWriter{writer: file, left: maxMatteBytes}
 	cmd.Stdout = limited
 	cmd.Stderr = log
-	if err := cmd.Run(); err != nil {
+	if err := ffmpeg.Run(cmd); err != nil {
 		if errors.Is(limited.err, errMatteOutputTooLarge) {
 			return errMatteOutputTooLarge
 		}

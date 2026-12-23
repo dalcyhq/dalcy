@@ -106,7 +106,7 @@ var ErrNoWhisper = errors.New("this ffmpeg has no `whisper` filter; transcriptio
 
 // HasWhisper reports whether ffmpeg has the whisper filter.
 func HasWhisper(ctx context.Context, tools *ffmpeg.Tools) bool {
-	out, err := exec.CommandContext(ctx, tools.FFmpeg, "-hide_banner", "-filters").Output()
+	out, err := ffmpeg.Output(exec.CommandContext(ctx, tools.FFmpeg, "-hide_banner", "-filters"))
 	return err == nil && regexp.MustCompile(`(?m)^\s*\S+\s+whisper\s`).Match(out)
 }
 

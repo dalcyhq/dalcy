@@ -176,8 +176,8 @@ func (p *Prober) Probe(ctx context.Context, path string) (*MediaInfo, error) {
 	}
 
 	arg := fileArg(path) // not an option or a protocol; the packet scan reads it too
-	out, err := exec.CommandContext(ctx, p.tools.FFprobe, "-v", "error", "-of", "json",
-		"-show_format", "-show_streams", arg).Output()
+	out, err := Output(exec.CommandContext(ctx, p.tools.FFprobe, "-v", "error", "-of", "json",
+		"-show_format", "-show_streams", arg))
 	if err != nil {
 		var ee *exec.ExitError
 		if errors.As(err, &ee) {
@@ -214,9 +214,9 @@ func fileArg(path string) string {
 // seconds, with the timestamps left as the file has them. ffprobe cannot say: it starts its output at the keyframe
 // before the seek point.
 func (p *Prober) FramePTS(ctx context.Context, path string, at float64) (int64, bool) {
-	out, err := exec.CommandContext(ctx, p.tools.FFmpeg, "-hide_banner", "-nostdin", "-copyts",
+	out, err := NullOutput(exec.CommandContext(ctx, p.tools.FFmpeg, "-hide_banner", "-nostdin", "-copyts",
 		"-ss", strconv.FormatFloat(at, 'f', 6, 64), "-i", fileArg(path), "-map", "0:v:0", "-frames:v", "1",
-		"-vf", "showinfo", "-f", "null", "-").CombinedOutput()
+		"-vf", "showinfo", "-f", "null", "-"))
 	if err != nil {
 		return 0, false
 	}
@@ -229,8 +229,8 @@ func (p *Prober) FramePTS(ctx context.Context, path string, at float64) (int64, 
 }
 
 func (p *Prober) firstFramePTS(ctx context.Context, path, at string) (int64, bool) {
-	out, err := exec.CommandContext(ctx, p.tools.FFprobe, "-v", "error", "-select_streams", "v:0",
-		"-read_intervals", at+"%+#1", "-show_entries", "frame=pts", "-of", "csv=p=0", path).Output()
+	out, err := Output(exec.CommandContext(ctx, p.tools.FFprobe, "-v", "error", "-select_streams", "v:0",
+		"-read_intervals", at+"%+#1", "-show_entries", "frame=pts", "-of", "csv=p=0", path))
 	if err != nil {
 		return 0, false
 	}
@@ -254,7 +254,8 @@ func (p *Prober) scanPicture(ctx context.Context, path string, v *VideoStream) e
 	}
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
-	if err := cmd.Start(); err != nil {
+	proc, err := Start(cmd)
+	if err != nil {
 		return fmt.Errorf("failed to run ffprobe on %s: %w", path, err)
 	}
 	// A packet without a duration lasts one frame at the stream's rate.
@@ -263,7 +264,7 @@ func (p *Prober) scanPicture(ctx context.Context, path string, v *VideoStream) e
 		frame = int64(v.RateDen) * v.TickDen / (int64(v.RateNum) * v.TickNum)
 	}
 	ticks := packetExtent(stdout, frame)
-	if err := cmd.Wait(); err != nil {
+	if err := proc.Wait(); err != nil {
 		return fmt.Errorf("ffprobe %s: %s", path, strings.TrimSpace(stderr.String()))
 	}
 	v.Ticks = ticks

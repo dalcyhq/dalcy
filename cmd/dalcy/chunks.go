@@ -161,8 +161,8 @@ func (a *app) chunkedRender(ctx context.Context, tools *ffmpeg.Tools, tl *projec
 
 // partTags returns the colour tags of a part's picture stream as setparams options.
 func partTags(ctx context.Context, tools *ffmpeg.Tools, dir, part string) (string, error) {
-	out, err := exec.CommandContext(ctx, tools.FFprobe, "-v", "error", "-select_streams", "v:0", "-show_entries",
-		"stream=color_range,color_space,color_primaries,color_transfer", "-of", "default=nw=1", resolve(dir, part)).Output()
+	out, err := ffmpeg.Output(exec.CommandContext(ctx, tools.FFprobe, "-v", "error", "-select_streams", "v:0", "-show_entries",
+		"stream=color_range,color_space,color_primaries,color_transfer", "-of", "default=nw=1", resolve(dir, part)))
 	if err != nil {
 		return "", fmt.Errorf("failed to read the colour tags of %s: %w", part, err)
 	}
@@ -318,8 +318,8 @@ func checkPartLength(tl *project.Timeline, windows []compile.Window) error {
 // picture's packet count and its duration to within one frame; it does not check each frame's time.
 func checkJoin(ctx context.Context, tools *ffmpeg.Tools, dir, output string, tl *project.Timeline,
 	windows []compile.Window) error {
-	out, err := exec.CommandContext(ctx, tools.FFprobe, "-v", "error", "-count_packets", "-select_streams", "v:0",
-		"-show_entries", "stream=nb_read_packets,duration", "-of", "json", resolve(dir, output)).Output()
+	out, err := ffmpeg.Output(exec.CommandContext(ctx, tools.FFprobe, "-v", "error", "-count_packets", "-select_streams", "v:0",
+		"-show_entries", "stream=nb_read_packets,duration", "-of", "json", resolve(dir, output)))
 	if err != nil {
 		return fmt.Errorf("failed to read the joined file: %w", err)
 	}

@@ -23,7 +23,7 @@ func (p *Prober) Fitted(ctx context.Context, path string, w, h int) (int, int, e
 		"-map", "0:v:0", "-vf", FitFilter(w, h), "-frames:v", "1", "-f", "image2pipe", "-c:v", "png", "-")
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
-	out, err := cmd.Output()
+	out, err := Output(cmd)
 	if err != nil {
 		return 0, 0, fmt.Errorf("failed to fit a frame of %s: %w: %s", path, err, stderr.String())
 	}
@@ -99,7 +99,7 @@ func (p *Prober) PictureChange(ctx context.Context, path string) (string, float6
 	cmd := exec.CommandContext(ctx, p.tools.FFprobe, "-v", "error", "-select_streams", "v:0", "-show_frames", "-of", "json", path)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
-	out, err := cmd.Output()
+	out, err := Output(cmd)
 	if err != nil {
 		return "", 0, fmt.Errorf("failed to scan the frames of %s: %w: %s", path, err, stderr.String())
 	}
