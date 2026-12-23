@@ -10,8 +10,8 @@ import (
 // Each cut is the frame nearest to an even share, so a part may start anywhere in a clip: every effect of a clip is
 // a function of its own frames, and a window renders them as the whole render does.
 //
-// A project with layers or cuts is refused, because they count frames from the start of the program and every window would
-// compose all of it.
+// A project with layers or cuts is refused: with cuts every window composes the whole program, and joined parts of a
+// project with layers are untested.
 func Splits(tl *project.Timeline, n int) ([]Window, error) {
 	frames := tl.Frames()
 	switch {

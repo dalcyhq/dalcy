@@ -1,10 +1,12 @@
 package compile
 
 import (
+	"cmp"
 	"fmt"
 	"slices"
 	"strings"
 
+	"github.com/dalcyhq/dalcy/internal/ffmpeg"
 	"github.com/dalcyhq/dalcy/internal/project"
 )
 
@@ -37,9 +39,21 @@ func (g *graph) programBase(w Window, label string) {
 		g.picture(w, label)
 		return
 	}
-	// Ops count frames from the start of the program, so all of it is composed before the window is taken.
+	// Cuts change the mapping between the program's frame numbers and the base's.
+	cutFree := !slices.ContainsFunc(tl.Steps, func(s project.Step) bool {
+		return s.Layer == nil && s.LevelClip == nil
+	})
+	// Without cuts the two are the same, so the picture is composed from the window's first frame when that is known to
+	// leave its pixels as they are, and start is taken off every program frame number below. A layer that ended before
+	// it can only be left out if it is a mosaic in a matte file, which a window leaves out wherever it starts.
+	start := w.From
+	if !cutFree || !anyStart(tl) || slices.ContainsFunc(tl.Steps, func(s project.Step) bool {
+		return s.Layer != nil && s.To <= w.From && !externalMatteMosaic(s.Layer)
+	}) {
+		start = 0
+	}
 	frames := tl.BaseFrames()
-	g.picture(Window{To: frames}, "base")
+	g.picture(Window{From: start, To: frames}, "base")
 	at := "base"
 	// Layers work on full-resolution color, so a rectangle may start on any pixel. Color is copied up and picked back
 	// down, not filtered, so what no layer touches comes out as it went in. A program of cuts alone is not converted.
@@ -48,10 +62,6 @@ func (g *graph) programBase(w Window, label string) {
 		g.chain("[base]scale=flags=neighbor,format=yuv444p[e]")
 		at = "e"
 	}
-	// Cuts change the mapping between a layer's frame numbers and the output window.
-	cutFree := !slices.ContainsFunc(tl.Steps, func(s project.Step) bool {
-		return s.Layer == nil && s.LevelClip == nil
-	})
 	for i, s := range tl.Steps {
 		next := fmt.Sprintf("e%d", i)
 		switch {
@@ -63,6 +73,7 @@ func (g *graph) programBase(w Window, label string) {
 			if cutFree && (expired || future) && externalMatteMosaic(s.Layer) {
 				continue
 			}
+			s.From, s.To = s.From-start, s.To-start
 			g.layer(at, next, s)
 		case s.From >= frames:
 			continue // the cut is in sound that runs past the picture
@@ -79,7 +90,53 @@ func (g *graph) programBase(w Window, label string) {
 	if layers {
 		back = ",scale=flags=neighbor,format=yuv420p"
 	}
-	g.chain("[%s]trim=start_frame=%d:end_frame=%d,setpts=PTS-STARTPTS%s[%s]", at, w.From, w.To, back, label)
+	g.chain("[%s]trim=start_frame=%d:end_frame=%d,setpts=PTS-STARTPTS%s[%s]", at, w.From-start, w.To-start, back, label)
+}
+
+// anyStart reports whether the tracks' picture has the same pixels whichever frame it is composed from. The whole
+// timeline is checked, and what is not listed as safe, such as a new probed property or effect, is refused.
+//   - FFmpeg agrees on one matrix and range for joined pads, and a converter keeps settings of its first frame. So the
+//     first track is media from end to end, and all media state their coding and have equal streams, apart from timing.
+//     Color and text clips above it state no coding and take the agreed one.
+//   - A filter may carry something from frame to frame, as rotate does, and a transition or a blended track converts the
+//     picture again. So there is none, but for opacity and fades above the first track, worked out for each frame.
+func anyStart(tl *project.Timeline) bool {
+	var coding ffmpeg.VideoStream
+	end := 0
+	for i, t := range tl.Tracks {
+		if t.Kind != project.KindVideo {
+			continue
+		}
+		for _, c := range t.Clips {
+			e := c.Effects
+			e.EQ, e.Hum, e.Pan, e.Pitch, e.Denoise, e.DenoiseFloor, e.DenoiseMethod, e.Compress = nil, nil, nil, nil, 0, 0, "", nil
+			if i > 0 {
+				e.Opacity, e.FadeIn, e.FadeOut = nil, 0, 0
+			}
+			if t.Blend != "" || c.Transition != "" || c.Smooth || c.Level != nil ||
+				fmt.Sprint(e) != fmt.Sprint(project.Effects{}) {
+				return false
+			}
+			if i > 0 && (c.Kind == project.ClipColor || c.Kind == project.ClipText) {
+				continue
+			}
+			if c.Kind != project.ClipMedia || c.Info == nil || c.Info.Video == nil || i == 0 && c.Start != end {
+				return false
+			}
+			v := *c.Info.Video
+			v.RateNum, v.RateDen, v.ConstantRate, v.Frames, v.Duration = 0, 0, false, 0, 0
+			v.Ticks, v.TickNum, v.TickDen, v.StartTime, v.FirstPTS, v.FirstPTSKnown = 0, 0, 0, 0, 0, false
+			if coding = cmp.Or(coding, v); v != coding {
+				return false
+			}
+			if i == 0 {
+				end = c.End()
+			}
+		}
+	}
+	return end == tl.BaseFrames() && strings.HasPrefix(coding.PixFmt, "yuv") && coding.ChromaLocation != "" &&
+		slices.Contains([]string{"tv", "pc"}, coding.ColorRange) &&
+		slices.Contains([]string{"bt709", "smpte170m", "bt470bg"}, coding.ColorSpace)
 }
 
 func externalMatteMosaic(layer *project.Layer) bool {
@@ -136,9 +193,12 @@ func (g *graph) cut(in, out string, sound bool, from, to, length int, trim func(
 }
 
 // layer applies the color changes of a `layer.add` step to the pad `at` and leaves the result on the pad `next`. The
-// layer is in effect on the frames the step covers, and in its rectangle if it has one.
+// layer is in effect on the frames the step covers, and in its rectangle if it has one. The step's frames are counted
+// from the pad's first frame, and From is negative for a layer that began before it.
 func (g *graph) layer(at, next string, s project.Step) {
-	gate := fmt.Sprintf("gte(n,%d)*lt(n,%d)", s.From, s.To)
+	// A matte starts at its layer's first frame, so the frames of it that came before the pad are skipped.
+	skip := max(0, -s.From)
+	gate := fmt.Sprintf("gte(n,%d)*lt(n,%d)", max(0, s.From), s.To)
 	rc := s.Layer.Rect
 	if !rc.Empty() {
 		// A rectangle is cut out, changed and put back in place while the layer is on. No effect of it has a mask.
@@ -169,7 +229,7 @@ func (g *graph) layer(at, next string, s project.Step) {
 		if mask == nil {
 			mask = &project.Mask{}
 		}
-		from = g.masked(mask, from, name, "yuv444p", "yuv444p", gate, 0, s.To-s.From, s.From, func(in string) string {
+		from = g.masked(mask, from, name, "yuv444p", "yuv444p", gate, skip, s.To-s.From-skip, s.From+skip, func(in string) string {
 			if e.Color != nil {
 				g.chain("[%s]%s[%s_c]", in, eq(e.Color, ""), name)
 				return name + "_c"

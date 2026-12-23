@@ -1161,8 +1161,8 @@ frame is equal too; at another CRF the encoder makes other choices at each windo
 pictures stay close.
 
 `--chunks` refuses `av1` and `vp9`, whose frames MPEG-TS cannot carry (ffprobe reads them as unknown data). H.265
-parts join into an MP4 with `-tag:v hvc1`. `--chunks` also refuses a project with ops, because the ops count frames
-from the start of the program and every window would compose all of it. It cannot be used with `--range` or `--draft`, and it refuses a count that gives a
+parts join into an MP4 with `-tag:v hvc1`. `--chunks` also refuses a project with ops: with cuts every window composes
+the whole program, and joined parts of a project with layers are untested. It cannot be used with `--range` or `--draft`, and it refuses a count that gives a
 part of less than 2 seconds of picture, because FFmpeg's concat reader estimates the length of a part from its
 packets and compresses the time of one of a few frames. The join is written beside the output and replaces it only after dalcy checks the picture's packet count
 and duration (to within one frame) against the sum of the parts; when they differ it stops with exit 2, naming the
