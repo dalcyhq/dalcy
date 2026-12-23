@@ -1,10 +1,12 @@
 package compile
 
 import (
+	"cmp"
 	"fmt"
 	"slices"
 	"strings"
 
+	"github.com/dalcyhq/dalcy/internal/ffmpeg"
 	"github.com/dalcyhq/dalcy/internal/project"
 )
 
@@ -41,12 +43,14 @@ func (g *graph) programBase(w Window, label string) {
 	cutFree := !slices.ContainsFunc(tl.Steps, func(s project.Step) bool {
 		return s.Layer == nil && s.LevelClip == nil
 	})
-	// Without cuts the two are the same, so the tracks are composed from the window's first frame, as a render without
-	// ops composes them, and start is taken off every program frame number below. Cuts count frames from the start of
-	// the program, so with any of them all of it is composed, as it is for tracks that need their earlier frames.
-	start := 0
-	if cutFree && !needsLeadIn(tl) {
-		start = w.From
+	// Without cuts the two are the same, so the picture is composed from the window's first frame when that is known to
+	// leave its pixels as they are, and start is taken off every program frame number below. A layer that ended before
+	// it can only be left out if it is a mosaic in a matte file, which a window leaves out wherever it starts.
+	start := w.From
+	if !cutFree || !anyStart(tl) || slices.ContainsFunc(tl.Steps, func(s project.Step) bool {
+		return s.Layer != nil && s.To <= w.From && !externalMatteMosaic(s.Layer)
+	}) {
+		start = 0
 	}
 	frames := tl.BaseFrames()
 	g.picture(Window{From: start, To: frames}, "base")
@@ -64,10 +68,9 @@ func (g *graph) programBase(w Window, label string) {
 		case s.LevelClip != nil:
 			continue // already applied while composing the base
 		case s.Layer != nil:
-			// A layer that ended before the composed frames has no frame to change, nor matte frames left to read.
-			expired := start > 0 && s.To <= start
-			future := cutFree && w.To < frames && s.From >= w.To
-			if expired || future && externalMatteMosaic(s.Layer) {
+			expired := w.From > 0 && s.To <= w.From
+			future := w.To < frames && s.From >= w.To
+			if cutFree && (expired || future) && externalMatteMosaic(s.Layer) {
 				continue
 			}
 			s.From, s.To = s.From-start, s.To-start
@@ -90,21 +93,50 @@ func (g *graph) programBase(w Window, label string) {
 	g.chain("[%s]trim=start_frame=%d:end_frame=%d,setpts=PTS-STARTPTS%s[%s]", at, w.From-start, w.To-start, back, label)
 }
 
-// needsLeadIn reports whether the pixels of the tracks' picture depend on the frame they are composed from. They do
-// with a keyed rotation, and with clips on one track that put their chroma samples in different places.
-func needsLeadIn(tl *project.Timeline) bool {
-	return slices.ContainsFunc(tl.Tracks, func(t *project.PlacedTrack) bool {
-		var chroma []string
+// anyStart reports whether the tracks' picture has the same pixels whichever frame it is composed from. The whole
+// timeline is checked, and what is not listed as safe, such as a new probed property or effect, is refused.
+//   - FFmpeg agrees on one matrix and range for joined pads, and a converter keeps settings of its first frame. So the
+//     first track is media from end to end, and all media state their coding and have equal streams, apart from timing.
+//     Color and text clips above it state no coding and take the agreed one.
+//   - A filter may carry something from frame to frame, as rotate does, and a transition or a blended track converts the
+//     picture again. So there is none, but for opacity and fades above the first track, worked out for each frame.
+func anyStart(tl *project.Timeline) bool {
+	var coding ffmpeg.VideoStream
+	end := 0
+	for i, t := range tl.Tracks {
+		if t.Kind != project.KindVideo {
+			continue
+		}
 		for _, c := range t.Clips {
-			if len(c.Rotate) > 1 {
-				return true
+			e := c.Effects
+			e.EQ, e.Hum, e.Pan, e.Pitch, e.Denoise, e.DenoiseFloor, e.DenoiseMethod, e.Compress = nil, nil, nil, nil, 0, 0, "", nil
+			if i > 0 {
+				e.Opacity, e.FadeIn, e.FadeOut = nil, 0, 0
 			}
-			if t.Kind == project.KindVideo && c.Kind == project.ClipMedia && c.Info != nil && c.Info.Video != nil {
-				chroma = append(chroma, c.Info.Video.ChromaLocation)
+			if t.Blend != "" || c.Transition != "" || c.Smooth || c.Level != nil ||
+				fmt.Sprint(e) != fmt.Sprint(project.Effects{}) {
+				return false
+			}
+			if i > 0 && (c.Kind == project.ClipColor || c.Kind == project.ClipText) {
+				continue
+			}
+			if c.Kind != project.ClipMedia || c.Info == nil || c.Info.Video == nil || i == 0 && c.Start != end {
+				return false
+			}
+			v := *c.Info.Video
+			v.RateNum, v.RateDen, v.ConstantRate, v.Frames, v.Duration = 0, 0, false, 0, 0
+			v.Ticks, v.TickNum, v.TickDen, v.StartTime, v.FirstPTS, v.FirstPTSKnown = 0, 0, 0, 0, 0, false
+			if coding = cmp.Or(coding, v); v != coding {
+				return false
+			}
+			if i == 0 {
+				end = c.End()
 			}
 		}
-		return len(slices.Compact(chroma)) > 1
-	})
+	}
+	return end == tl.BaseFrames() && strings.HasPrefix(coding.PixFmt, "yuv") && coding.ChromaLocation != "" &&
+		slices.Contains([]string{"tv", "pc"}, coding.ColorRange) &&
+		slices.Contains([]string{"bt709", "smpte170m", "bt470bg"}, coding.ColorSpace)
 }
 
 func externalMatteMosaic(layer *project.Layer) bool {
