@@ -1,7 +1,6 @@
 package ffmpeg
 
 import (
-	"bufio"
 	"bytes"
 	"context"
 	"errors"
@@ -12,6 +11,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync/atomic"
 )
 
 // TailLines is the number of ffmpeg stderr lines a RunError keeps.
@@ -52,34 +52,62 @@ func (t *Tools) Run(ctx context.Context, dir string, args []string, logPath stri
 	cmd := exec.CommandContext(ctx, t.FFmpeg, args...)
 	cmd.Dir = dir
 	cmd.Stderr = io.MultiWriter(logFile, tail)
-	stdout, err := cmd.StdoutPipe()
+	cmd.Stdout = &progressWriter{report: progress}
+	proc, err := Start(cmd)
 	if err != nil {
-		return fmt.Errorf("failed to open ffmpeg stdout: %w", err)
-	}
-	if err := cmd.Start(); err != nil {
 		return fmt.Errorf("failed to start ffmpeg: %w", err)
 	}
-	readProgress(stdout, progress)
-	if err := cmd.Wait(); err != nil {
+	if err := proc.Wait(); err != nil {
 		return &RunError{Err: err, Tail: tail.lines(), LogPath: logPath}
 	}
 	return nil
 }
 
-// readProgress consumes `-progress` key=value lines until EOF.
-func readProgress(r io.Reader, progress ProgressReporter) {
-	sc := bufio.NewScanner(r)
-	for sc.Scan() {
-		if progress == nil {
-			continue
+// progressWriter reads the `-progress` key=value lines. It passes frame numbers to report, which may be nil, and
+// counts a change of a value that grows as ffmpeg works as progress. ffmpeg repeats the lines while it is stuck.
+type progressWriter struct {
+	report  ProgressReporter
+	moved   *atomic.Uint64
+	partial []byte
+	last    map[string]string
+}
+
+func (w *progressWriter) Write(p []byte) (int, error) {
+	data := append(w.partial, p...)
+	for {
+		line, rest, found := bytes.Cut(data, []byte("\n"))
+		if !found {
+			break
 		}
-		v, ok := strings.CutPrefix(sc.Text(), "frame=")
-		if !ok {
-			continue
-		}
-		if n, err := strconv.Atoi(strings.TrimSpace(v)); err == nil {
-			progress.Progress(n)
-		}
+		w.line(strings.TrimSpace(string(line)))
+		data = rest
+	}
+	w.partial = append(w.partial[:0], data...)
+	return len(p), nil
+}
+
+func (w *progressWriter) line(s string) {
+	key, value, found := strings.Cut(s, "=")
+	if !found {
+		return
+	}
+	switch key {
+	case "frame", "out_time_us", "total_size":
+	default:
+		return
+	}
+	if w.last == nil {
+		w.last = map[string]string{}
+	}
+	if w.last[key] != value {
+		w.last[key] = value
+		w.moved.Add(1)
+	}
+	if key != "frame" || w.report == nil {
+		return
+	}
+	if n, err := strconv.Atoi(value); err == nil {
+		w.report.Progress(n)
 	}
 }
 

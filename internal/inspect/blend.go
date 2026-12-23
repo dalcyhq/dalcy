@@ -151,7 +151,7 @@ func renderFrame(ctx context.Context, tools *ffmpeg.Tools, tl *project.Timeline,
 	args = append(args, "-v", "error", "-/filter_complex", file, "-map", "[outv]", "-frames:v", "1", "-pix_fmt", "rgb24", "-f", "rawvideo", "-")
 	cmd := exec.CommandContext(ctx, tools.FFmpeg, args...)
 	cmd.Dir = tl.Dir
-	out, err := cmd.Output()
+	out, err := ffmpeg.Output(cmd)
 	if err != nil {
 		return nil, fmt.Errorf("failed to measure a blend at frame %d: %w", f, err)
 	}

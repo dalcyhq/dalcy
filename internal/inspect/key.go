@@ -135,7 +135,7 @@ func sourceOutput(ctx context.Context, tools *ffmpeg.Tools, tl *project.Timeline
 	args = append(args, "-filter_complex", "[0:v:0]"+chain+"[out]", "-map", "[out]", "-frames:v", "1")
 	cmd := exec.CommandContext(ctx, tools.FFmpeg, append(append(args, format...), "-")...)
 	cmd.Dir = tl.Dir
-	out, err := cmd.Output()
+	out, err := ffmpeg.Output(cmd)
 	if err != nil {
 		return nil, fmt.Errorf("failed to measure clip %s: %w", c.Name(), err)
 	}

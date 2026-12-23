@@ -32,7 +32,7 @@ func Tilt(ctx context.Context, tools ffmpeg.Tools, file string, from, fps float6
 			"-frames:v", "1", "-threads", "1", "-c:v", "png", "-f", "image2pipe", "-")
 		var stderr bytes.Buffer
 		cmd.Stderr = &stderr
-		data, err := cmd.Output()
+		data, err := ffmpeg.Output(cmd)
 		if err != nil {
 			return 0, 0, "", fmt.Errorf("read frame at %.3fs: %w: %s", at, err, stderr.String())
 		}

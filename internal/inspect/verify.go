@@ -319,7 +319,7 @@ func sourcePeak(ctx context.Context, tools *ffmpeg.Tools, dir, file string, from
 	cmd := exec.CommandContext(ctx, tools.FFmpeg, "-hide_banner", "-nostdin", "-nostats", "-i", file, "-map", "0:a:0",
 		"-af", fmt.Sprintf("atrim=start=%.6f:duration=%.6f,volumedetect", from, length), "-f", "null", "-")
 	cmd.Dir = dir
-	out, err := cmd.CombinedOutput()
+	out, err := ffmpeg.CombinedOutput(cmd)
 	if err != nil {
 		lines := strings.Split(strings.TrimSpace(string(out)), "\n")
 		return 0, fmt.Errorf("failed to measure the sound of %s: %w: %s", file, err, lines[len(lines)-1])

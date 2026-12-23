@@ -50,6 +50,9 @@ looks for `ffprobe` beside it or on `PATH`, and refuses an older FFmpeg. Transcr
 need an FFmpeg built with `--enable-whisper` and a whisper.cpp model
 ([Footage understanding](https://dalcyhq.github.io/footage-understanding.html)).
 
+dalcy kills an `ffmpeg` or `ffprobe` that makes no progress for 10 minutes. Set `DALCY_STALL_TIMEOUT` to another
+duration such as `30m`, or to `0` for no limit. On Linux, ffmpeg also ends when dalcy does.
+
 To shorten awkward pauses and remove speech fillers, run `dalcy tighten --clip ID` in a project.
 Preview and apply the edit plan to keep each removal as a separate operation.
 See [Tightening a clip](docs/tighten.md) and the [before and after examples](https://dalcyhq.github.io/tighten.html).

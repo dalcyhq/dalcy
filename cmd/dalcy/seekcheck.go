@@ -54,7 +54,7 @@ func (a *app) seekCheck(ctx context.Context, tools *ffmpeg.Tools, tl *project.Ti
 	for i, seeked := range []bool{true, false} {
 		cmd := exec.CommandContext(ctx, tools.FFmpeg, compile.SeekCheckArgs(tl, c, seeked)...)
 		cmd.Dir = tl.Dir
-		out, err := cmd.Output()
+		out, err := ffmpeg.Output(cmd)
 		if err != nil {
 			return false
 		}

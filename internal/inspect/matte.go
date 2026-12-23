@@ -72,7 +72,7 @@ func matteLit(ctx context.Context, tools *ffmpeg.Tools, tl *project.Timeline, mk
 	cmd.Dir = tl.Dir
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
-	out, err := cmd.Output()
+	out, err := ffmpeg.Output(cmd)
 	if err != nil {
 		return false, fmt.Errorf("failed to read the matte %s: %w: %s", mk.Matte.File, err, strings.TrimSpace(stderr.String()))
 	}

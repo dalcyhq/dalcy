@@ -41,7 +41,7 @@ func (t *Tools) OpenEncoder(ctx context.Context, encoder string, w, h int) error
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	var result error
-	if err := cmd.Run(); err != nil {
+	if err := Run(cmd); err != nil {
 		result = errors.New(firstMessage(stderr.String(), err))
 	}
 	// A cancelled run says nothing about the encoder.

@@ -102,8 +102,8 @@ func noiseOf(ctx context.Context, tools *ffmpeg.Tools, tl *project.Timeline, c *
 	if !filepath.IsAbs(file) {
 		file = filepath.Join(tl.Dir, file)
 	}
-	out, err := exec.CommandContext(ctx, tools.FFmpeg, "-hide_banner", "-v", "error", "-nostdin", "-i", file, "-an", "-map", "0:v:0",
-		"-vf", chain, "-frames:v", "1", "-f", "yuv4mpegpipe", "-").Output()
+	out, err := ffmpeg.Output(exec.CommandContext(ctx, tools.FFmpeg, "-hide_banner", "-v", "error", "-nostdin", "-i", file, "-an", "-map", "0:v:0",
+		"-vf", chain, "-frames:v", "1", "-f", "yuv4mpegpipe", "-"))
 	if err != nil {
 		return noiseShot{}, fmt.Errorf("failed to measure the noise of clip %s: %w", c.Name(), err)
 	}
