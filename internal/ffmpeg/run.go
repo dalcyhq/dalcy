@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -35,8 +36,12 @@ func (e *RunError) Error() string {
 
 func (e *RunError) Unwrap() error { return e.Err }
 
-// Run runs ffmpeg with args in dir, writing its stderr to logPath. When args contain `-progress pipe:1`, progress
-// lines on stdout are passed to progress, which may be nil.
+// progressArgs has ffmpeg report on stdout how far it has come, which is what Start watches.
+var progressArgs = []string{"-progress", "pipe:1"}
+
+// Run runs ffmpeg with args in dir, writing its stderr to logPath. It adds `-progress pipe:1` when args have no
+// `-progress`, and passes the frame numbers of the progress lines to progress, which may be nil. args must not write
+// data to stdout.
 func (t *Tools) Run(ctx context.Context, dir string, args []string, logPath string, progress ProgressReporter) error {
 	if err := os.MkdirAll(filepath.Dir(logPath), 0o755); err != nil {
 		return fmt.Errorf("failed to create log directory: %w", err)
@@ -48,6 +53,9 @@ func (t *Tools) Run(ctx context.Context, dir string, args []string, logPath stri
 	// A failed close of the log does not change the result of the run.
 	defer func() { _ = logFile.Close() }()
 
+	if !slices.Contains(args, "-progress") {
+		args = slices.Concat(progressArgs, args)
+	}
 	tail := &tailWriter{max: TailLines}
 	cmd := exec.CommandContext(ctx, t.FFmpeg, args...)
 	cmd.Dir = dir

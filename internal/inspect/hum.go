@@ -38,7 +38,7 @@ func bandLevel(ctx context.Context, tools *ffmpeg.Tools, dir, file string, from,
 		fmt.Sprintf("atrim=start=%.6f:duration=%.6f,bandpass=f=%g:t=q:w=%g,astats=measure_overall=RMS_level:measure_perchannel=none",
 			from, length, freq, q), "-f", "null", "-")
 	cmd.Dir = dir
-	out, err := ffmpeg.CombinedOutput(cmd)
+	out, err := ffmpeg.NullOutput(cmd)
 	if err != nil {
 		lines := strings.Split(strings.TrimSpace(string(out)), "\n")
 		return 0, fmt.Errorf("failed to measure the sound of %s: %w: %s", file, err, lines[len(lines)-1])

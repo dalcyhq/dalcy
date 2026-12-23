@@ -43,7 +43,7 @@ func blockLevels(ctx context.Context, tools *ffmpeg.Tools, dir, file string, fro
 	cmd := exec.CommandContext(ctx, tools.FFmpeg, "-hide_banner", "-nostdin", "-nostats", "-i", file, "-map", "0:a:0",
 		"-af", filter, "-f", "null", "-")
 	cmd.Dir = dir
-	out, err := ffmpeg.CombinedOutput(cmd)
+	out, err := ffmpeg.NullOutput(cmd)
 	if err != nil {
 		lines := strings.Split(strings.TrimSpace(string(out)), "\n")
 		return nil, fmt.Errorf("failed to measure the level of %s: %w: %s", file, err, lines[len(lines)-1])

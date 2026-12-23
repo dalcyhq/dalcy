@@ -8,7 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"runtime"
-	"sync"
+	"slices"
 	"sync/atomic"
 	"time"
 )
@@ -154,26 +154,16 @@ func Output(cmd *exec.Cmd) ([]byte, error) {
 	return stdout.Bytes(), err
 }
 
-// CombinedOutput is exec.Cmd.CombinedOutput through Start.
-func CombinedOutput(cmd *exec.Cmd) ([]byte, error) {
-	var both bytes.Buffer
-	// Start wraps Stdout, so os/exec copies the two streams at the same time.
-	w := &lockedWriter{w: &both}
-	cmd.Stderr = w
-	cmd.Stdout = w
+// NullOutput runs an ffmpeg that writes no output file and nothing to stdout, such as one with `-f null -`, and
+// returns its standard error. It asks ffmpeg for `-progress` lines, without which only the input it reads would count
+// as progress, and a small input is read long before the run ends.
+func NullOutput(cmd *exec.Cmd) ([]byte, error) {
+	var stderr bytes.Buffer
+	cmd.Args = slices.Insert(cmd.Args, 1, progressArgs...)
+	cmd.Stdout = &progressWriter{}
+	cmd.Stderr = &stderr
 	err := Run(cmd)
-	return both.Bytes(), err
-}
-
-type lockedWriter struct {
-	mu sync.Mutex
-	w  io.Writer
-}
-
-func (w *lockedWriter) Write(b []byte) (int, error) {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	return w.w.Write(b)
+	return stderr.Bytes(), err
 }
 
 type countingWriter struct {

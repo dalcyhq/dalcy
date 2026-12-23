@@ -1378,7 +1378,8 @@ version older than its supported FFmpeg release.
 FFmpeg can spin in one of its own threads, for example after a failed allocation, and then ignore a single SIGTERM.
 dalcy therefore starts every `ffmpeg` and `ffprobe` through `internal/ffmpeg`, which kills one that makes no progress
 for `DALCY_STALL_TIMEOUT` (10 minutes by default). Progress is output dalcy receives, a change in the `-progress`
-frame, time or size, or, on Linux, bytes read. On Linux the kernel also kills the process when dalcy dies.
+frame, time or size, or, on Linux, bytes read. Every `ffmpeg` run whose stdout carries no data is asked for those
+`-progress` lines, because a small input is read long before the run ends. On Linux the kernel also kills the process when dalcy dies.
 
 ## 10. First-version configuration
 

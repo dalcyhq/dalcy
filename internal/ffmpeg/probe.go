@@ -214,7 +214,7 @@ func fileArg(path string) string {
 // seconds, with the timestamps left as the file has them. ffprobe cannot say: it starts its output at the keyframe
 // before the seek point.
 func (p *Prober) FramePTS(ctx context.Context, path string, at float64) (int64, bool) {
-	out, err := CombinedOutput(exec.CommandContext(ctx, p.tools.FFmpeg, "-hide_banner", "-nostdin", "-copyts",
+	out, err := NullOutput(exec.CommandContext(ctx, p.tools.FFmpeg, "-hide_banner", "-nostdin", "-copyts",
 		"-ss", strconv.FormatFloat(at, 'f', 6, 64), "-i", fileArg(path), "-map", "0:v:0", "-frames:v", "1",
 		"-vf", "showinfo", "-f", "null", "-"))
 	if err != nil {
