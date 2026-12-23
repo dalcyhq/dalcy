@@ -44,7 +44,7 @@ func (g *graph) masked(m *project.Mask, from, name, native, format, gate string,
 		fmt.Fprintf(&merged, "[%s_m%d]", name, i)
 	}
 	if m.Matte != nil {
-		// The matte file is scaled to the picture, which goes no further.
+		// The matte file is scaled to the picture, which is read only for its size.
 		g.matteSource(m, name+"_f", first, frames)
 		matte := name + "_f"
 		if matteStart > 0 {
@@ -53,8 +53,10 @@ func (g *graph) masked(m *project.Mask, from, name, native, format, gate string,
 			g.chain("[%s]tpad=start=%d:start_mode=clone[%s_t]", matte, matteStart, name)
 			matte = name + "_t"
 		}
-		g.chain("[%s][%s_s]scale2ref=flags=bicubic[%s_g][%s_r]", matte, name, name, name)
-		g.chain("[%s_r]nullsink", name)
+		// scale2ref would need a nullsink for the picture it passes on. When a preview range then ends before the matte
+		// file does, only its matte output is closed, and FFmpeg 9.1 loops forever asking the open one to end the matte.
+		// scale has the one output.
+		g.chain("[%s][%s_s]scale=w=rw:h=rh:flags=bicubic[%s_g]", matte, name, name)
 		g.chain("[%s_g]split=%d%s", name, planes, pads.String())
 	} else {
 		// A qualifier reads the color of the picture as it was; a window needs only its size.

@@ -872,8 +872,9 @@ effect's range.
 
 The file's luma is the matte: white shows the picture or the change, black does not, in the range the file says it is
 coded in (limited range is expanded to full by a `lut` on the luma plane, which is taken as coded, since no scale filter expands a gray stream). An alpha channel is ignored. The matte is in the clip's fitted picture,
-the picture after it is scaled to the output and before any bars, and `scale2ref` scales the file to the actual size of
-that picture, so the file is not placed, only fitted. Frame 0 of the file is the clip's first frame as it plays, as with
+the picture after it is scaled to the output and before any bars, and the file is scaled to the actual size of
+that picture, so the file is not placed, only fitted. A grade or layer mask scales it with `scale=w=rw:h=rh`, not with
+`scale2ref` and a `nullsink`, because FFmpeg 9.1 can loop forever when a preview range closes only one output of `scale2ref`. Frame 0 of the file is the clip's first frame as it plays, as with
 `follow`, so speed is not mapped and a cut shows the frames a whole render has. `fps` resamples the file to the project
 rate. dalcy refuses a matte when ffprobe's nominal and average frame rates differ. A Matroska file can report equal rates
 even when its timestamps vary. With no stored frame count, dalcy estimates coverage from the picture duration at the project
