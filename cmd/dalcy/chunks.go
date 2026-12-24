@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"math"
 	"os"
 	"os/exec"
@@ -244,37 +245,68 @@ func (a *app) chunkIdentity(tools *ffmpeg.Tools, tl *project.Timeline, loudness 
 	if err != nil {
 		return "", fmt.Errorf("failed to read the project: %w", err)
 	}
-	names := map[string]struct{}{}
+	files, err := stampFiles(tl, projectFiles(tl))
+	if err != nil {
+		return "", err
+	}
+	return compile.RenderIdentity(b, tools.Version, loudness, files), nil
+}
+
+// projectFiles returns every file that a render of tl may read. A name maps to true if only the inputs of clips read it.
+func projectFiles(tl *project.Timeline) map[string]bool {
+	names := map[string]bool{}
 	for _, t := range tl.Tracks {
 		for _, c := range t.Clips {
-			names[c.File] = struct{}{}
+			names[c.File] = true
+		}
+	}
+	for _, t := range tl.Tracks {
+		for _, c := range t.Clips {
 			if project.FontIsFile(c.Font) {
-				names[c.Font] = struct{}{}
+				names[c.Font] = false
 			}
 			for _, g := range c.Grades {
-				names[g.LUT] = struct{}{}
+				names[g.LUT] = false
 			}
 		}
 	}
 	for _, f := range slices.Concat(tl.TrackFiles, tl.MatteFiles) {
-		names[f] = struct{}{}
+		names[f] = false
 	}
 	if tl.Captions != nil {
-		names[tl.Captions.File] = struct{}{}
+		names[tl.Captions.File] = false
 		if project.FontIsFile(tl.Captions.Font) {
-			names[tl.Captions.Font] = struct{}{}
+			names[tl.Captions.Font] = false
 		}
 	}
 	delete(names, "")
-	files := map[string]compile.FileStamp{}
+	return names
+}
+
+func stampFiles(tl *project.Timeline, names map[string]bool) (map[string]compile.FileStamp, error) {
+	files := make(map[string]compile.FileStamp, len(names))
 	for f := range names {
 		st, err := os.Stat(resolve(tl.Dir, f))
 		if err != nil {
-			return "", fmt.Errorf("failed to read %s: %w", f, err)
+			return nil, fmt.Errorf("failed to read %s: %w", f, err)
 		}
-		files[f] = compile.FileStamp{Size: st.Size(), ModTime: st.ModTime().UnixNano()}
+		files[f] = fileStamp(st)
 	}
-	return compile.RenderIdentity(b, tools.Version, loudness, files), nil
+	return files, nil
+}
+
+// previewKey is the key of a preview's plan. Clip media that the plan has no input for are left out, so that an edit
+// elsewhere in the program does not change the key.
+func previewKey(tools *ffmpeg.Tools, tl *project.Timeline, plan *compile.Plan) (string, error) {
+	names := projectFiles(tl)
+	maps.DeleteFunc(names, func(f string, clipOnly bool) bool {
+		return clipOnly && !slices.Contains(plan.Args, compile.FileArg(f))
+	})
+	files, err := stampFiles(tl, names)
+	if err != nil {
+		return "", err
+	}
+	return plan.Key(tools.Version, files), nil
 }
 
 // chunkLock takes the lock of the work directory's chunked render, which refuses a second run there: parts, graphs and

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/dalcyhq/dalcy/internal/compile"
 	"github.com/dalcyhq/dalcy/internal/ffmpeg"
@@ -49,7 +50,54 @@ type graphResult struct {
 	Diagnostics []project.Diagnostic `json:"diagnostics"`
 }
 
-// graph prints the command and filter graph of a full render without running or writing anything.
+type draftKey struct {
+	From int `json:"from"`
+	To   int `json:"to"`
+	// Key is the one `render --draft --range` reports for these frames.
+	Key string `json:"key,omitempty"`
+}
+
+type draftKeysResult struct {
+	Drafts      []draftKey           `json:"drafts"`
+	Diagnostics []project.Diagnostic `json:"diagnostics"`
+}
+
+// draftKeys prints the key of the draft render of each range of --draft-ranges, without rendering it. A caller that kept
+// a draft finds out here whether it is still what a render would write.
+func (a *app) draftKeys(tools *ffmpeg.Tools, tl *project.Timeline, ds []project.Diagnostic) int {
+	if tl.Output.Copy {
+		why := compile.CopyRefusal{Code: compile.CopyRender, Detail: "--draft-ranges was given"}
+		return a.fail(exitProject, string(why.Code), &why)
+	}
+	res := draftKeysResult{Drafts: []draftKey{}, Diagnostics: ds}
+	for span := range strings.SplitSeq(a.draftRanges, ",") {
+		w, warnings, err := window(tl, span)
+		if err != nil {
+			return a.fail(exitProject, project.CodeRange, err)
+		}
+		_, graphName, opts := a.previewOptions(tl, w, true)
+		plan, err := compile.Build(tl, graphName, opts)
+		if err != nil {
+			return a.fail(exitProject, "compile", err)
+		}
+		key, err := previewKey(tools, tl, plan)
+		if err != nil {
+			return a.fail(exitProject, "key", err)
+		}
+		res.Drafts = append(res.Drafts, draftKey{From: w.From, To: w.To, Key: key})
+		res.Diagnostics = append(res.Diagnostics, warnings...)
+	}
+	if a.json {
+		return a.emit(res)
+	}
+	a.warn(res.Diagnostics)
+	for _, d := range res.Drafts {
+		fmt.Fprintf(a.stdout, "%df-%df %s\n", d.From, d.To, d.Key)
+	}
+	return exitOK
+}
+
+// graph prints the command and filter graph of a full render without running it, or the keys of draft renders.
 func (a *app) graph(ctx context.Context) int {
 	tools, tl, ds, code := a.load(ctx)
 	if tl == nil {
@@ -57,6 +105,12 @@ func (a *app) graph(ctx context.Context) int {
 	}
 	if code := a.stabilize(ctx, tools, tl); code != exitOK {
 		return code
+	}
+	if a.draftRanges != "" {
+		if err := compile.HardwareRefusal(ctx, tools, tl, true); err != nil {
+			return a.fail(exitProject, "hardware", err)
+		}
+		return a.draftKeys(tools, tl, ds)
 	}
 	graphName := filepath.Join(a.workDir(), "graph.txt")
 	loudness, code := a.measureLoudness(ctx, tools, tl)
