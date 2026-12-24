@@ -891,6 +891,18 @@ func SampleAt(frame, fps, rate int) int64 {
 	return (2*int64(frame)*int64(rate) + int64(fps)) / (2 * int64(fps))
 }
 
+// Reads reports whether file is an input of the plan's command. Another argument, such as a codec or the output, can be
+// spelled as a file's name.
+func (p *Plan) Reads(file string) bool {
+	arg := FileArg(file)
+	for i := 1; i < len(p.Args); i++ {
+		if p.Args[i-1] == "-i" && p.Args[i] == arg {
+			return true
+		}
+	}
+	return false
+}
+
 // FileArg keeps ffmpeg from reading a relative file name as an option or a protocol.
 func FileArg(path string) string {
 	if !filepath.IsAbs(path) && (strings.HasPrefix(path, "-") || strings.Contains(path, ":")) {

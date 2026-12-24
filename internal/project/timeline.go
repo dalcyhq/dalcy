@@ -1048,7 +1048,7 @@ func (r *resolver) probeMedia(name string, p fieldPath) (*ffmpeg.MediaInfo, stri
 		return nil, ""
 	}
 	if info, ok := r.media[name]; ok {
-		return info, rel
+		return info, filepath.Clean(rel)
 	}
 	mp := fieldPath{"media", name}
 	file := rel

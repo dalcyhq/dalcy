@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -299,7 +300,7 @@ func projectFiles(tl *project.Timeline) map[string]bool {
 func stampFiles(tl *project.Timeline, names map[string]bool) (map[string]ffmpeg.FileStamp, error) {
 	files := make(map[string]ffmpeg.FileStamp, len(names))
 	for f := range names {
-		st, err := os.Stat(resolve(tl.Dir, f))
+		st, err := os.Stat(openedPath(tl.Dir, f))
 		if err != nil {
 			return nil, fmt.Errorf("failed to read %s: %w", f, err)
 		}
@@ -313,7 +314,7 @@ func stampFiles(tl *project.Timeline, names map[string]bool) (map[string]ffmpeg.
 func previewFiles(tl *project.Timeline, plan *compile.Plan) map[string]bool {
 	names := projectFiles(tl)
 	maps.DeleteFunc(names, func(f string, clipOnly bool) bool {
-		return clipOnly && !slices.Contains(plan.Args, compile.FileArg(f))
+		return clipOnly && !plan.Reads(f)
 	})
 	return names
 }
@@ -327,12 +328,28 @@ func previewKey(tools *ffmpeg.Tools, tl *project.Timeline, plan *compile.Plan) (
 	return plan.Key(tools.Version, files), nil
 }
 
+// openedPath joins a path to the directory it is opened from. Except on Windows, where the system does the same, it does
+// not take dir/.. out of the path: that leads elsewhere when dir is a link.
+func openedPath(dir, path string) string {
+	if filepath.IsAbs(path) || runtime.GOOS == "windows" {
+		return resolve(dir, path)
+	}
+	return dir + string(filepath.Separator) + path
+}
+
 // previewInputs returns the absolute paths, sorted, of the project file and of the files that a preview's plan is made
-// from. They are as the project writes them, not cleaned: a dir/.. leads elsewhere when dir is a link.
+// from, each a path that leads to the file the run opened: see openedPath.
 func (a *app) previewInputs(tl *project.Timeline, plan *compile.Plan) ([]string, error) {
 	file, err := filepath.Abs(a.project)
 	if err != nil {
 		return nil, err
+	}
+	if runtime.GOOS != "windows" {
+		cwd, err := os.Getwd()
+		if err != nil {
+			return nil, err
+		}
+		file = openedPath(cwd, a.project)
 	}
 	dir, err := filepath.Abs(tl.Dir)
 	if err != nil {
@@ -340,10 +357,7 @@ func (a *app) previewInputs(tl *project.Timeline, plan *compile.Plan) ([]string,
 	}
 	inputs := []string{file}
 	for f := range previewFiles(tl, plan) {
-		if !filepath.IsAbs(f) {
-			f = dir + string(filepath.Separator) + f
-		}
-		inputs = append(inputs, f)
+		inputs = append(inputs, openedPath(dir, f))
 	}
 	slices.Sort(inputs)
 	return slices.Compact(inputs), nil
