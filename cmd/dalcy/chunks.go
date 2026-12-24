@@ -288,14 +288,14 @@ func projectFiles(tl *project.Timeline) map[string]bool {
 	return names
 }
 
-func stampFiles(tl *project.Timeline, names map[string]bool) (map[string]compile.FileStamp, error) {
-	files := make(map[string]compile.FileStamp, len(names))
+func stampFiles(tl *project.Timeline, names map[string]bool) (map[string]ffmpeg.FileStamp, error) {
+	files := make(map[string]ffmpeg.FileStamp, len(names))
 	for f := range names {
 		st, err := os.Stat(resolve(tl.Dir, f))
 		if err != nil {
 			return nil, fmt.Errorf("failed to read %s: %w", f, err)
 		}
-		files[f] = fileStamp(st)
+		files[f] = ffmpeg.Stamp(st)
 	}
 	return files, nil
 }

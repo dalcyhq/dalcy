@@ -494,7 +494,8 @@ Between orders, require the specified picture difference and identical audio.
 ### Steps
 
 1. **Load.** Parse the YAML strictly, resolve media paths against the project file, `ffprobe` each media file
-   once (cached in `.dalcy/probe/` by path, size and modification time).
+   once (cached in `.dalcy/probe/` by path, size, modification time, change time and inode; not cached on systems
+   without the last two).
 2. **Resolve times.** Convert every time to a frame number at `output.fps`. Place each clip on its track (pinned
    start, or end of the previous clip minus any transition). Report overlaps, `out` past the end of the source,
    `in >= out`, transitions longer than either clip, and keyframes outside the clip.
