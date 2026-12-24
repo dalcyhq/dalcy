@@ -65,6 +65,10 @@ type draftKeysResult struct {
 // draftKeys prints the key of the draft render of each range of --draft-ranges, without rendering it. A caller that kept
 // a draft finds out here whether it is still what a render would write.
 func (a *app) draftKeys(tools *ffmpeg.Tools, tl *project.Timeline, ds []project.Diagnostic) int {
+	if tl.Output.Copy {
+		why := compile.CopyRefusal{Code: compile.CopyRender, Detail: "--draft-ranges was given"}
+		return a.fail(exitProject, string(why.Code), &why)
+	}
 	res := draftKeysResult{Drafts: []draftKey{}, Diagnostics: ds}
 	for span := range strings.SplitSeq(a.draftRanges, ",") {
 		w, warnings, err := window(tl, span)
@@ -76,7 +80,11 @@ func (a *app) draftKeys(tools *ffmpeg.Tools, tl *project.Timeline, ds []project.
 		if err != nil {
 			return a.fail(exitProject, "compile", err)
 		}
-		res.Drafts = append(res.Drafts, draftKey{From: w.From, To: w.To, Key: plan.Key(tools.Version)})
+		key, err := previewKey(tools, tl, plan)
+		if err != nil {
+			return a.fail(exitProject, "key", err)
+		}
+		res.Drafts = append(res.Drafts, draftKey{From: w.From, To: w.To, Key: key})
 		res.Diagnostics = append(res.Diagnostics, warnings...)
 	}
 	if a.json {
@@ -99,6 +107,9 @@ func (a *app) graph(ctx context.Context) int {
 		return code
 	}
 	if a.draftRanges != "" {
+		if err := compile.HardwareRefusal(ctx, tools, tl, true); err != nil {
+			return a.fail(exitProject, "hardware", err)
+		}
 		return a.draftKeys(tools, tl, ds)
 	}
 	graphName := filepath.Join(a.workDir(), "graph.txt")

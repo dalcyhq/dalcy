@@ -4,15 +4,19 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"io"
+	"maps"
 	"slices"
 	"strings"
 )
 
-// Key names what plan writes: the SHA-256 of the FFmpeg that runs it, its arguments and its filter graph. Two plans with
-// one key write the same file if the files they read have the same bytes.
-func (p *Plan) Key(tool string) string {
+// Key names what plan writes: the SHA-256 of the FFmpeg that runs it, its arguments, its filter graph and the size and
+// modification time of every file it reads. Two plans with one key write the same file, unless a file's bytes changed
+// without either.
+func (p *Plan) Key(tool string, files map[string]FileStamp) string {
 	h := sha256.New()
 	fmt.Fprintf(h, "tool %q\nargs %q\ngraph %q\n", tool, p.Args, p.Graph)
+	writeStamps(h, files)
 	return hex.EncodeToString(h.Sum(nil))
 }
 
@@ -28,13 +32,12 @@ func RenderIdentity(project []byte, tool string, loudness *Loudness, files map[s
 	if loudness != nil {
 		fmt.Fprintf(&sb, "loudness %+v\n", *loudness)
 	}
-	names := make([]string, 0, len(files))
-	for name := range files {
-		names = append(names, name)
-	}
-	slices.Sort(names)
-	for _, name := range names {
-		fmt.Fprintf(&sb, "file %q %d %d\n", name, files[name].Size, files[name].ModTime)
-	}
+	writeStamps(&sb, files)
 	return sb.String()
+}
+
+func writeStamps(w io.Writer, files map[string]FileStamp) {
+	for _, name := range slices.Sorted(maps.Keys(files)) {
+		fmt.Fprintf(w, "file %q %d %d\n", name, files[name].Size, files[name].ModTime)
+	}
 }

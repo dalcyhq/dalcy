@@ -83,7 +83,7 @@ type renderResult struct {
 	Graph  string `json:"graph"`
 	// Script is empty for a preview and without --report.
 	Script string `json:"script,omitempty"`
-	// Key names a preview by what it is made from, apart from the bytes of the files it reads: see compile.Plan.Key.
+	// Key names a preview by what it is made from: see compile.Plan.Key. It is empty if a file changed during the render.
 	Key     string  `json:"key,omitempty"`
 	Log     string  `json:"log"`
 	Frames  int     `json:"frames"`
@@ -322,7 +322,9 @@ func (a *app) render(ctx context.Context) int {
 		Diagnostics: ds,
 	}
 	if !full {
-		res.Key = plan.Key(tools.Version)
+		if res.Key, err = previewKey(tools, tl, plan); err != nil {
+			return a.fail(exitProject, "key", err)
+		}
 	}
 	if full && a.withReport {
 		res.Script = filepath.Join(dir, scriptName)
@@ -351,6 +353,11 @@ func (a *app) render(ctx context.Context) int {
 		return a.ffmpegFailed(err)
 	}
 	res.Seconds = time.Since(start).Seconds()
+	if !full {
+		if after, err := previewKey(tools, tl, plan); err != nil || after != res.Key {
+			res.Key = ""
+		}
+	}
 	// A preview is not verified.
 	var failed []inspect.Check
 	if full {
