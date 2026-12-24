@@ -39,21 +39,18 @@ func (g *graph) programBase(w Window, label string) {
 		g.picture(w, label)
 		return
 	}
-	// Cuts change the mapping between the program's frame numbers and the base's.
+	// The picture is composed from the frames the window shows when that is known to leave its pixels as they are, and
+	// else from the start of the program. in[i] is the part of the program that op i reads.
+	short := anyStart(tl)
+	base, in := opWindows(tl, w, short)
+	start := 0 // the program frame that the picture starts at after the ops
+	if short {
+		start = w.From
+	}
 	cutFree := !slices.ContainsFunc(tl.Steps, func(s project.Step) bool {
 		return s.Layer == nil && s.LevelClip == nil
 	})
-	// Without cuts the two are the same, so the picture is composed from the window's first frame when that is known to
-	// leave its pixels as they are, and start is taken off every program frame number below. A layer that ended before
-	// it can only be left out if it is a mosaic in a matte file, which a window leaves out wherever it starts.
-	start := w.From
-	if !cutFree || !anyStart(tl) || slices.ContainsFunc(tl.Steps, func(s project.Step) bool {
-		return s.Layer != nil && s.To <= w.From && !externalMatteMosaic(s.Layer)
-	}) {
-		start = 0
-	}
-	frames := tl.BaseFrames()
-	g.picture(Window{From: start, To: frames}, "base")
+	g.picture(base, "base")
 	at := "base"
 	// Layers work on full-resolution color, so a rectangle may start on any pixel. Color is copied up and picked back
 	// down, not filtered, so what no layer touches comes out as it went in. A program of cuts alone is not converted.
@@ -63,26 +60,27 @@ func (g *graph) programBase(w Window, label string) {
 		at = "e"
 	}
 	for i, s := range tl.Steps {
-		next := fmt.Sprintf("e%d", i)
+		next, from, length := fmt.Sprintf("e%d", i), in[i].From, in[i].To-in[i].From
+		s.From, s.To = s.From-from, s.To-from
 		switch {
 		case s.LevelClip != nil:
 			continue // already applied while composing the base
 		case s.Layer != nil:
-			expired := w.From > 0 && s.To <= w.From
-			future := w.To < frames && s.From >= w.To
-			if cutFree && (expired || future) && externalMatteMosaic(s.Layer) {
+			outside := s.To <= 0 || s.From >= length
+			if !short && cutFree && externalMatteMosaic(s.Layer) {
+				outside = s.To <= w.From || s.From >= w.To
+			}
+			if outside {
 				continue
 			}
-			s.From, s.To = s.From-start, s.To-start
 			g.layer(at, next, s)
-		case s.From >= frames:
-			continue // the cut is in sound that runs past the picture
+		case s.To <= 0 || s.From >= length:
+			continue // outside what the window shows, or in sound that runs past the picture
 		default:
-			g.cut(at, next, false, s.From, min(s.To, frames), frames, func(from, to int) string {
+			g.cut(at, next, false, s.From, min(s.To, length), length, func(from, to int) string {
 				return fmt.Sprintf("trim=start_frame=%d:end_frame=%d,setpts=PTS-STARTPTS", from, to)
 			})
 			g.chain("[%s_j]settb=1/%d,setpts=N[%s]", next, tl.FPS, next)
-			frames -= min(s.To, frames) - s.From
 		}
 		at = next
 	}
@@ -91,6 +89,36 @@ func (g *graph) programBase(w Window, label string) {
 		back = ",scale=flags=neighbor,format=yuv420p"
 	}
 	g.chain("[%s]trim=start_frame=%d:end_frame=%d,setpts=PTS-STARTPTS%s[%s]", at, w.From-start, w.To-start, back, label)
+}
+
+// opWindows returns the frames of the base to compose and, for each op, the frames it reads of the program before it.
+// They are all of them, or, if short, only those that the window shows, with the frames cut out between them.
+func opWindows(tl *project.Timeline, w Window, short bool) (Window, []Window) {
+	in := make([]Window, len(tl.Steps))
+	base := Window{To: tl.BaseFrames()}
+	isCut := func(s project.Step) bool { return s.Layer == nil && s.LevelClip == nil }
+	frames := base.To
+	for i, s := range tl.Steps {
+		in[i].To = frames
+		if isCut(s) && s.From < frames {
+			frames -= min(s.To, frames) - s.From
+		}
+	}
+	if !short {
+		return base, in
+	}
+	for i, s := range slices.Backward(tl.Steps) {
+		if cut := min(s.To, in[i].To) - s.From; isCut(s) && cut > 0 {
+			if s.From <= w.From {
+				w.From += cut
+			}
+			if s.From < w.To {
+				w.To += cut
+			}
+		}
+		in[i] = w
+	}
+	return w, in
 }
 
 // anyStart reports whether the tracks' picture has the same pixels whichever frame it is composed from. The whole
