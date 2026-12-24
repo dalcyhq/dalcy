@@ -290,44 +290,16 @@ func stampFiles(files map[string]string) (map[string]ffmpeg.FileStamp, error) {
 
 // previewFiles returns the name and path of every file that a preview is made from: those the loader opened and those its
 // plan reads. Clip media that the plan does not read is not among them, so that an edit elsewhere in the program does not
-// change the preview's key. Where a link makes the loader and FFmpeg open two files for one name, both are returned, the
-// loader's with its path as the name.
+// change the preview's key.
 func previewFiles(tl *project.Timeline, plan *compile.Plan) map[string]string {
-	files := map[string]string{}
+	files := maps.Clone(tl.Files)
+	if files == nil {
+		files = map[string]string{}
+	}
 	for _, name := range plan.Files {
 		files[name] = project.FilePath(tl.Dir, name)
 	}
-	loaded := maps.Clone(tl.Files)
-	if loaded == nil {
-		loaded = map[string]string{}
-	}
-	for _, c := range tl.Clips() {
-		if _, shown := files[c.File]; shown {
-			loaded[c.File] = resolve(tl.Dir, c.File)
-		}
-	}
-	for name, path := range loaded {
-		read, ok := files[name]
-		switch {
-		case !ok:
-			files[name] = path
-		case !sameFile(read, path):
-			files[path] = path
-		}
-	}
 	return files
-}
-
-func sameFile(a, b string) bool {
-	if a == b {
-		return true
-	}
-	sa, err := os.Stat(a)
-	if err != nil {
-		return false
-	}
-	sb, err := os.Stat(b)
-	return err == nil && os.SameFile(sa, sb)
 }
 
 // previewKey is the key of a preview's plan.

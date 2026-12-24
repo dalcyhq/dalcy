@@ -93,6 +93,9 @@ func (r *resolver) resolveCaptions(tl *Timeline) {
 	if out.Language == "" {
 		out.Language = "en"
 	}
+	if out.File != "" {
+		out.File = ffmpegName(r.dir, out.File)
+	}
 	var font string
 	var ferr error
 	// The family goes into an FFmpeg filter, so it is limited to characters that need no escaping.
