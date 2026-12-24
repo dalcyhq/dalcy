@@ -751,13 +751,13 @@ func (r *resolver) lut(p fieldPath, fields map[string]any) (Grade, bool) {
 		r.d.errorf(CodeMediaFile, p.child("file"), "lookup table %s has no line starting with LUT_3D_SIZE, so FFmpeg reads no 3D table from it", file)
 		return Grade{}, false
 	}
-	clean := filepath.Clean(file)
+	input := r.input(file)
 	path := file
 	if !filepath.IsAbs(path) {
 		path = filepath.Join(r.dir, path)
 	}
-	r.opened(clean, path)
-	return Grade{LUT: clean}, true
+	r.opened(input, path)
+	return Grade{LUT: input}, true
 }
 
 // cubeHasTable reports whether lut3d, which reads 511 bytes at most at a time up to a newline, finds a piece starting

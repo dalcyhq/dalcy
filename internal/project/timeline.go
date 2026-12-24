@@ -379,7 +379,12 @@ func (r *resolver) resolveOutput(tl *Timeline) {
 	if o.File == "" {
 		r.d.errorf(CodeRequired, op.child("file"), "output file is required")
 	}
-	tl.Output.File = o.File
+	if o.File != "" {
+		tl.Output.File = o.File
+		if hasParent(o.File) {
+			tl.Output.File = r.cleanedInput(o.File)
+		}
+	}
 
 	switch m := sizeRe.FindStringSubmatch(o.Size); {
 	case o.Size == "":
@@ -962,6 +967,9 @@ func (r *resolver) textStyle(tl *Timeline, p fieldPath, c Clip, pc *PlacedClip) 
 		s = *c.Style
 	}
 	pc.Text, pc.Font, pc.Size = c.Text, s.Font, s.Size
+	if FontIsFile(pc.Font) {
+		pc.Font = ffmpegName(r.dir, pc.Font)
+	}
 	if pc.Font == "" {
 		pc.Font = "Sans"
 	}
@@ -1050,7 +1058,7 @@ func (r *resolver) probeMedia(name string, p fieldPath) (*ffmpeg.MediaInfo, stri
 		return nil, ""
 	}
 	if info, ok := r.media[name]; ok {
-		return info, rel
+		return info, r.input(rel)
 	}
 	mp := fieldPath{"media", name}
 	file := rel
@@ -1068,7 +1076,7 @@ func (r *resolver) probeMedia(name string, p fieldPath) (*ffmpeg.MediaInfo, stri
 		info = nil
 	}
 	r.media[name] = info
-	return info, filepath.Clean(rel)
+	return info, r.input(rel)
 }
 
 // checkOutputFile refuses an output path that names one of the media files, which a render would overwrite.
@@ -1079,7 +1087,11 @@ func (r *resolver) checkOutputFile(tl *Timeline) {
 	out := r.abs(tl.Output.File)
 	outInfo, outErr := os.Stat(out)
 	for _, name := range slices.Sorted(maps.Keys(r.file.Media)) {
-		media := r.abs(r.file.Media[name])
+		media := r.file.Media[name]
+		// The loader opens an absolute media name as written, so it is not cleaned here.
+		if !filepath.IsAbs(media) {
+			media = r.abs(media)
+		}
 		same := media == out
 		if !same && outErr == nil {
 			info, err := os.Stat(media)
@@ -1097,11 +1109,7 @@ func (r *resolver) abs(path string) string {
 	if !filepath.IsAbs(path) {
 		path = filepath.Join(r.dir, path)
 	}
-	abs, err := filepath.Abs(path)
-	if err != nil {
-		return filepath.Clean(path)
-	}
-	return abs
+	return physicalAbs(filepath.Clean(path))
 }
 
 // String summarises the timeline for `check`.
