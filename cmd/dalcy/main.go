@@ -160,7 +160,8 @@ type app struct {
 	list bool
 	// origin is the directory the project belongs to when its file is elsewhere: check's --dir, or the directory of the
 	// original project while a plan's candidate is the project. It is empty otherwise.
-	origin string
+	origin   string
+	checkDir string // check's --dir as given
 	// shownFile, when set, is the file that load's refusing diagnostics name in place of a scratch copy.
 	shownFile string
 }
@@ -170,8 +171,11 @@ func (a *app) dir() string {
 	if a.origin != "" {
 		return a.origin
 	}
-	return filepath.Dir(a.project)
+	return folderOf(a.project)
 }
+
+// folderOf returns the folder that the files named in project, the path of a project file, are relative to.
+func folderOf(project string) string { return filepath.Dir(project) }
 
 // workDir returns dalcy's working directory, relative to dir; a plan has its own.
 func (a *app) workDir() string {
@@ -309,28 +313,26 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	}
 }
 
-// useDir checks check's --dir and makes it the folder that dir returns for a project file in it, so that the check
-// finds the same media and caches as one of that file, also through links.
+// useDir checks check's --dir and makes the project belong to that folder, as a project file in it does.
 func (a *app) useDir(fs *flag.FlagSet) error {
-	given := false
-	fs.Visit(func(f *flag.Flag) { given = given || f.Name == "dir" })
+	given := map[string]bool{}
+	fs.Visit(func(f *flag.Flag) { given[f.Name] = true })
 	switch {
-	case !given:
+	case !given["dir"]:
 		return nil
-	case a.plan != "":
+	case given["plan"]:
 		return errors.New("--dir cannot be used with --plan, which reads the plan's project in its own folder")
-	case a.origin == "":
+	case a.checkDir == "":
 		return errors.New("--dir needs a folder")
 	}
-	dir := filepath.Clean(a.origin)
-	st, err := os.Stat(dir)
+	st, err := os.Stat(a.checkDir)
 	if err != nil {
 		return fmt.Errorf("--dir: %w", err)
 	}
 	if !st.IsDir() {
-		return fmt.Errorf("--dir: %s is not a folder", dir)
+		return fmt.Errorf("--dir: %s is not a folder", a.checkDir)
 	}
-	a.origin = dir
+	a.origin = folderOf(a.checkDir + "/" + filepath.Base(a.project))
 	return nil
 }
 
@@ -361,7 +363,7 @@ func (a *app) newFlags(command string) *flag.FlagSet {
 		fs.StringVar(&a.base, "base", "", "revision the ops apply to")
 		fs.StringVar(&a.ops, "ops", "", "JSON file of ops")
 	case "check":
-		fs.StringVar(&a.origin, "dir", "", "folder the project belongs to, for a project file kept elsewhere; default the project file's folder")
+		fs.StringVar(&a.checkDir, "dir", "", "folder the project belongs to, for a project file kept elsewhere; default the project file's folder")
 		fs.BoolVar(&a.draft, "draft", false, "check the scaled picture used by a browser-compatible draft render")
 	case "graph":
 		fs.StringVar(&a.draftRanges, "draft-ranges", "", "print the key of the draft render of each part of the timeline, as START-END,...")
