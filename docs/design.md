@@ -847,7 +847,7 @@ The file is `{"points": [{"t": 0, "x": 812.5, "y": 301}, ...]}`. `t` is seconds 
 `follow`, as the clip plays, and `x` and `y` are pixels of the output picture, so fitting and speed are not mapped: the agent
 tracks a render of the clip's span. Points rise in time; there are 2 to 20000, at least 2 of them within the clip, in a file of
 at most 4 MB, on a clip of at most `MaxTrackFrames` (100000) frames, since a position is held for each frame. Before the first point and after the last, the position holds, and between points it is linear. The file is read
-at resolve time, named in the project like a lookup table, and a chunked render includes its size and time in its identity. An
+at resolve time, named in the project like a lookup table, and a chunked render's identity covers it. An
 empty, unreadable or malformed file, a point outside the ranges above, or a window the track takes out of the picture is
 refused with the file and the field.
 
@@ -891,7 +891,7 @@ The resolver refuses, naming the file and the field: a file that is missing, emp
 picture or unreadable to ffprobe; one of more than `MaxMattePixels` (3840x2160) a frame; one whose width over height is
 more than `MatteAspect` (1%) from the clip's own; one with fewer frames at the project rate than the clip; a clip of more
 than `MaxMatteFrames` (100000) frames. These are tested before the file is decoded, so the work the matte can ask for is
-bounded. The file is named in the timeline's `MatteFiles`, so a chunked render's identity holds its size and time, and the
+bounded. The file is named in the timeline's `MatteFiles`, so a chunked render's identity covers it, and the
 OTIO export carries the file in the effect's `mask`. A project without a matte is written and rendered as before.
 
 `verify` runs the `matte` check: the matte read at the file's own size, through `matteSource`, is black in every frame of
@@ -1172,11 +1172,11 @@ parts, and leaves the earlier output. The check does not compare each frame's ti
 nominal frame grid by a few ticks of the 90 kHz clock.
 
 Each part is written under `.dalcy/chunks/` as a temporary file and renamed when ffmpeg finishes, and its name is a
-hash of the project, the size and time of every file it reads, its filter graph and its arguments. A run that stops
+hash of the project, the size, modification time, change time and inode of every file it reads, its filter graph and its arguments. A run that stops
 leaves the finished parts, and the next run with the same project renders only the others. A successful run removes
 the parts. The name also holds the FFmpeg version, and a lock file `.dalcy/chunks.lock`, created only if it does not exist and holding the process ID, refuses a
 second chunked render in the same work directory. A run that ends without removing it leaves it, and the refusal
-names the file and the process so that it can be deleted once that process is gone. A media file, lookup table or tracker file whose bytes change without its size or time changing leaves a stale part.
+names the file and the process so that it can be deleted once that process is gone. Systems other than Linux and macOS do not give the change time and inode, so a run there renders every part.
 
 ## 6. How the AI sees and checks results
 

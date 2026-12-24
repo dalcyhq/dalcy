@@ -14,14 +14,12 @@ import (
 // stamp of every file it reads. Two plans with one key write the same file, unless a file's bytes changed and its stamp
 // did not. The key is empty if a file has no inode, since such a stamp may not change with the file.
 func (p *Plan) Key(tool string, files map[string]FileStamp) string {
-	for _, s := range files {
-		if s.Inode == 0 {
-			return ""
-		}
+	if !Identified(files) {
+		return ""
 	}
 	h := sha256.New()
 	fmt.Fprintf(h, "tool %q\nargs %q\ngraph %q\n", tool, p.Args, p.Graph)
-	writeStamps(h, files, func(s FileStamp) []any { return []any{s.Size, s.ModTime, s.ChangeTime, s.Inode} })
+	writeStamps(h, files)
 	return hex.EncodeToString(h.Sum(nil))
 }
 
@@ -32,9 +30,19 @@ type FileStamp struct {
 	Inode                     uint64
 }
 
+// Identified reports whether every stamp has an inode. One without may stay the same when the file is replaced.
+func Identified(files map[string]FileStamp) bool {
+	for _, s := range files {
+		if s.Inode == 0 {
+			return false
+		}
+	}
+	return true
+}
+
 // RenderIdentity encodes what a part of a chunked render was made from, apart from its filter graph and arguments:
-// the project's bytes, the FFmpeg that renders it, the loudness measured for it (nil if none) and the size and
-// modification time of every file it reads. The encoding lists the files in name order, so the same inputs always give
+// the project's bytes, the FFmpeg that renders it, the loudness measured for it (nil if none) and the stamp of
+// every file it reads. The encoding lists the files in name order, so the same inputs always give
 // the same text.
 func RenderIdentity(project []byte, tool string, loudness *Loudness, files map[string]FileStamp) string {
 	var sb strings.Builder
@@ -42,16 +50,13 @@ func RenderIdentity(project []byte, tool string, loudness *Loudness, files map[s
 	if loudness != nil {
 		fmt.Fprintf(&sb, "loudness %+v\n", *loudness)
 	}
-	writeStamps(&sb, files, func(s FileStamp) []any { return []any{s.Size, s.ModTime} })
+	writeStamps(&sb, files)
 	return sb.String()
 }
 
-func writeStamps(w io.Writer, files map[string]FileStamp, fields func(FileStamp) []any) {
+func writeStamps(w io.Writer, files map[string]FileStamp) {
 	for _, name := range slices.Sorted(maps.Keys(files)) {
-		fmt.Fprintf(w, "file %q", name)
-		for _, v := range fields(files[name]) {
-			fmt.Fprintf(w, " %d", v)
-		}
-		fmt.Fprintln(w)
+		s := files[name]
+		fmt.Fprintf(w, "file %q %d %d %d %d\n", name, s.Size, s.ModTime, s.ChangeTime, s.Inode)
 	}
 }

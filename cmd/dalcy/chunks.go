@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -238,8 +239,8 @@ func (a *app) progress(format string, args ...any) {
 }
 
 // chunkIdentity is the part of a part's name that the graph and arguments do not hold: the bytes of the project, the
-// FFmpeg, and the size and time of every file the render reads. A file whose bytes change without either leaves a
-// stale part.
+// FFmpeg, and the stamp of every file the render reads. Where the system gives no full stamp, each run has its own, so
+// that it renders every part.
 func (a *app) chunkIdentity(tools *ffmpeg.Tools, tl *project.Timeline, loudness *compile.Loudness) (string, error) {
 	b, err := os.ReadFile(a.project)
 	if err != nil {
@@ -249,7 +250,11 @@ func (a *app) chunkIdentity(tools *ffmpeg.Tools, tl *project.Timeline, loudness 
 	if err != nil {
 		return "", err
 	}
-	return compile.RenderIdentity(b, tools.Version, loudness, files), nil
+	id := compile.RenderIdentity(b, tools.Version, loudness, files)
+	if !compile.Identified(files) {
+		id += rand.Text()
+	}
+	return id, nil
 }
 
 // projectFiles returns every file that a render of tl may read. A name maps to true if only the inputs of clips read it.
