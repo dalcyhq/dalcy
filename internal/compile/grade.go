@@ -75,7 +75,7 @@ func (g *graph) change(gr project.Grade, from, name string, first, frames int, k
 	case gr.Vignette != 0:
 		return g.vignette(gr.Vignette, from, name, keepAlpha)
 	case gr.LUT != "":
-		fmt.Fprintf(&chain, "lut3d=file=%s", escape(gr.LUT))
+		fmt.Fprintf(&chain, "lut3d=file=%s", escape(g.read(gr.LUT)))
 	case gr.Blur != nil:
 		g.sentAll(&chain, "gblur@"+name, []string{"sigma", "sigmaV"}, frames, func(n int) float64 { return gr.Blur.At(float64(first + n)) })
 		g.chain("[%s]%s[%s]", from, strings.TrimSuffix(chain.String(), ","), name)

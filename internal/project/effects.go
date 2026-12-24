@@ -743,24 +743,22 @@ func (r *resolver) lut(p fieldPath, fields map[string]any) (Grade, bool) {
 		r.d.errorf(CodeRequired, p.child("file"), "lut takes a `file`, such as a .cube table")
 		return Grade{}, false
 	}
-	if !r.readable(file) {
+	clean := filepath.Clean(file)
+	if !r.readable(clean) {
 		r.d.errorf(CodeMediaFile, p.child("file"), "lookup table %s is not a readable file", file)
 		return Grade{}, false
 	}
-	if strings.EqualFold(filepath.Ext(file), ".cube") && !r.cubeHasTable(file) {
+	if strings.EqualFold(filepath.Ext(file), ".cube") && !r.cubeHasTable(clean) {
 		r.d.errorf(CodeMediaFile, p.child("file"), "lookup table %s has no line starting with LUT_3D_SIZE, so FFmpeg reads no 3D table from it", file)
 		return Grade{}, false
 	}
-	return Grade{LUT: filepath.Clean(file)}, true
+	return Grade{LUT: clean}, true
 }
 
 // cubeHasTable reports whether lut3d, which reads 511 bytes at most at a time up to a newline, finds a piece starting
 // with LUT_3D_SIZE in the .cube file; without one it reads no table. A file it cannot read through counts as having one.
 func (r *resolver) cubeHasTable(file string) bool {
-	if !filepath.IsAbs(file) {
-		file = filepath.Join(r.dir, file)
-	}
-	f, err := os.Open(file)
+	f, err := os.Open(r.use(file))
 	if err != nil {
 		return true
 	}
@@ -776,13 +774,14 @@ func (r *resolver) cubeHasTable(file string) bool {
 	}
 }
 
-// readable reports whether a file named in the project, relative to its directory unless absolute, can be used.
+// readable reports whether a file named in the project can be used, and adds one that can to the timeline's Files.
 func (r *resolver) readable(file string) bool {
-	if !filepath.IsAbs(file) {
-		file = filepath.Join(r.dir, file)
+	st, err := os.Stat(r.path(file))
+	if err != nil || !st.Mode().IsRegular() {
+		return false
 	}
-	st, err := os.Stat(file)
-	return err == nil && st.Mode().IsRegular()
+	r.use(file)
+	return true
 }
 
 // audioEQ reads `audio_eq: {bands: [{type, freq, gain, q}]}`.

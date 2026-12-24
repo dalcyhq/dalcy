@@ -8,12 +8,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"maps"
 	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -258,49 +256,21 @@ func (a *app) chunkIdentity(tools *ffmpeg.Tools, tl *project.Timeline, loudness 
 	return id, nil
 }
 
-// projectFiles returns every file that a render of tl may read. A name maps to true if only the inputs of clips read it.
-func projectFiles(tl *project.Timeline) map[string]bool {
-	names := map[string]bool{}
-	for _, t := range tl.Tracks {
-		for _, c := range t.Clips {
-			names[c.File] = true
+// projectFiles returns every file that a render of tl may read: what the loader opened, and the media of every clip.
+func projectFiles(tl *project.Timeline) []string {
+	names := slices.Clone(tl.Files)
+	for _, c := range tl.Clips() {
+		if c.File != "" {
+			names = append(names, c.File)
 		}
 	}
-	for _, t := range tl.Tracks {
-		for _, c := range t.Clips {
-			if project.FontIsFile(c.Font) {
-				names[c.Font] = false
-			}
-			for _, g := range c.Grades {
-				names[g.LUT] = false
-			}
-		}
-	}
-	for _, st := range tl.Steps {
-		if st.Layer == nil {
-			continue
-		}
-		for _, e := range st.Layer.Effects {
-			names[e.LUT] = false
-		}
-	}
-	for _, f := range slices.Concat(tl.TrackFiles, tl.MatteFiles) {
-		names[f] = false
-	}
-	if tl.Captions != nil {
-		names[tl.Captions.File] = false
-		if project.FontIsFile(tl.Captions.Font) {
-			names[tl.Captions.Font] = false
-		}
-	}
-	delete(names, "")
 	return names
 }
 
-func stampFiles(tl *project.Timeline, names map[string]bool) (map[string]ffmpeg.FileStamp, error) {
+func stampFiles(tl *project.Timeline, names []string) (map[string]ffmpeg.FileStamp, error) {
 	files := make(map[string]ffmpeg.FileStamp, len(names))
-	for f := range names {
-		st, err := os.Stat(openedPath(tl.Dir, f))
+	for _, f := range names {
+		st, err := os.Stat(project.FilePath(tl.Dir, f))
 		if err != nil {
 			return nil, fmt.Errorf("failed to read %s: %w", f, err)
 		}
@@ -309,14 +279,11 @@ func stampFiles(tl *project.Timeline, names map[string]bool) (map[string]ffmpeg.
 	return files, nil
 }
 
-// previewFiles returns the files that a preview's plan is made from. Clip media that the plan has no input for are left
-// out, so that an edit elsewhere in the program does not change the preview's key.
-func previewFiles(tl *project.Timeline, plan *compile.Plan) map[string]bool {
-	names := projectFiles(tl)
-	maps.DeleteFunc(names, func(f string, clipOnly bool) bool {
-		return clipOnly && !plan.Reads(f)
-	})
-	return names
+// previewFiles returns the files that a preview is made from: those the loader opened and those its plan reads. Clip
+// media that the plan does not read is not among them, so that an edit elsewhere in the program does not change the
+// preview's key.
+func previewFiles(tl *project.Timeline, plan *compile.Plan) []string {
+	return slices.Concat(tl.Files, plan.Files)
 }
 
 // previewKey is the key of a preview's plan.
@@ -328,36 +295,17 @@ func previewKey(tools *ffmpeg.Tools, tl *project.Timeline, plan *compile.Plan) (
 	return plan.Key(tools.Version, files), nil
 }
 
-// openedPath joins a path to the directory it is opened from. Except on Windows, where the system does the same, it does
-// not take dir/.. out of the path: that leads elsewhere when dir is a link.
-func openedPath(dir, path string) string {
-	if filepath.IsAbs(path) || runtime.GOOS == "windows" {
-		return resolve(dir, path)
-	}
-	return dir + string(filepath.Separator) + path
-}
-
-// previewInputs returns the absolute paths, sorted, of the project file and of the files that a preview's plan is made
-// from, each a path that leads to the file the run opened: see openedPath.
+// previewInputs returns the absolute paths, sorted, of the project file and of the files that a preview is made from,
+// each a path that leads to the file the run opened: see project.FilePath.
 func (a *app) previewInputs(tl *project.Timeline, plan *compile.Plan) ([]string, error) {
-	file, err := filepath.Abs(a.project)
+	cwd, err := os.Getwd()
 	if err != nil {
 		return nil, err
 	}
-	if runtime.GOOS != "windows" {
-		cwd, err := os.Getwd()
-		if err != nil {
-			return nil, err
-		}
-		file = openedPath(cwd, a.project)
-	}
-	dir, err := filepath.Abs(tl.Dir)
-	if err != nil {
-		return nil, err
-	}
-	inputs := []string{file}
-	for f := range previewFiles(tl, plan) {
-		inputs = append(inputs, openedPath(dir, f))
+	inputs := []string{project.FilePath(cwd, a.project)}
+	dir := project.FilePath(cwd, tl.Dir)
+	for _, f := range previewFiles(tl, plan) {
+		inputs = append(inputs, project.FilePath(dir, f))
 	}
 	slices.Sort(inputs)
 	return slices.Compact(inputs), nil

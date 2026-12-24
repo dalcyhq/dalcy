@@ -57,15 +57,16 @@ type SheetFiles struct {
 // tl must not be nil.
 func TimelineSheet(tl *project.Timeline, files SheetFiles) (*Sheet, error) {
 	tiles, step := timelineTiles(tl)
-	args, graph, err := compile.Picture(tl, compile.Window{}, "all")
+	plan, err := compile.Picture(tl, compile.Window{}, "all")
 	if err != nil {
 		return nil, err
 	}
 	var g strings.Builder
-	g.WriteString(graph)
+	g.WriteString(plan.Graph)
 	fmt.Fprintf(&g, ";\n[all]select='not(mod(n,%d))',", step)
 	writeGrid(&g, tiles, files, tl.Width, tl.Height)
-	return &Sheet{Plan: pngPlan(args, g.String(), files.Graph, files.Output), Tiles: tiles}, nil
+	plan.Graph = g.String()
+	return &Sheet{Plan: pngPlan(plan, files.Graph, files.Output), Tiles: tiles}, nil
 }
 
 // ErrUnknownLength is returned by FileSheet for a file whose picture length is unknown. The container duration is no
@@ -79,7 +80,7 @@ func RenderSheet(tl *project.Timeline, path string, files SheetFiles) *Sheet {
 	fmt.Fprintf(&g, "[0:v:0]select='not(mod(n,%d))',", step)
 	writeGrid(&g, tiles, files, tl.Width, tl.Height)
 	args := []string{"-hide_banner", "-nostdin", "-y", "-i", compile.FileArg(path)}
-	return &Sheet{Plan: pngPlan(args, g.String(), files.Graph, files.Output), Tiles: tiles}
+	return &Sheet{Plan: pngPlan(&compile.Plan{Graph: g.String(), Args: args}, files.Graph, files.Output), Tiles: tiles}
 }
 
 func timelineTiles(tl *project.Timeline) ([]Tile, int) {
@@ -119,7 +120,7 @@ func FileSheet(path string, info *ffmpeg.MediaInfo, files SheetFiles) (*Sheet, e
 	fmt.Fprintf(&g, "[0:v:0]setpts=PTS-STARTPTS,fps=fps=1/%d:round=up,trim=end_frame=%d,", step, count)
 	writeGrid(&g, tiles, files, v.Width, v.Height)
 	args := []string{"-hide_banner", "-nostdin", "-y", "-i", compile.FileArg(path)}
-	return &Sheet{Plan: pngPlan(args, g.String(), files.Graph, files.Output), Tiles: tiles}, nil
+	return &Sheet{Plan: pngPlan(&compile.Plan{Graph: g.String(), Args: args}, files.Graph, files.Output), Tiles: tiles}, nil
 }
 
 // writeGrid continues a chain of selected frames: scale each to a tile, write its label in a strip under it and

@@ -422,8 +422,5 @@ func writePlan(plan *compile.Plan, graph, output string) error {
 }
 
 func resolve(dir, path string) string {
-	if filepath.IsAbs(path) {
-		return path
-	}
-	return filepath.Join(dir, path)
+	return project.FilePath(dir, path)
 }

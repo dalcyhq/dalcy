@@ -37,7 +37,7 @@ func Analysis(tl *project.Timeline, c *project.PlacedClip, graphFile, result str
 	g.chain("[%d:v:0]%s,vidstabdetect=shakiness=%d:accuracy=%d:result=%s[stab]",
 		g.input(c), stabSource(tl, c, 0), stabShakiness, stabAccuracy, result)
 	args := append(g.inputArgs(), "-/filter_complex", graphFile, "-map", "[stab]", "-f", "null", "-")
-	return &Plan{Graph: g.String(), Args: args}
+	return &Plan{Graph: g.String(), Args: args, Files: g.files}
 }
 
 // stabilize returns the filters of the second pass for the part of the clip that starts first frames in: they run

@@ -32,10 +32,9 @@ type Prober interface {
 
 // Timeline is a validated project with every time resolved to a frame number at FPS and every clip placed.
 type Timeline struct {
-	// TrackFiles are the tracker files that `follow` fields read, relative to Dir unless absolute.
-	TrackFiles []string `json:",omitempty"`
-	// MatteFiles are the matte files that `matte` fields read, relative to Dir unless absolute.
-	MatteFiles []string `json:",omitempty"`
+	// Files are the files that the loader opened for the program: trackers, mattes, LUTs, fonts and captions. FilePath
+	// gives their paths. Clip media, which it only probes, is not listed.
+	Files []string `json:"-"`
 	// File is the project file path as given to Load, and Dir the directory media paths are relative to.
 	File string
 	Dir  string
@@ -274,6 +273,7 @@ func load(ctx context.Context, path, dir string, prober Prober, fonts bool, outp
 		media: map[string]*ffmpeg.MediaInfo{}, reported: map[string]struct{}{}, fonts: fonts}
 	tl := r.resolve(path)
 	tl.Revision = Revision(data)
+	tl.Files = r.files
 	if HasErrors(r.d.out) {
 		return nil, r.d.out, nil
 	}
@@ -287,6 +287,8 @@ type resolver struct {
 	d      *diag
 	dir    string
 	media  map[string]*ffmpeg.MediaInfo
+	// files are the timeline's Files.
+	files []string
 	// reported holds the media entries already found unfit for a use, so that each is named once.
 	reported map[string]struct{}
 	// fonts is whether the captions need a font that is installed.
@@ -983,7 +985,7 @@ func (r *resolver) textStyle(tl *Timeline, p fieldPath, c Clip, pc *PlacedClip) 
 		r.d.errorf(CodeInvalid, sp.child("size"), "size is in pixels, from 1 to 2000")
 	case !colorRe.MatchString(pc.Color):
 		r.d.errorf(CodeInvalid, sp.child("color"), "invalid color %q; write #RRGGBB, white or black", s.Color)
-	case FontIsFile(pc.Font) && !r.readable(pc.Font):
+	case !r.readable(pc.Font) && FontIsFile(pc.Font): // FFmpeg tries any font as a file first
 		r.d.errorf(CodeMediaFile, sp.child("font"), "font file %s is not a readable file", pc.Font)
 	default:
 		return true
@@ -1051,10 +1053,8 @@ func (r *resolver) probeMedia(name string, p fieldPath) (*ffmpeg.MediaInfo, stri
 		return info, filepath.Clean(rel)
 	}
 	mp := fieldPath{"media", name}
-	file := rel
-	if !filepath.IsAbs(file) {
-		file = filepath.Join(r.dir, file)
-	}
+	rel = filepath.Clean(rel)
+	file := r.path(rel)
 	info, err := r.prober.Probe(r.ctx, file)
 	switch {
 	case errors.Is(err, os.ErrNotExist):
@@ -1066,7 +1066,7 @@ func (r *resolver) probeMedia(name string, p fieldPath) (*ffmpeg.MediaInfo, stri
 		info = nil
 	}
 	r.media[name] = info
-	return info, filepath.Clean(rel)
+	return info, rel
 }
 
 // checkOutputFile refuses an output path that names one of the media files, which a render would overwrite.
@@ -1074,11 +1074,11 @@ func (r *resolver) checkOutputFile(tl *Timeline) {
 	if tl.Output.File == "" {
 		return
 	}
-	out := r.abs(tl.Output.File)
+	out := r.path(tl.Output.File)
 	outInfo, outErr := os.Stat(out)
 	for _, name := range slices.Sorted(maps.Keys(r.file.Media)) {
-		media := r.abs(r.file.Media[name])
-		same := media == out
+		media := r.path(filepath.Clean(r.file.Media[name]))
+		same := r.abs(media) == r.abs(out)
 		if !same && outErr == nil {
 			info, err := os.Stat(media)
 			same = err == nil && os.SameFile(outInfo, info)
@@ -1090,11 +1090,8 @@ func (r *resolver) checkOutputFile(tl *Timeline) {
 	}
 }
 
-// abs resolves a path written in the project file.
+// abs returns path absolute and cleaned, to compare it with another; it need not lead to the file.
 func (r *resolver) abs(path string) string {
-	if !filepath.IsAbs(path) {
-		path = filepath.Join(r.dir, path)
-	}
 	abs, err := filepath.Abs(path)
 	if err != nil {
 		return filepath.Clean(path)

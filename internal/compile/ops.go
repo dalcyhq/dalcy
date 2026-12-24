@@ -29,7 +29,7 @@ func (g *graph) programPicture(w Window, label string) {
 		font = "FontName=" + c.Font + ","
 	}
 	g.chain("[%s_c]settb=1/%d,setpts=PTS+%d,subtitles=filename=%s:force_style='%sFontSize=%.2f,MarginV=%.2f,Outline=%.2f,"+
-		"PrimaryColour=&H%s%s%s&',setpts=PTS-STARTPTS[%s]", label, g.tl.FPS, w.From, escape(c.File), font,
+		"PrimaryColour=&H%s%s%s&',setpts=PTS-STARTPTS[%s]", label, g.tl.FPS, w.From, escape(g.read(c.File)), font,
 		unit(c.Size), unit(c.Margin), unit(c.Size)/16, rgb[4:], rgb[2:4], rgb[:2], label)
 }
 

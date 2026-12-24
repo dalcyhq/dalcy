@@ -177,10 +177,7 @@ func (r *resolver) checkCaptionFile(tl *Timeline, p fieldPath, file string) {
 	if format != "srt" && format != "vtt" {
 		return
 	}
-	if !filepath.IsAbs(file) {
-		file = filepath.Join(r.dir, file)
-	}
-	data, err := os.ReadFile(file)
+	data, err := os.ReadFile(r.use(file))
 	if err == nil {
 		var cues []captions.Cue
 		if cues, err = captions.Parse(data, format); err == nil {
