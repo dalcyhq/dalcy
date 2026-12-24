@@ -1,10 +1,20 @@
 package compile
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"slices"
 	"strings"
 )
+
+// Key names what plan writes: the SHA-256 of the FFmpeg that runs it, its arguments and its filter graph. Two plans with
+// one key write the same file if the files they read have the same bytes.
+func (p *Plan) Key(tool string) string {
+	h := sha256.New()
+	fmt.Fprintf(h, "tool %q\nargs %q\ngraph %q\n", tool, p.Args, p.Graph)
+	return hex.EncodeToString(h.Sum(nil))
+}
 
 // FileStamp is the size and modification time of a file that a render reads.
 type FileStamp struct{ Size, ModTime int64 }

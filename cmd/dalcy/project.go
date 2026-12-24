@@ -82,7 +82,9 @@ type renderResult struct {
 	Output string `json:"output"`
 	Graph  string `json:"graph"`
 	// Script is empty for a preview and without --report.
-	Script  string  `json:"script,omitempty"`
+	Script string `json:"script,omitempty"`
+	// Key names a preview by what it is made from, apart from the bytes of the files it reads: see compile.Plan.Key.
+	Key     string  `json:"key,omitempty"`
 	Log     string  `json:"log"`
 	Frames  int     `json:"frames"`
 	Seconds float64 `json:"elapsed_s"`
@@ -279,7 +281,6 @@ func (a *app) render(ctx context.Context) int {
 	// A plan's full render goes beside its candidate, not over the project's own output.
 	opts.Output = a.fullOutput(tl)
 	if a.span != "" || a.draft {
-		name := "draft"
 		if a.span != "" {
 			w, warnings, err := window(tl, a.span)
 			if err != nil {
@@ -287,18 +288,9 @@ func (a *app) render(ctx context.Context) int {
 			}
 			ds = append(ds, warnings...)
 			opts.Window = w
-			name = fmt.Sprintf("range-%d-%d", w.From, w.To)
-			if a.draft {
-				name = "draft-" + name
-			}
 		}
-		opts.Draft = a.draft
-		ext := filepath.Ext(tl.Output.File)
-		if a.draft {
-			ext = ".mp4"
-		}
-		opts.Output = filepath.Join(a.previewDir(), name+ext)
-		graphName = filepath.Join(a.previewDir(), name+".graph.txt")
+		var name string
+		name, graphName, opts = a.previewOptions(tl, opts.Window, a.draft)
 		logName = filepath.Join(a.previewDir(), name+".log")
 		scriptName, full = "", false
 	}
@@ -328,6 +320,9 @@ func (a *app) render(ctx context.Context) int {
 		Frames:      plan.Frames,
 		Notes:       notesOf(plan),
 		Diagnostics: ds,
+	}
+	if !full {
+		res.Key = plan.Key(tools.Version)
 	}
 	if full && a.withReport {
 		res.Script = filepath.Join(dir, scriptName)
@@ -382,6 +377,23 @@ func (a *app) render(ctx context.Context) int {
 		a.printChecks(res.Checks)
 	}
 	return exitOK
+}
+
+// previewOptions returns the name, the graph file and the options of a preview of window w, or of the whole timeline when
+// w is zero.
+func (a *app) previewOptions(tl *project.Timeline, w compile.Window, draft bool) (string, string, compile.Options) {
+	name, ext := "draft", ".mp4"
+	if w != (compile.Window{}) {
+		name = fmt.Sprintf("range-%d-%d", w.From, w.To)
+		if draft {
+			name = "draft-" + name
+		}
+	}
+	if !draft {
+		ext = filepath.Ext(tl.Output.File)
+	}
+	return name, filepath.Join(a.previewDir(), name+".graph.txt"),
+		compile.Options{Window: w, Draft: draft, Output: filepath.Join(a.previewDir(), name+ext)}
 }
 
 // writePlan creates the directories of a run and writes its filter graph.

@@ -339,6 +339,7 @@ and frames, and the frames of the program.
 | `dalcy check` | Load and validate the project, print every problem with path and line | text / JSON, exit 1 on errors | 1 |
 | `dalcy render` | Compile, run ffmpeg, save the graph; from task 3 also run `verify`; with `--report` also save the command and write a sheet; `-o FILE` writes FILE (relative to the project, inside its folder, checked as `output.file` is) in place of `output.file`, and does not go with `--range` or `--draft` | `out.mp4`; with `--report` also `out.verify.json`, `out.sheet.png` and `.dalcy/render.sh` | 1; checks in 3 |
 | `dalcy graph` | Print the ffmpeg command, the filter graph and the seek note of each clip without running it | text | 2 |
+| `dalcy graph --draft-ranges A-B,...` | Print a key for the draft render of each range without running it. `render --range` and `--draft` report the key of the file they write. The key is the SHA-256 of the FFmpeg version, its arguments and the filter graph, so a kept draft is still right if its key and the bytes of the files it read are the same | text / JSON | - |
 | `dalcy render --range A-B --draft` | Render only part of the timeline, at 480p with a fast preset | file | 2 |
 | `dalcy render --chunks N --jobs J` | Render the picture in N parts and join them | `out.mp4` and checks as for a full render | 16 |
 | `dalcy still --at T` | One frame; `--without <id>` bypasses a clip’s effects or a single layer | PNG | 2; layers in 7 |

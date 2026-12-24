@@ -40,7 +40,7 @@ var commands = []command{
 	{"probe", "dalcy probe [--json] <file>..."},
 	{"check", "dalcy check [-p project] [--plan ID] [--draft] [--json]"},
 	{"render", "dalcy render [-p project] [--plan ID] [-o FILE] [--range A-B] [--draft] [--chunks N [--jobs J]] [--report] [--full-decode] [--json]"},
-	{"graph", "dalcy graph [-p project] [--plan ID] [--full-decode] [--json]"},
+	{"graph", "dalcy graph [-p project] [--plan ID] [--draft-ranges A-B,...] [--full-decode] [--json]"},
 	{"still", "dalcy still --at T [-p project] [--plan ID] [--full-decode] [--json]"},
 	{"sheet", "dalcy sheet [-p project] [--plan ID] [--full-decode] [--json] [<file>]"},
 	{"scope", "dalcy scope --at T [-p project] [--plan ID] [--json]"},
@@ -120,6 +120,8 @@ type app struct {
 	// span and draft are render's --range and --draft.
 	span  string
 	draft bool
+	// draftRanges is graph's --draft-ranges.
+	draftRanges string
 	// chunks and jobs are render's --chunks and --jobs.
 	chunks, jobs int
 	// report is render's --report: write the verify report, the sheet and the script.
@@ -329,6 +331,8 @@ func (a *app) newFlags(command string) *flag.FlagSet {
 		fs.StringVar(&a.ops, "ops", "", "JSON file of ops")
 	case "check":
 		fs.BoolVar(&a.draft, "draft", false, "check the scaled picture used by a browser-compatible draft render")
+	case "graph":
+		fs.StringVar(&a.draftRanges, "draft-ranges", "", "print the key of the draft render of each part of the timeline, as START-END,...")
 	case "render":
 		fs.StringVar(&a.span, "range", "", "part of the timeline, as START-END")
 		fs.BoolVar(&a.draft, "draft", false, "write a browser-compatible H.264/AAC MP4 preview; scale pictures taller than 480 lines")
