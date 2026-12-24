@@ -309,8 +309,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	}
 }
 
-// useDir checks check's --dir and resolves its links once, so that every later use of the path, cleaned or not, is of
-// the same folder.
+// useDir checks check's --dir and makes it the folder that dir returns for a project file in it, so that the check
+// finds the same media and caches as one of that file, also through links.
 func (a *app) useDir(fs *flag.FlagSet) error {
 	given := false
 	fs.Visit(func(f *flag.Flag) { given = given || f.Name == "dir" })
@@ -322,12 +322,13 @@ func (a *app) useDir(fs *flag.FlagSet) error {
 	case a.origin == "":
 		return errors.New("--dir needs a folder")
 	}
-	dir, err := filepath.EvalSymlinks(a.origin)
+	dir := filepath.Clean(a.origin)
+	st, err := os.Stat(dir)
 	if err != nil {
 		return fmt.Errorf("--dir: %w", err)
 	}
-	if st, err := os.Stat(dir); err != nil || !st.IsDir() {
-		return fmt.Errorf("--dir: %s is not a folder", a.origin)
+	if !st.IsDir() {
+		return fmt.Errorf("--dir: %s is not a folder", dir)
 	}
 	a.origin = dir
 	return nil
