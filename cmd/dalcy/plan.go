@@ -91,7 +91,7 @@ func (a *app) usePlan() error {
 		return err
 	}
 	// The candidate is read again when it is loaded, and must still be what was checked.
-	a.origin, a.project, a.planRevision = filepath.Dir(a.project), file, meta.Candidate
+	a.origin, a.project, a.planRevision = folderOf(a.project), file, meta.Candidate
 	return nil
 }
 
@@ -158,7 +158,7 @@ func (a *app) publishPlan(ctx context.Context, src []byte, add []project.Op, lev
 	if err := writeAll(scratch, map[string][]byte{"edit.dalcy.yaml": candidate, "plan.json": meta}); err != nil {
 		return a.fail(exitProject, "write", err)
 	}
-	a.origin, a.project = filepath.Dir(a.project), filepath.Join(scratch, "edit.dalcy.yaml")
+	a.origin, a.project = folderOf(a.project), filepath.Join(scratch, "edit.dalcy.yaml")
 	// Diagnostics name the candidate where the plan publishes it, not the scratch copy that is removed.
 	a.shownFile = filepath.Join(dir, "edit.dalcy.yaml")
 	_, tl, ds, code := a.load(ctx)
@@ -201,7 +201,7 @@ func (a *app) editApply() int {
 		return a.fail(exitProject, "plan", err)
 	}
 	// Only one apply changes the project at a time.
-	unlock, err := lockFile(filepath.Join(filepath.Dir(a.project), workDir, "apply.lock"))
+	unlock, err := lockFile(filepath.Join(folderOf(a.project), workDir, "apply.lock"))
 	if err != nil {
 		return a.fail(exitProject, "locked", err)
 	}
