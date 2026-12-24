@@ -269,6 +269,9 @@ func projectFiles(tl *project.Timeline) map[string]string {
 			files[c.Font] = project.FilePath(tl.Dir, c.Font)
 		}
 	}
+	if tl.Captions != nil {
+		files[tl.Captions.File] = resolve(tl.Dir, tl.Captions.File)
+	}
 	maps.Copy(files, tl.Files)
 	return files
 }

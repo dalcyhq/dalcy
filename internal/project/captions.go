@@ -125,13 +125,11 @@ func (r *resolver) resolveCaptions(tl *Timeline) {
 	default:
 		tl.Captions = &out
 		// A missing file is only a warning, so that `dalcy captions` can make it from this project.
-		// FFmpeg opens the name as written, so the file looked for and checked here is the one it burns in.
-		path := FilePath(r.dir, out.File)
-		if st, err := os.Stat(path); err != nil || !st.Mode().IsRegular() {
+		if !r.readable(out.File) {
 			r.d.warnf(CodeMediaFile, p.child("file"), "caption file %s is not a readable file; run `dalcy captions`", out.File)
-		} else if r.opened(out.File, path); r.fonts {
+		} else if r.fonts {
 			// The commands that write caption text load without fonts and must still run over a bad file.
-			r.checkCaptionFile(tl, p.child("file"), path)
+			r.checkCaptionFile(tl, p.child("file"), out.File)
 		}
 	}
 }
@@ -179,7 +177,10 @@ func (r *resolver) checkCaptionFile(tl *Timeline, p fieldPath, file string) {
 	if format != "srt" && format != "vtt" {
 		return
 	}
-	data, err := os.ReadFile(file)
+	if !filepath.IsAbs(file) {
+		file = filepath.Join(r.dir, file)
+	}
+	data, err := os.ReadFile(r.opened(tl.Captions.File, file))
 	if err == nil {
 		var cues []captions.Cue
 		if cues, err = captions.Parse(data, format); err == nil {

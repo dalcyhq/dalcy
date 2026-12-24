@@ -10,7 +10,7 @@ import (
 
 // FilePath returns the path of the file that FFmpeg, which runs in dir, opens for a name in its arguments or graph. A
 // dir/.. stays in the path, because it leads elsewhere when dir is a link; Windows takes it out itself. The loader finds
-// most files with filepath.Join, which takes it out too, so the two can open different files.
+// files with filepath.Join, which takes it out too, so the two can open different files.
 func FilePath(dir, name string) string {
 	switch {
 	case filepath.IsAbs(name):
