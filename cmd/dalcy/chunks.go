@@ -290,7 +290,7 @@ func stampFiles(tl *project.Timeline, names map[string]bool) (map[string]compile
 		if err != nil {
 			return nil, fmt.Errorf("failed to read %s: %w", f, err)
 		}
-		files[f] = compile.FileStamp{Size: st.Size(), ModTime: st.ModTime().UnixNano()}
+		files[f] = fileStamp(st)
 	}
 	return files, nil
 }
