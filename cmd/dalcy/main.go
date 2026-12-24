@@ -251,8 +251,10 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	if command == "edit" && len(operands) != 1 {
 		return a.fail(exitProject, "usage", errors.New("edit takes plan or apply"))
 	}
-	if command == "check" && a.plan != "" && a.origin != "" {
-		return a.fail(exitProject, "usage", errors.New("--dir cannot be used with --plan, which reads the plan's project in its own folder"))
+	if command == "check" {
+		if err := a.useDir(fs); err != nil {
+			return a.fail(exitProject, "usage", err)
+		}
 	}
 	if a.plan != "" && command != "edit" {
 		if err := a.usePlan(); err != nil {
@@ -305,6 +307,30 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	default:
 		return a.render(ctx)
 	}
+}
+
+// useDir checks check's --dir and resolves its links once, so that every later use of the path, cleaned or not, is of
+// the same folder.
+func (a *app) useDir(fs *flag.FlagSet) error {
+	given := false
+	fs.Visit(func(f *flag.Flag) { given = given || f.Name == "dir" })
+	switch {
+	case !given:
+		return nil
+	case a.plan != "":
+		return errors.New("--dir cannot be used with --plan, which reads the plan's project in its own folder")
+	case a.origin == "":
+		return errors.New("--dir needs a folder")
+	}
+	dir, err := filepath.EvalSymlinks(a.origin)
+	if err != nil {
+		return fmt.Errorf("--dir: %w", err)
+	}
+	if st, err := os.Stat(dir); err != nil || !st.IsDir() {
+		return fmt.Errorf("--dir: %s is not a folder", a.origin)
+	}
+	a.origin = dir
+	return nil
 }
 
 // newFlags returns the flag set of command, bound to a. The guide reads it to list each command's flags.
