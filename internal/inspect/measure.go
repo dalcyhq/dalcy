@@ -19,6 +19,9 @@ const (
 	RangeSeconds = 0.5
 	silenceLevel = "-50dB"
 	cutThreshold = 10 // scdet score of a cut, ffmpeg's default
+	// lumaParts is how many signalstats share the frames. One takes most of the time of a decode, and each output of
+	// ffmpeg filters in its own thread. More than 4 were no faster on 16 cores.
+	lumaParts = 4
 )
 
 // Span is a range of a file in seconds.
@@ -69,20 +72,29 @@ func Measure(ctx context.Context, tools *ffmpeg.Tools, file string, info *ffmpeg
 	if err := os.MkdirAll(workDir, 0o755); err != nil {
 		return nil, err
 	}
-	const frames, logName = "measure.frames.txt", "measure.log"
+	const logName = "measure.log"
+	null := []string{"-fps_mode", "passthrough", "-f", "null", "-"}
 	args := []string{"-hide_banner", "-nostdin", "-nostats", "-y", "-i", file,
 		// blackdetect ends a span at the start of the next frame that is not black, and a span still open at the end
 		// of the file at the start of the last frame. The white frame added for it makes a black tail count that last
-		// frame; it is added after the filters that count and compare frames.
-		"-map", "0:v:0", "-vf", fmt.Sprintf("setpts=PTS-STARTPTS,scdet=threshold=%d,signalstats,"+
-			"metadata=mode=print:key=lavfi.signalstats.YAVG:file=%s,tpad=stop=1:color=white,blackdetect=d=%g",
-			cutThreshold, frames, RangeSeconds)}
+		// frame; it is added after the filter that compares frames.
+		"-map", "0:v:0", "-vf", fmt.Sprintf("setpts=PTS-STARTPTS,scdet=threshold=%d,tpad=stop=1:color=white,blackdetect=d=%g",
+			cutThreshold, RangeSeconds)}
+	args = append(args, null...)
+	frames := make([]string, lumaParts)
+	for i := range frames {
+		name := fmt.Sprintf("measure.frames-%d.txt", i)
+		frames[i] = filepath.Join(workDir, name)
+		args = append(args, "-map", "0:v:0", "-vf", fmt.Sprintf("setpts=PTS-STARTPTS,select='eq(mod(n,%d),%d)',signalstats,"+
+			"metadata=mode=print:key=lavfi.signalstats.YAVG:file=%s", lumaParts, i, name))
+		args = append(args, null...)
+	}
 	if info.Audio != nil {
 		args = append(args, "-map", "0:a:0", "-af", fmt.Sprintf("silencedetect=n=%s:d=%g,"+
 			"astats=measure_perchannel=none:measure_overall=Number_of_samples,ebur128=peak=true:framelog=verbose",
 			silenceLevel, RangeSeconds))
+		args = append(args, null...)
 	}
-	args = append(args, "-fps_mode", "passthrough", "-f", "null", "-")
 	logPath := filepath.Join(workDir, logName)
 	if err := tools.Run(ctx, workDir, args, logPath, nil); err != nil {
 		return nil, err
@@ -95,7 +107,7 @@ func Measure(ctx context.Context, tools *ffmpeg.Tools, file string, info *ffmpeg
 	if a := info.Audio; a != nil {
 		m.AudioCodec, m.SampleRate, m.Channels, m.AudioPlayed = a.Codec, a.SampleRate, a.Channels, a.Played
 	}
-	if err := m.readFrames(filepath.Join(workDir, frames)); err != nil {
+	if err := m.readFrames(frames); err != nil {
 		return nil, err
 	}
 	if err := m.readLog(logPath); err != nil {
@@ -104,35 +116,82 @@ func Measure(ctx context.Context, tools *ffmpeg.Tools, file string, info *ffmpeg
 	return m, nil
 }
 
-// readFrames reads the `frame:N pts:P pts_time:T` and `key=value` line pairs of the metadata filter.
-func (m *Measurement) readFrames(file string) error {
-	var at float64
+// frameFile reads the `frame:N pts:P pts_time:T` and `key=value` line pairs of a metadata filter, one frame at a time.
+type frameFile struct {
+	f    *os.File
+	sc   *bufio.Scanner
+	at   float64 // time of the frame that next returns
+	more bool    // whether there is such a frame
+}
+
+func openFrameFile(name string) (*frameFile, error) {
+	f, err := os.Open(name)
+	if err != nil {
+		return nil, err
+	}
+	r := &frameFile{f: f, sc: bufio.NewScanner(f)}
+	r.next()
+	return r, nil
+}
+
+// next returns the time and the luma of the next frame. The luma is NaN if the filter printed none.
+func (r *frameFile) next() (at, luma float64) {
+	at, luma = r.at, math.NaN()
+	r.more = false
+	for r.sc.Scan() {
+		if _, t, ok := strings.Cut(r.sc.Text(), "pts_time:"); ok {
+			r.at, r.more = number(t), true
+			break
+		}
+		if _, value, ok := strings.Cut(r.sc.Text(), "YAVG="); ok {
+			luma = number(value)
+		}
+	}
+	return at, luma
+}
+
+// readFrames reads the files side by side, since they hold the frames in turn: frame n is in file n modulo their number.
+func (m *Measurement) readFrames(names []string) error {
+	files := make([]*frameFile, len(names))
+	for i, name := range names {
+		f, err := openFrameFile(name)
+		if err != nil {
+			return err
+		}
+		defer func() { _ = f.f.Close() }()
+		files[i] = f
+	}
+	var at, luma float64
 	var sums []float64
 	var counts []int
-	err := eachLine(file, func(line string) {
-		if _, t, ok := strings.Cut(line, "pts_time:"); ok {
-			at = number(t)
-			m.Frames++
-			return
-		}
-		_, value, ok := strings.Cut(line, "YAVG=")
-		if !ok {
-			return
+	for files[m.Frames%len(files)].more {
+		at, luma = files[m.Frames%len(files)].next()
+		m.Frames++
+		if math.IsNaN(luma) {
+			continue
 		}
 		second := max(0, int(at))
 		for len(sums) <= second {
 			sums, counts = append(sums, 0), append(counts, 0)
 		}
-		sums[second] += number(value)
+		sums[second] += luma
 		counts[second]++
-	})
+	}
+	for i, f := range files {
+		if err := f.sc.Err(); err != nil {
+			return fmt.Errorf("failed to read %s: %w", names[i], err)
+		}
+		if f.more {
+			return fmt.Errorf("the measured frames are incomplete: %s has more frames than the others", names[i])
+		}
+	}
 	if m.Frames > 0 && m.FPS > 0 {
 		m.Duration = at + 1/m.FPS
 	}
 	for i := range sums {
 		m.LumaPerSecond = append(m.LumaPerSecond, math.Round(sums[i]/float64(max(1, counts[i]))*10)/10)
 	}
-	return err
+	return nil
 }
 
 var (
