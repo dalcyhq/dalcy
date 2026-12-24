@@ -54,7 +54,7 @@ type draftKey struct {
 	From int `json:"from"`
 	To   int `json:"to"`
 	// Key is the one `render --draft --range` reports for these frames.
-	Key string `json:"key"`
+	Key string `json:"key,omitempty"`
 }
 
 type draftKeysResult struct {

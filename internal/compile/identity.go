@@ -12,8 +12,13 @@ import (
 
 // Key names what plan writes: the SHA-256 of the FFmpeg that runs it, its arguments, its filter graph and the
 // stamp of every file it reads. Two plans with one key write the same file, unless a file's bytes changed and its stamp
-// did not.
+// did not. The key is empty if a file has no inode, since such a stamp may not change with the file.
 func (p *Plan) Key(tool string, files map[string]FileStamp) string {
+	for _, s := range files {
+		if s.Inode == 0 {
+			return ""
+		}
+	}
 	h := sha256.New()
 	fmt.Fprintf(h, "tool %q\nargs %q\ngraph %q\n", tool, p.Args, p.Graph)
 	writeStamps(h, files, func(s FileStamp) []any { return []any{s.Size, s.ModTime, s.ChangeTime, s.Inode} })
@@ -21,7 +26,7 @@ func (p *Plan) Key(tool string, files map[string]FileStamp) string {
 }
 
 // FileStamp tells a file that a render reads from the one that was at its path before. ChangeTime and Inode are zero on
-// systems other than Linux. The times are Unix nanoseconds.
+// systems other than Linux and macOS. The times are Unix nanoseconds.
 type FileStamp struct {
 	Size, ModTime, ChangeTime int64
 	Inode                     uint64
