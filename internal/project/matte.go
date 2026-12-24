@@ -51,8 +51,7 @@ func (r *resolver) matte(tl *Timeline, p fieldPath, raw any, pc *PlacedClip, len
 		r.d.errorf(CodeRange, p, "a masked range of %d frames is too long for the matte %s; the most is %d frames", length, file, MaxMatteFrames)
 		return nil, false
 	}
-	clean := filepath.Clean(file)
-	path := r.use(clean)
+	path := r.opened(filepath.Clean(file), r.abs(file))
 	st, err := os.Stat(path)
 	switch {
 	case err != nil || !st.Mode().IsRegular():
@@ -108,7 +107,7 @@ func (r *resolver) matte(tl *Timeline, p fieldPath, raw any, pc *PlacedClip, len
 		}
 		return nil, false
 	}
-	return &Matte{File: clean, Range: rng, Packed: packed}, true
+	return &Matte{File: filepath.Clean(file), Range: rng, Packed: packed}, true
 }
 
 // matteFormat is the one place that decides how the render reads a matte file's video, from what ffprobe says of it, so

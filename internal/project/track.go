@@ -125,7 +125,11 @@ func last(l []any) any {
 // trackPoints reads and checks a tracker file, relative to the project's directory unless absolute. Its points have
 // all three values, finite and within 1e5, and rise in time from 0.
 func (r *resolver) trackPoints(p fieldPath, file string) ([]trackPoint, bool) {
-	path := r.use(filepath.Clean(file))
+	path := file
+	if !filepath.IsAbs(path) {
+		path = filepath.Join(r.dir, path)
+	}
+	r.opened(filepath.Clean(file), path)
 	st, err := os.Stat(path)
 	switch {
 	case err != nil || !st.Mode().IsRegular():

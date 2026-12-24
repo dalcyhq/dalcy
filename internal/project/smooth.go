@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"math"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -190,7 +191,10 @@ func (r *resolver) smooth(tl *Timeline, p fieldPath, kind string, pc *PlacedClip
 	}
 	if why == "" {
 		if f, ok := r.prober.(Fitter); ok {
-			file := r.path(pc.File)
+			file := pc.File
+			if !filepath.IsAbs(file) {
+				file = filepath.Join(r.dir, file)
+			}
 			change, at, err := f.PictureChange(r.ctx, file)
 			if err != nil {
 				r.d.errorf(CodeMediaFile, p, "cannot scan the picture of %s for smooth: %s", pc.Name(), err)

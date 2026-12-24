@@ -30,7 +30,7 @@ func (g *graph) textPiece(p piece, base bool, label string) {
 	}
 	// `fontfile` also takes a fontconfig name with a style; `font` takes only a family.
 	font := c.Font
-	if project.FontIsFile(font) {
+	if tl.FontFile(font) {
 		font = g.read(font)
 	}
 	x, y, align := "(w-text_w)/2", "(h-text_h)/2", "C"

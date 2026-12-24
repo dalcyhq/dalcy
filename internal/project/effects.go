@@ -743,22 +743,30 @@ func (r *resolver) lut(p fieldPath, fields map[string]any) (Grade, bool) {
 		r.d.errorf(CodeRequired, p.child("file"), "lut takes a `file`, such as a .cube table")
 		return Grade{}, false
 	}
-	clean := filepath.Clean(file)
-	if !r.readable(clean) {
+	if !r.readable(file) {
 		r.d.errorf(CodeMediaFile, p.child("file"), "lookup table %s is not a readable file", file)
 		return Grade{}, false
 	}
-	if strings.EqualFold(filepath.Ext(file), ".cube") && !r.cubeHasTable(clean) {
+	if strings.EqualFold(filepath.Ext(file), ".cube") && !r.cubeHasTable(file) {
 		r.d.errorf(CodeMediaFile, p.child("file"), "lookup table %s has no line starting with LUT_3D_SIZE, so FFmpeg reads no 3D table from it", file)
 		return Grade{}, false
 	}
+	clean := filepath.Clean(file)
+	path := file
+	if !filepath.IsAbs(path) {
+		path = filepath.Join(r.dir, path)
+	}
+	r.opened(clean, path)
 	return Grade{LUT: clean}, true
 }
 
 // cubeHasTable reports whether lut3d, which reads 511 bytes at most at a time up to a newline, finds a piece starting
 // with LUT_3D_SIZE in the .cube file; without one it reads no table. A file it cannot read through counts as having one.
 func (r *resolver) cubeHasTable(file string) bool {
-	f, err := os.Open(r.use(file))
+	if !filepath.IsAbs(file) {
+		file = filepath.Join(r.dir, file)
+	}
+	f, err := os.Open(file)
 	if err != nil {
 		return true
 	}
@@ -774,14 +782,13 @@ func (r *resolver) cubeHasTable(file string) bool {
 	}
 }
 
-// readable reports whether a file named in the project can be used, and adds one that can to the timeline's Files.
+// readable reports whether a file named in the project, relative to its directory unless absolute, can be used.
 func (r *resolver) readable(file string) bool {
-	st, err := os.Stat(r.path(file))
-	if err != nil || !st.Mode().IsRegular() {
-		return false
+	if !filepath.IsAbs(file) {
+		file = filepath.Join(r.dir, file)
 	}
-	r.use(file)
-	return true
+	st, err := os.Stat(file)
+	return err == nil && st.Mode().IsRegular()
 }
 
 // audioEQ reads `audio_eq: {bands: [{type, freq, gain, q}]}`.

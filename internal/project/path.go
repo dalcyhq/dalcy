@@ -1,15 +1,16 @@
 package project
 
 import (
+	"os"
 	"path/filepath"
 	"runtime"
 	"slices"
 	"strings"
 )
 
-// FilePath returns the path that leads to the file name written in a project whose folder is dir. FFmpeg runs in that
-// folder and opens the name as written, so everything else that opens the file takes its path from here. A dir/.. stays
-// in the path, because it leads elsewhere when dir is a link; Windows takes it out itself.
+// FilePath returns the path of the file that FFmpeg, which runs in dir, opens for a name in its arguments or graph. A
+// dir/.. stays in the path, because it leads elsewhere when dir is a link; Windows takes it out itself. The loader finds
+// most files with filepath.Join, which takes it out too, so the two can open different files.
 func FilePath(dir, name string) string {
 	switch {
 	case filepath.IsAbs(name):
@@ -24,14 +25,18 @@ func FilePath(dir, name string) string {
 
 func hasParent(path string) bool { return slices.Contains(strings.Split(path, "/"), "..") }
 
-// path returns the path that leads to a file named in the project.
-func (r *resolver) path(name string) string { return FilePath(r.dir, name) }
+// FontFile reports whether FFmpeg reads a text clip's font from a file. It tries any name as a file before it asks
+// fontconfig.
+func (tl *Timeline) FontFile(font string) bool {
+	st, err := os.Stat(FilePath(tl.Dir, font))
+	return err == nil && st.Mode().IsRegular()
+}
 
-// use returns the path of a file that the program is made from, and adds the file to the timeline's Files. Clip media
-// is not opened through it: the loader only probes it, and a plan lists the media that it reads.
-func (r *resolver) use(name string) string {
-	if !slices.Contains(r.files, name) {
-		r.files = append(r.files, name)
+// opened records that the loader opened path for the file name of the project, and returns path.
+func (r *resolver) opened(name, path string) string {
+	if r.files == nil {
+		r.files = map[string]string{}
 	}
-	return r.path(name)
+	r.files[name] = path
+	return path
 }
