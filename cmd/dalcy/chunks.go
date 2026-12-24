@@ -275,6 +275,14 @@ func projectFiles(tl *project.Timeline) map[string]bool {
 			}
 		}
 	}
+	for _, st := range tl.Steps {
+		if st.Layer == nil {
+			continue
+		}
+		for _, e := range st.Layer.Effects {
+			names[e.LUT] = false
+		}
+	}
 	for _, f := range slices.Concat(tl.TrackFiles, tl.MatteFiles) {
 		names[f] = false
 	}
