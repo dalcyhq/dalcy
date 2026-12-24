@@ -1288,7 +1288,7 @@ An agent finds the pauses of an interview with `silence`, or from the gaps betwe
 ### Numbers
 
 `dalcy measure` runs one ffmpeg pass with `ebur128`, `silencedetect`, `blackdetect`, `scdet` and `signalstats`
-and writes JSON:
+and writes JSON. Four `signalstats` take every fourth frame each, because one would take most of the time:
 
 ```json
 {"duration_s": 9.5, "frames": 228, "size": "1920x1080", "fps": 24, "video_codec": "h264",
