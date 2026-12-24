@@ -332,7 +332,7 @@ func (a *app) useDir(fs *flag.FlagSet) error {
 	if !st.IsDir() {
 		return fmt.Errorf("--dir: %s is not a folder", a.checkDir)
 	}
-	a.origin = folderOf(a.checkDir + "/" + filepath.Base(a.project))
+	a.origin = filepath.Clean(a.checkDir) // as folderOf gives for a project file in it
 	return nil
 }
 
