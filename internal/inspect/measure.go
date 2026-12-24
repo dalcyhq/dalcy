@@ -116,42 +116,74 @@ func Measure(ctx context.Context, tools *ffmpeg.Tools, file string, info *ffmpeg
 	return m, nil
 }
 
-// readFrames reads the `frame:N pts:P pts_time:T` and `key=value` line pairs of the metadata filters. The files hold the
-// frames in turn: frame n is in file n modulo their number.
-func (m *Measurement) readFrames(files []string) error {
-	type frame struct{ at, luma float64 }
-	parts := make([][]frame, len(files))
-	for i, file := range files {
-		if err := eachLine(file, func(line string) {
-			if _, t, ok := strings.Cut(line, "pts_time:"); ok {
-				parts[i] = append(parts[i], frame{at: number(t), luma: math.NaN()})
-				m.Frames++
-			} else if _, value, ok := strings.Cut(line, "YAVG="); ok && len(parts[i]) > 0 {
-				parts[i][len(parts[i])-1].luma = number(value)
-			}
-		}); err != nil {
-			return err
+// frameFile reads the `frame:N pts:P pts_time:T` and `key=value` line pairs of a metadata filter, one frame at a time.
+type frameFile struct {
+	f    *os.File
+	sc   *bufio.Scanner
+	at   float64 // time of the frame that next returns
+	more bool    // whether there is such a frame
+}
+
+func openFrameFile(name string) (*frameFile, error) {
+	f, err := os.Open(name)
+	if err != nil {
+		return nil, err
+	}
+	r := &frameFile{f: f, sc: bufio.NewScanner(f)}
+	r.next()
+	return r, nil
+}
+
+// next returns the time and the luma of the next frame. The luma is NaN if the filter printed none.
+func (r *frameFile) next() (at, luma float64) {
+	at, luma = r.at, math.NaN()
+	r.more = false
+	for r.sc.Scan() {
+		if _, t, ok := strings.Cut(r.sc.Text(), "pts_time:"); ok {
+			r.at, r.more = number(t), true
+			break
+		}
+		if _, value, ok := strings.Cut(r.sc.Text(), "YAVG="); ok {
+			luma = number(value)
 		}
 	}
-	var at float64
+	return at, luma
+}
+
+// readFrames reads the files side by side, since they hold the frames in turn: frame n is in file n modulo their number.
+func (m *Measurement) readFrames(names []string) error {
+	files := make([]*frameFile, len(names))
+	for i, name := range names {
+		f, err := openFrameFile(name)
+		if err != nil {
+			return err
+		}
+		defer func() { _ = f.f.Close() }()
+		files[i] = f
+	}
+	var at, luma float64
 	var sums []float64
 	var counts []int
-	for n := range m.Frames {
-		part := parts[n%len(parts)]
-		if n/len(parts) >= len(part) {
-			return fmt.Errorf("the measured frames are incomplete: frame %d of %d is missing", n, m.Frames)
-		}
-		f := part[n/len(parts)]
-		at = f.at
-		if math.IsNaN(f.luma) {
+	for files[m.Frames%len(files)].more {
+		at, luma = files[m.Frames%len(files)].next()
+		m.Frames++
+		if math.IsNaN(luma) {
 			continue
 		}
 		second := max(0, int(at))
 		for len(sums) <= second {
 			sums, counts = append(sums, 0), append(counts, 0)
 		}
-		sums[second] += f.luma
+		sums[second] += luma
 		counts[second]++
+	}
+	for i, f := range files {
+		if err := f.sc.Err(); err != nil {
+			return fmt.Errorf("failed to read %s: %w", names[i], err)
+		}
+		if f.more {
+			return fmt.Errorf("the measured frames are incomplete: %s has more frames than the others", names[i])
+		}
 	}
 	if m.Frames > 0 && m.FPS > 0 {
 		m.Duration = at + 1/m.FPS
