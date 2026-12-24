@@ -134,8 +134,10 @@ func (a *app) graph(ctx context.Context) int {
 }
 
 type stillResult struct {
-	Output      string               `json:"output"`
-	Frame       int                  `json:"frame"`
+	Output string `json:"output"`
+	Frame  int    `json:"frame"`
+	// Inputs: see previewInputs.
+	Inputs      []string             `json:"inputs"`
 	Diagnostics []project.Diagnostic `json:"diagnostics"`
 }
 
@@ -150,12 +152,16 @@ func (a *app) still(ctx context.Context) int {
 	if err != nil {
 		return a.fail(exitProject, "compile", err)
 	}
+	inputs, err := a.previewInputs(tl, plan)
+	if err != nil {
+		return a.fail(exitProject, "inputs", err)
+	}
 	output, code := a.runPreview(ctx, tools, tl.Dir, name, graphName, plan)
 	if code != exitOK {
 		return code
 	}
 	if a.json {
-		return a.emit(stillResult{Output: output, Frame: frame, Diagnostics: ds})
+		return a.emit(stillResult{Output: output, Frame: frame, Inputs: inputs, Diagnostics: ds})
 	}
 	a.warn(ds)
 	fmt.Fprintln(a.stdout, output)

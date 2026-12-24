@@ -300,18 +300,45 @@ func stampFiles(tl *project.Timeline, names map[string]bool) (map[string]ffmpeg.
 	return files, nil
 }
 
-// previewKey is the key of a preview's plan. Clip media that the plan has no input for are left out, so that an edit
-// elsewhere in the program does not change the key.
-func previewKey(tools *ffmpeg.Tools, tl *project.Timeline, plan *compile.Plan) (string, error) {
+// previewFiles returns the files that a preview's plan is made from. Clip media that the plan has no input for are left
+// out, so that an edit elsewhere in the program does not change the preview's key.
+func previewFiles(tl *project.Timeline, plan *compile.Plan) map[string]bool {
 	names := projectFiles(tl)
 	maps.DeleteFunc(names, func(f string, clipOnly bool) bool {
 		return clipOnly && !slices.Contains(plan.Args, compile.FileArg(f))
 	})
-	files, err := stampFiles(tl, names)
+	return names
+}
+
+// previewKey is the key of a preview's plan.
+func previewKey(tools *ffmpeg.Tools, tl *project.Timeline, plan *compile.Plan) (string, error) {
+	files, err := stampFiles(tl, previewFiles(tl, plan))
 	if err != nil {
 		return "", err
 	}
 	return plan.Key(tools.Version, files), nil
+}
+
+// previewInputs returns the absolute paths, sorted, of the project file and of the files that a preview's plan is made
+// from. They are as the project writes them, not cleaned: a dir/.. leads elsewhere when dir is a link.
+func (a *app) previewInputs(tl *project.Timeline, plan *compile.Plan) ([]string, error) {
+	file, err := filepath.Abs(a.project)
+	if err != nil {
+		return nil, err
+	}
+	dir, err := filepath.Abs(tl.Dir)
+	if err != nil {
+		return nil, err
+	}
+	inputs := []string{file}
+	for f := range previewFiles(tl, plan) {
+		if !filepath.IsAbs(f) {
+			f = dir + string(filepath.Separator) + f
+		}
+		inputs = append(inputs, f)
+	}
+	slices.Sort(inputs)
+	return slices.Compact(inputs), nil
 }
 
 // chunkLock takes the lock of the work directory's chunked render, which refuses a second run there: parts, graphs and

@@ -84,10 +84,12 @@ type renderResult struct {
 	// Script is empty for a preview and without --report.
 	Script string `json:"script,omitempty"`
 	// Key names a preview by what it is made from: see compile.Plan.Key. It is empty if a file changed during the render.
-	Key     string  `json:"key,omitempty"`
-	Log     string  `json:"log"`
-	Frames  int     `json:"frames"`
-	Seconds float64 `json:"elapsed_s"`
+	Key string `json:"key,omitempty"`
+	// Inputs are set for a preview: see previewInputs.
+	Inputs  []string `json:"inputs,omitempty"`
+	Log     string   `json:"log"`
+	Frames  int      `json:"frames"`
+	Seconds float64  `json:"elapsed_s"`
 	// Notes say, for each video clip, where its picture input starts, or why it is decoded from the first frame.
 	Notes []string `json:"notes"`
 	// Checks are set for a full render. VerifyReport and Sheet are set with --report.
@@ -324,6 +326,9 @@ func (a *app) render(ctx context.Context) int {
 	if !full {
 		if res.Key, err = previewKey(tools, tl, plan); err != nil {
 			return a.fail(exitProject, "key", err)
+		}
+		if res.Inputs, err = a.previewInputs(tl, plan); err != nil {
+			return a.fail(exitProject, "inputs", err)
 		}
 	}
 	if full && a.withReport {
