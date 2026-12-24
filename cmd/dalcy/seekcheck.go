@@ -79,13 +79,17 @@ func (a *app) seekCheckCache(tl *project.Timeline, c *project.PlacedClip, frame 
 	if err != nil {
 		return ""
 	}
+	stamp := ffmpeg.Stamp(st)
+	if !stamp.Identified() {
+		return ""
+	}
 	abs, _ := filepath.Abs(path)
 	// The revision names the project's bytes, which decide the clip's filters; the analysis is one of their inputs.
 	analysis := ""
 	if c.Analysis != nil {
 		analysis = c.Analysis.SHA256
 	}
-	h := sha256.Sum256(fmt.Appendf(nil, "%d\x00%s\x00%d\x00%d\x00%s\x00%s\x00%d\x00%s", seekCheckVersion, abs, st.Size(),
-		st.ModTime().UnixNano(), tl.Revision, c.Path, frame, analysis))
+	h := sha256.Sum256(fmt.Appendf(nil, "%d\x00%s\x00%+v\x00%s\x00%s\x00%d\x00%s", seekCheckVersion, abs, stamp,
+		tl.Revision, c.Path, frame, analysis))
 	return filepath.Join(a.dir(), a.workDir(), "probe", "seek-"+hex.EncodeToString(h[:16]))
 }

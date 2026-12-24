@@ -151,7 +151,7 @@ func roundRatio(a, b int64) int {
 const cacheVersion = 14
 
 // Prober reads media files with ffprobe and keeps the results in an optional cache directory, keyed by absolute
-// path, size and modification time.
+// path and FileStamp. It does not cache a file whose stamp is not Identified.
 type Prober struct {
 	tools    *Tools
 	cacheDir string
@@ -316,7 +316,11 @@ func (p *Prober) cachePath(path string, st os.FileInfo) string {
 	if err != nil {
 		return ""
 	}
-	h := sha256.Sum256(fmt.Appendf(nil, "%d\x00%s\x00%d\x00%d", cacheVersion, abs, st.Size(), st.ModTime().UnixNano()))
+	s := Stamp(st)
+	if !s.Identified() {
+		return ""
+	}
+	h := sha256.Sum256(fmt.Appendf(nil, "%d\x00%s\x00%+v", cacheVersion, abs, s))
 	return filepath.Join(p.cacheDir, hex.EncodeToString(h[:16])+".json")
 }
 
