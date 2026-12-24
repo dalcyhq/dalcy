@@ -38,7 +38,7 @@ type command struct {
 // commands lists every subcommand in the order the help text shows them. run, the help text and guide read this table.
 var commands = []command{
 	{"probe", "dalcy probe [--json] <file>..."},
-	{"check", "dalcy check [-p project] [--plan ID] [--draft] [--json]"},
+	{"check", "dalcy check [-p project] [--dir DIR | --plan ID] [--draft] [--json]"},
 	{"render", "dalcy render [-p project] [--plan ID] [-o FILE] [--range A-B] [--draft] [--chunks N [--jobs J]] [--report] [--full-decode] [--json]"},
 	{"graph", "dalcy graph [-p project] [--plan ID] [--draft-ranges A-B,...] [--full-decode] [--json]"},
 	{"still", "dalcy still --at T [-p project] [--plan ID] [--full-decode] [--json]"},
@@ -158,7 +158,8 @@ type app struct {
 	planRevision string
 	// list is guide's --list.
 	list bool
-	// origin is the directory of the original project while a plan's candidate is the project; it is empty otherwise.
+	// origin is the directory the project belongs to when its file is elsewhere: check's --dir, or the directory of the
+	// original project while a plan's candidate is the project. It is empty otherwise.
 	origin string
 	// shownFile, when set, is the file that load's refusing diagnostics name in place of a scratch copy.
 	shownFile string
@@ -250,6 +251,9 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	if command == "edit" && len(operands) != 1 {
 		return a.fail(exitProject, "usage", errors.New("edit takes plan or apply"))
 	}
+	if command == "check" && a.plan != "" && a.origin != "" {
+		return a.fail(exitProject, "usage", errors.New("--dir cannot be used with --plan, which reads the plan's project in its own folder"))
+	}
 	if a.plan != "" && command != "edit" {
 		if err := a.usePlan(); err != nil {
 			return a.fail(exitProject, "plan", err)
@@ -330,6 +334,7 @@ func (a *app) newFlags(command string) *flag.FlagSet {
 		fs.StringVar(&a.base, "base", "", "revision the ops apply to")
 		fs.StringVar(&a.ops, "ops", "", "JSON file of ops")
 	case "check":
+		fs.StringVar(&a.origin, "dir", "", "folder the project belongs to, for a project file kept elsewhere; default the project file's folder")
 		fs.BoolVar(&a.draft, "draft", false, "check the scaled picture used by a browser-compatible draft render")
 	case "graph":
 		fs.StringVar(&a.draftRanges, "draft-ranges", "", "print the key of the draft render of each part of the timeline, as START-END,...")
