@@ -246,7 +246,7 @@ func (a *app) chunkIdentity(tools *ffmpeg.Tools, tl *project.Timeline, loudness 
 	if err != nil {
 		return "", fmt.Errorf("failed to read the project: %w", err)
 	}
-	files, err := stampFiles(tl, projectFiles(tl))
+	files, err := stampFiles(projectFiles(tl))
 	if err != nil {
 		return "", err
 	}
@@ -257,61 +257,101 @@ func (a *app) chunkIdentity(tools *ffmpeg.Tools, tl *project.Timeline, loudness 
 	return id, nil
 }
 
-// projectFiles returns every file that a render of tl may read. A name maps to true if only the inputs of clips read it.
-func projectFiles(tl *project.Timeline) map[string]bool {
-	names := map[string]bool{}
-	for _, t := range tl.Tracks {
-		for _, c := range t.Clips {
-			names[c.File] = true
+// projectFiles returns the name and path of every file that a render of tl is made from: what the loader opened, the
+// media of every clip and the fonts.
+func projectFiles(tl *project.Timeline) map[string]string {
+	files := map[string]string{}
+	for _, c := range tl.Clips() {
+		if c.File != "" {
+			files[c.File] = resolve(tl.Dir, c.File)
 		}
-	}
-	for _, t := range tl.Tracks {
-		for _, c := range t.Clips {
-			if project.FontIsFile(c.Font) {
-				names[c.Font] = false
-			}
-			for _, g := range c.Grades {
-				names[g.LUT] = false
-			}
+		if c.Font != "" && tl.FontFile(c.Font) {
+			files[c.Font] = project.FilePath(tl.Dir, c.Font)
 		}
-	}
-	for _, f := range slices.Concat(tl.TrackFiles, tl.MatteFiles) {
-		names[f] = false
 	}
 	if tl.Captions != nil {
-		names[tl.Captions.File] = false
-		if project.FontIsFile(tl.Captions.Font) {
-			names[tl.Captions.Font] = false
-		}
+		files[tl.Captions.File] = resolve(tl.Dir, tl.Captions.File)
 	}
-	delete(names, "")
-	return names
+	maps.Copy(files, tl.Files)
+	return files
 }
 
-func stampFiles(tl *project.Timeline, names map[string]bool) (map[string]ffmpeg.FileStamp, error) {
-	files := make(map[string]ffmpeg.FileStamp, len(names))
-	for f := range names {
-		st, err := os.Stat(resolve(tl.Dir, f))
+func stampFiles(files map[string]string) (map[string]ffmpeg.FileStamp, error) {
+	stamps := make(map[string]ffmpeg.FileStamp, len(files))
+	for name, path := range files {
+		st, err := os.Stat(path)
 		if err != nil {
-			return nil, fmt.Errorf("failed to read %s: %w", f, err)
+			return nil, fmt.Errorf("failed to read %s: %w", name, err)
 		}
-		files[f] = ffmpeg.Stamp(st)
+		stamps[name] = ffmpeg.Stamp(st)
 	}
-	return files, nil
+	return stamps, nil
 }
 
-// previewKey is the key of a preview's plan. Clip media that the plan has no input for are left out, so that an edit
-// elsewhere in the program does not change the key.
+// previewFiles returns the name and path of every file that a preview is made from: those the loader opened and those its
+// plan reads. Clip media that the plan does not read is not among them, so that an edit elsewhere in the program does not
+// change the preview's key. Where a link makes the loader and FFmpeg open two files for one name, both are returned, the
+// loader's with its path as the name.
+func previewFiles(tl *project.Timeline, plan *compile.Plan) map[string]string {
+	files := map[string]string{}
+	for _, name := range plan.Files {
+		files[name] = project.FilePath(tl.Dir, name)
+	}
+	loaded := maps.Clone(tl.Files)
+	if loaded == nil {
+		loaded = map[string]string{}
+	}
+	for _, c := range tl.Clips() {
+		if _, shown := files[c.File]; shown {
+			loaded[c.File] = resolve(tl.Dir, c.File)
+		}
+	}
+	for name, path := range loaded {
+		read, ok := files[name]
+		switch {
+		case !ok:
+			files[name] = path
+		case !sameFile(read, path):
+			files[path] = path
+		}
+	}
+	return files
+}
+
+func sameFile(a, b string) bool {
+	if a == b {
+		return true
+	}
+	sa, err := os.Stat(a)
+	if err != nil {
+		return false
+	}
+	sb, err := os.Stat(b)
+	return err == nil && os.SameFile(sa, sb)
+}
+
+// previewKey is the key of a preview's plan.
 func previewKey(tools *ffmpeg.Tools, tl *project.Timeline, plan *compile.Plan) (string, error) {
-	names := projectFiles(tl)
-	maps.DeleteFunc(names, func(f string, clipOnly bool) bool {
-		return clipOnly && !slices.Contains(plan.Args, compile.FileArg(f))
-	})
-	files, err := stampFiles(tl, names)
+	files, err := stampFiles(previewFiles(tl, plan))
 	if err != nil {
 		return "", err
 	}
 	return plan.Key(tools.Version, files), nil
+}
+
+// previewInputs returns the absolute paths, sorted, of the project file and of the files that a preview is made from,
+// each a path that leads to the file the run opened.
+func (a *app) previewInputs(tl *project.Timeline, plan *compile.Plan) ([]string, error) {
+	cwd, err := os.Getwd()
+	if err != nil {
+		return nil, err
+	}
+	inputs := []string{project.FilePath(cwd, a.project)}
+	for _, path := range previewFiles(tl, plan) {
+		inputs = append(inputs, project.FilePath(cwd, path))
+	}
+	slices.Sort(inputs)
+	return slices.Compact(inputs), nil
 }
 
 // chunkLock takes the lock of the work directory's chunked render, which refuses a second run there: parts, graphs and

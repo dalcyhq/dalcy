@@ -28,6 +28,8 @@ type Plan struct {
 	// Notes say, for each video clip the run reads, where its picture input starts and why it is decoded from the start
 	// when it is.
 	Notes []string
+	// Files are the project's files that the run opens, as inputs or from filters. project.FilePath gives their paths.
+	Files []string
 }
 
 // EncoderThreads is the number of threads the video encoder uses. x264 otherwise starts about one and a half per
@@ -91,7 +93,8 @@ func Build(tl *project.Timeline, graphFile string, o Options) (*Plan, error) {
 	if o.MeasureLoudness {
 		g.programSound(Window{To: tl.SoundFrames()}, "mixa")
 		g.chain("[mixa]%s[outa]", LoudnessFilter(tl, nil))
-		return &Plan{Graph: g.String(), Args: append(g.inputArgs(), "-/filter_complex", graphFile, "-map", "[outa]", "-f", "null", "-")}, nil
+		args := append(g.inputArgs(), "-/filter_complex", graphFile, "-map", "[outa]", "-f", "null", "-")
+		return &Plan{Graph: g.String(), Args: args, Files: g.files}, nil
 	}
 	picture := "outv"
 	videoCodec := tl.Output.VideoCodec
@@ -203,7 +206,7 @@ func Build(tl *project.Timeline, graphFile string, o Options) (*Plan, error) {
 	if o.Part == PartSound {
 		frames = 0 // the sound has no picture frames; it runs to the end of the sound
 	}
-	return &Plan{Graph: g.String(), Args: args, Output: out, Frames: frames, Notes: g.notes}, nil
+	return &Plan{Graph: g.String(), Args: args, Output: out, Frames: frames, Notes: g.notes, Files: g.files}, nil
 }
 
 // DraftPreset returns the fastest preset of the software H.264 draft encoder.
@@ -235,19 +238,20 @@ func encoderArgs(tl *project.Timeline, vc *project.VideoCodec, preset string, dr
 	return append([]string{"-c:v", vc.Encoder, vc.PresetFlag, preset, "-crf", cq}, vc.Extra...), "yuv420p"
 }
 
-// Picture returns the ffmpeg input arguments and the filter chains that produce the window's frames, at the output
+// Picture returns a plan with only the ffmpeg input arguments, the files and the filter chains that produce the window's frames, at the output
 // size and rate, on the pad named label. It is the picture part of Build, for stills and sheets. The zero Window is
 // the whole picture.
-func Picture(tl *project.Timeline, w Window, label string) ([]string, string, error) {
+func Picture(tl *project.Timeline, w Window, label string) (*Plan, error) {
 	if w == (Window{}) {
 		w.To = tl.Frames()
 	}
 	if err := checkWindow(tl, w); err != nil {
-		return nil, "", err
+		return nil, err
 	}
 	g := &graph{tl: tl}
 	g.programPicture(w, label)
-	return g.inputArgs(), g.String(), nil
+	args := g.inputArgs()
+	return &Plan{Graph: g.String(), Args: args, Files: g.files}, nil
 }
 
 func checkWindow(tl *project.Timeline, w Window) error {
@@ -342,6 +346,7 @@ type graph struct {
 	tl     *project.Timeline
 	inputs []input
 	notes  []string
+	files  []string
 	// force makes pictureInput seek or not whatever the clip says, for the seek check.
 	force int
 }
@@ -358,6 +363,15 @@ type input struct {
 	seek *seek
 	// matte is a matte file, which no clip owns; it is read from its first frame, once for each use.
 	matte string
+}
+
+// read adds a project's file to those the run opens and returns its name. Every name of one that goes into the graph or
+// the arguments passes through here.
+func (g *graph) read(file string) string {
+	if !slices.Contains(g.files, file) {
+		g.files = append(g.files, file)
+	}
+	return file
 }
 
 func (g *graph) chain(format string, args ...any) {
@@ -408,7 +422,7 @@ func (g *graph) inputArgs() []string {
 	args := []string{"-hide_banner", "-nostdin", "-y"}
 	for _, in := range g.inputs {
 		if in.matte != "" {
-			args = append(args, "-i", FileArg(in.matte))
+			args = append(args, "-i", FileArg(g.read(in.matte)))
 			continue
 		}
 		if in.clip.Kind == project.ClipImage {
@@ -417,7 +431,7 @@ func (g *graph) inputArgs() []string {
 		if in.seek != nil {
 			args = append(args, "-ss", strconv.FormatFloat(in.seek.ss, 'f', 6, 64))
 		}
-		args = append(args, "-i", FileArg(in.clip.File))
+		args = append(args, "-i", FileArg(g.read(in.clip.File)))
 	}
 	return args
 }

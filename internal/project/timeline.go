@@ -32,10 +32,9 @@ type Prober interface {
 
 // Timeline is a validated project with every time resolved to a frame number at FPS and every clip placed.
 type Timeline struct {
-	// TrackFiles are the tracker files that `follow` fields read, relative to Dir unless absolute.
-	TrackFiles []string `json:",omitempty"`
-	// MatteFiles are the matte files that `matte` fields read, relative to Dir unless absolute.
-	MatteFiles []string `json:",omitempty"`
+	// Files maps the names of the trackers, mattes, LUTs and captions of the project to the paths that the loader opened.
+	// Clip media, which it only probes, is not listed.
+	Files map[string]string `json:"-"`
 	// File is the project file path as given to Load, and Dir the directory media paths are relative to.
 	File string
 	Dir  string
@@ -274,6 +273,7 @@ func load(ctx context.Context, path, dir string, prober Prober, fonts bool, outp
 		media: map[string]*ffmpeg.MediaInfo{}, reported: map[string]struct{}{}, fonts: fonts}
 	tl := r.resolve(path)
 	tl.Revision = Revision(data)
+	tl.Files = r.files
 	if HasErrors(r.d.out) {
 		return nil, r.d.out, nil
 	}
@@ -287,6 +287,8 @@ type resolver struct {
 	d      *diag
 	dir    string
 	media  map[string]*ffmpeg.MediaInfo
+	// files are the timeline's Files.
+	files map[string]string
 	// reported holds the media entries already found unfit for a use, so that each is named once.
 	reported map[string]struct{}
 	// fonts is whether the captions need a font that is installed.

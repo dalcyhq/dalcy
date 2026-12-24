@@ -36,7 +36,7 @@ type Matte struct {
 }
 
 // matte reads `matte: {file}` of a clip or layer mask: the file is checked against the limits above, its size, shape and
-// frame count against the picture and range, and named in the timeline's MatteFiles.
+// frame count against the picture and range, and added to the timeline's Files.
 func (r *resolver) matte(tl *Timeline, p fieldPath, raw any, pc *PlacedClip, length int) (*Matte, bool) {
 	fields, _ := raw.(map[string]any)
 	if !r.onlyFields(p, fields, fieldSets["matte"]...) {
@@ -51,7 +51,7 @@ func (r *resolver) matte(tl *Timeline, p fieldPath, raw any, pc *PlacedClip, len
 		r.d.errorf(CodeRange, p, "a masked range of %d frames is too long for the matte %s; the most is %d frames", length, file, MaxMatteFrames)
 		return nil, false
 	}
-	path := r.abs(file)
+	path := r.opened(filepath.Clean(file), r.abs(file))
 	st, err := os.Stat(path)
 	switch {
 	case err != nil || !st.Mode().IsRegular():
@@ -106,9 +106,6 @@ func (r *resolver) matte(tl *Timeline, p fieldPath, raw any, pc *PlacedClip, len
 				file, frames, tl.FPS, length)
 		}
 		return nil, false
-	}
-	if !slices.Contains(tl.MatteFiles, filepath.Clean(file)) {
-		tl.MatteFiles = append(tl.MatteFiles, filepath.Clean(file))
 	}
 	return &Matte{File: filepath.Clean(file), Range: rng, Packed: packed}, true
 }

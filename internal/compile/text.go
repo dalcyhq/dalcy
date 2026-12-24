@@ -29,11 +29,15 @@ func (g *graph) textPiece(p piece, base bool, label string) {
 		}
 	}
 	// `fontfile` also takes a fontconfig name with a style; `font` takes only a family.
+	font := c.Font
+	if tl.FontFile(font) {
+		font = g.read(font)
+	}
 	x, y, align := "(w-text_w)/2", "(h-text_h)/2", "C"
 	look := titleOptions(tl, c.Look, &x, &y, &align)
 	g.chain("color=c=%s:s=%dx%d:r=%d,format=rgba,trim=end_frame=%d,setpts=PTS-STARTPTS,setsar=1,"+
 		"%sdrawtext=fontfile=%s:fontsize=%d:fontcolor=%s:expansion=none:text=%s%s:text_align=%s:x=%s:y=%s[%s_t]",
-		canvas, tl.Width, tl.Height, tl.FPS, p.to-p.from, barFilter(tl, c.Look, clear), escape(c.Font), c.Size, letters, escape(c.Text), look,
+		canvas, tl.Width, tl.Height, tl.FPS, p.to-p.from, barFilter(tl, c.Look, clear), escape(font), c.Size, letters, escape(c.Text), look,
 		align, x, y, label)
 	from := label + "_t"
 	if len(c.Grades) > 0 {

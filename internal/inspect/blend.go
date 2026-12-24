@@ -135,7 +135,7 @@ func blendChange(ctx context.Context, tools *ffmpeg.Tools, tl *project.Timeline,
 
 // renderFrame returns the raw rgb24 bytes of timeline frame f, made by the graph the render uses.
 func renderFrame(ctx context.Context, tools *ffmpeg.Tools, tl *project.Timeline, f int) ([]byte, error) {
-	args, graph, err := compile.Picture(tl, compile.Window{From: f, To: f + 1}, "outv")
+	plan, err := compile.Picture(tl, compile.Window{From: f, To: f + 1}, "outv")
 	if err != nil {
 		return nil, &unbuiltError{"the picture graph cannot be built here: " + err.Error()}
 	}
@@ -145,10 +145,10 @@ func renderFrame(ctx context.Context, tools *ffmpeg.Tools, tl *project.Timeline,
 	}
 	defer func() { _ = os.RemoveAll(dir) }()
 	file := filepath.Join(dir, "graph.txt")
-	if err := os.WriteFile(file, []byte(graph), 0o600); err != nil {
+	if err := os.WriteFile(file, []byte(plan.Graph), 0o600); err != nil {
 		return nil, fmt.Errorf("failed to measure a blend: %w", err)
 	}
-	args = append(args, "-v", "error", "-/filter_complex", file, "-map", "[outv]", "-frames:v", "1", "-pix_fmt", "rgb24", "-f", "rawvideo", "-")
+	args := append(plan.Args, "-v", "error", "-/filter_complex", file, "-map", "[outv]", "-frames:v", "1", "-pix_fmt", "rgb24", "-f", "rawvideo", "-")
 	cmd := exec.CommandContext(ctx, tools.FFmpeg, args...)
 	cmd.Dir = tl.Dir
 	out, err := ffmpeg.Output(cmd)

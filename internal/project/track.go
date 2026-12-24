@@ -7,7 +7,6 @@ import (
 	"math"
 	"os"
 	"path/filepath"
-	"slices"
 )
 
 // The rules that turn a tracker file into keys. `dalcy guide` prints them from these constants.
@@ -87,9 +86,6 @@ func (r *resolver) follow(tl *Timeline, p fieldPath, raw any, length int) (*foll
 			file, inside, span)
 		return nil, false
 	}
-	if !slices.Contains(tl.TrackFiles, filepath.Clean(file)) {
-		tl.TrackFiles = append(tl.TrackFiles, filepath.Clean(file))
-	}
 	f := &follow{X: make([]float64, length), Y: make([]float64, length), DX: dx, DY: dy}
 	next := 0
 	for i := range length {
@@ -133,6 +129,7 @@ func (r *resolver) trackPoints(p fieldPath, file string) ([]trackPoint, bool) {
 	if !filepath.IsAbs(path) {
 		path = filepath.Join(r.dir, path)
 	}
+	r.opened(filepath.Clean(file), path)
 	st, err := os.Stat(path)
 	switch {
 	case err != nil || !st.Mode().IsRegular():
