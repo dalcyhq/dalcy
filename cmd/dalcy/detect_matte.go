@@ -54,12 +54,13 @@ type matteCoverage struct {
 // observations of one track, keeps observed boxes on their nearest raster frame, and leaves other frames black.
 func writeDetectionMatte(ctx context.Context, tools *ffmpeg.Tools, video *ffmpeg.VideoStream, samples []detectSample,
 	from, to, every float64, output string, padding float64, work string) (*matteCoverage, error) {
-	return writeDetectionMatteWithin(ctx, tools, video, samples, from, to, every, detectionTrackGap(every), output, padding, work)
+	return writeDetectionMatteWithin(ctx, tools, video, samples, from, to, every, detectionTrackGap(every), nil, 0, output, padding, work)
 }
 
-// writeDetectionMatteWithin is writeDetectionMatte with the longest gap it interpolates across given in seconds.
+// writeDetectionMatteWithin is writeDetectionMatte with the longest gap it interpolates across given in seconds. No track may go across
+// one of the cuts. A track is held up to the cuts next to it when it has a box within hold seconds of them.
 func writeDetectionMatteWithin(ctx context.Context, tools *ffmpeg.Tools, video *ffmpeg.VideoStream, samples []detectSample,
-	from, to, every, maxBridge float64, output string, padding float64, work string) (*matteCoverage, error) {
+	from, to, every, maxBridge float64, cuts []float64, hold float64, output string, padding float64, work string) (*matteCoverage, error) {
 	if video == nil || video.RateNum <= 0 || video.RateDen <= 0 {
 		return nil, fmt.Errorf("a moving matte needs a video with a known nominal frame rate")
 	}
@@ -127,8 +128,31 @@ func writeDetectionMatteWithin(ctx context.Context, tools *ffmpeg.Tools, video *
 		coverage.TimingNote = fmt.Sprintf("The source is variable-frame-rate. The matte uses a constant %.6g fps grid starting at --from; detector boxes use source presentation timestamps relative to the first frame, and rendering resamples the grid by time.", rate)
 	}
 	uncertainThreshold := every * 1.5
+	// Past the last sample nothing is known of another shot, so only the cuts before it count.
+	last := samples[len(samples)-1].At
+	var shotCuts []float64
+	for _, cut := range cuts {
+		if cut > from+1e-6 && cut <= last+1e-6 {
+			shotCuts = append(shotCuts, cut-from)
+		}
+	}
+	shots := make(map[int]matteShot, len(trackIDs))
 	for _, id := range trackIDs {
 		points := observations[id]
+		shot := matteShotOf(points, shotCuts, rate, hold)
+		shots[id] = shot
+		held := func(start, end float64) {
+			if end-start > uncertainThreshold {
+				coverage.UncertainRanges = append(coverage.UncertainRanges, emptyRange{From: from + start, To: from + end,
+					Reason: "a box was held up to a cut across a missed detector sample; inspect this interval"})
+			}
+		}
+		if shot.holdsFirst {
+			held(shot.from, points[0].at)
+		}
+		if shot.holdsLast {
+			held(points[len(points)-1].at, shot.to)
+		}
 		for i := 1; i < len(points); i++ {
 			gap := points[i].at - points[i-1].at
 			if gap > uncertainThreshold && gap <= maxBridge {
@@ -141,8 +165,10 @@ func writeDetectionMatteWithin(ctx context.Context, tools *ffmpeg.Tools, video *
 		}
 	}
 	// The frames after the last sample hold its boxes when it is the last frame before to.
-	last := samples[len(samples)-1].At
 	holds := matteEndsAt(last, to, 1/rate)
+	// The first sample's boxes start the matte when from lies between two frames of the source.
+	begin := samples[0].At - from
+	startsBetween := begin < 1/rate
 	uncoveredStart := -1
 	closeUncovered := func(end int) {
 		if uncoveredStart < 0 {
@@ -165,7 +191,14 @@ func writeDetectionMatteWithin(ctx context.Context, tools *ffmpeg.Tools, video *
 		for _, id := range trackIDs {
 			points := observations[id]
 			box, ok := matteBoxAt(points, t, rate, duration, maxBridge)
-			if final := points[len(points)-1]; !ok && holds && t > last-from && final.at == last-from {
+			shot, first, final := shots[id], points[0], points[len(points)-1]
+			switch {
+			case frame < shot.first || frame >= shot.end:
+				ok = false
+			case ok:
+			case shot.holdsFirst && t < first.at, startsBetween && t < begin && first.at == begin:
+				box, ok = first.box, true
+			case shot.holdsLast && t > final.at, holds && t > last-from && final.at == last-from:
 				box, ok = final.box, true
 			}
 			x, y, w, h := inactiveMatteBox(width, height)
@@ -270,6 +303,29 @@ func validNormalizedBox(box [4]float64) bool {
 		}
 	}
 	return box[2] > box[0] && box[3] > box[1]
+}
+
+// matteShot is the shot a track lies in, bounded by the cuts next to it: its frames from first up to end, and the times of
+// the two cuts. The first box is held back to the one cut and the last box up to the other when that is near enough.
+type matteShot struct {
+	first, end            int
+	from, to              float64
+	holdsFirst, holdsLast bool
+}
+
+// matteShotOf finds the shot of a track that crosses no cut. The cuts are in time order.
+func matteShotOf(points []trackObservation, cuts []float64, rate, hold float64) matteShot {
+	shot := matteShot{end: math.MaxInt}
+	first, last := points[0].at, points[len(points)-1].at
+	for _, cut := range cuts {
+		if cut <= first+1e-6 {
+			shot.first, shot.from, shot.holdsFirst = int(math.Round(cut*rate)), cut, first-cut <= hold+1e-9
+		} else if cut > last+1e-6 {
+			shot.end, shot.to, shot.holdsLast = int(math.Round(cut*rate)), cut, cut-last <= hold+1e-9
+			break
+		}
+	}
+	return shot
 }
 
 func matteBoxAt(points []trackObservation, at, rate, duration, maxGap float64) ([4]float64, bool) {

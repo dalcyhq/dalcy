@@ -290,8 +290,9 @@ func (a *app) detect(ctx context.Context, file string) int {
 			}
 		}
 		matteGap := trackGap
+		var cuts []float64
 		if matteStep > 0 {
-			cuts, err := readMatteCuts(filepath.Join(work, matteFramesLog), info.Video.StartTime)
+			cuts, err = readMatteCuts(filepath.Join(work, matteFramesLog), info.Video.StartTime)
 			if err != nil {
 				return a.fail(exitFFmpeg, "matte", err)
 			}
@@ -302,7 +303,7 @@ func (a *app) detect(ctx context.Context, file string) int {
 			matteGap = max(trackGap, matteJoinSeconds)
 		}
 		coverage, err := writeDetectionMatteWithin(ctx, tools, info.Video, matteSamples, a.detectFrom, a.detectTo, trackEvery,
-			matteGap, a.detectMatteOutput, a.detectMattePadding, work)
+			matteGap, cuts, trackGap, a.detectMatteOutput, a.detectMattePadding, work)
 		if err != nil {
 			return a.fail(exitFFmpeg, "matte", err)
 		}
@@ -633,7 +634,7 @@ func confidentTrackSamples(samples []detectSample, peak, support, within, bridge
 
 // joinDetectionTracks gives the drawn boxes of two tracks one track when the second starts at most within seconds after
 // the first ends, near the same place and at a like size, so the matte moves the box from the one to the other. Tracks
-// are not joined across a cut, nor when all, the samples before any box was left out, shows the two apart: those are two
+// are not joined across a cut, and one that goes across a cut becomes two. They are not joined either when all, the samples before any box was left out, shows the two apart: those are two
 // subjects. A track with a gap longer than bridge counts as two. Two stretches of one track that the track rules drew apart
 // are joined in the same way: a face that stays in place stays covered through a short weak stretch. Each track continues
 // the nearest one that has ended.
@@ -656,7 +657,7 @@ func joinDetectionTracks(ctx context.Context, drawn, all []detectSample, cuts []
 		joined[si] = detectSample{At: sample.At, Objects: slices.Clone(sample.Objects)}
 		for oi, object := range sample.Objects {
 			index, ok := current[object.TrackID]
-			if !ok || sample.At-runs[index].to > bridge+1e-9 {
+			if !ok || sample.At-runs[index].to > bridge+1e-9 || cutBetween(cuts, runs[index].to, sample.At) {
 				source := slices.IndexFunc(all[si].Objects, func(o detection) bool { return o.ClassID == object.ClassID && o.Box == object.Box })
 				index = len(runs)
 				runs = append(runs, run{id: index + 1, source: all[si].Objects[source].TrackID, first: object.Box, classID: object.ClassID, from: sample.At})
@@ -678,7 +679,7 @@ func joinDetectionTracks(ctx context.Context, drawn, all []detectSample, cuts []
 			distance := boxCenterDistance(a.last, b.first)
 			if a.classID != b.classID || b.from <= a.to || distance > nearest ||
 				boxSizeRatio(a.last, b.first) > maxSizeRatio ||
-				slices.ContainsFunc(cuts, func(cut float64) bool { return cut > a.to+1e-6 && cut <= b.from+1e-6 }) ||
+				cutBetween(cuts, a.to, b.from) ||
 				tracksSeenApart(all, a.source, b.source, a.to-within, b.from+within) {
 				continue
 			}
@@ -695,6 +696,11 @@ func joinDetectionTracks(ctx context.Context, drawn, all []detectSample, cuts []
 		}
 	}
 	return joined, nil
+}
+
+// cutBetween reports whether the picture cuts to another shot after the frame at from, up to the frame at to.
+func cutBetween(cuts []float64, from, to float64) bool {
+	return slices.ContainsFunc(cuts, func(cut float64) bool { return cut > from+1e-6 && cut <= to+1e-6 })
 }
 
 // tracksSeenApart tells whether one sample between from and to, both included, shows two tracks at places that hardly
