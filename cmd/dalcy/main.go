@@ -57,6 +57,7 @@ var commands = []command{
 	{"captions", "dalcy captions [--model FILE] [--language CODE] [-o FILE] [-p project] [--json]\n" +
 		"dalcy captions import [-o FILE] [-p project] [--json] <file.srt|file.vtt>"},
 	{"edit", "dalcy edit plan --base REVISION --ops FILE [--replace] [--before-cuts] [-p project] [--json]\n" +
+		"dalcy edit plan --base REVISION --candidate FILE [-p project] [--json]\n" +
 		"dalcy edit apply --plan ID [-p project] [--json]"},
 	{"export", "dalcy export otio [-o FILE] [--force] [-p project] [--plan ID] [--json]"},
 	{"guide", "dalcy guide [--list] [topic...]"},
@@ -154,9 +155,9 @@ type app struct {
 	// top is sound's --top.
 	top  int
 	size string
-	// base, ops and plan are edit's --base, --ops and --plan; plan also selects the candidate that check, graph,
-	// render, still, sheet and scope read.
-	base, ops, plan string
+	// base, ops, candidate and plan are edit's --base, --ops, --candidate and --plan; plan also selects the
+	// candidate that check, graph, render, still, sheet and scope read.
+	base, ops, candidate, plan string
 	// replace and beforeCuts are edit plan's --replace and --before-cuts.
 	replace, beforeCuts bool
 	// planRevision is the revision the candidate of plan must have when it is loaded.
@@ -365,8 +366,9 @@ func (a *app) newFlags(command string) *flag.FlagSet {
 		fs.BoolVar(&a.force, "force", false, "replace an existing file")
 		fs.StringVar(&a.output, "o", "", "file to write, relative to the project; default <project name>.otio")
 	case "edit":
-		fs.StringVar(&a.base, "base", "", "revision the ops apply to")
+		fs.StringVar(&a.base, "base", "", "revision the ops or the candidate apply to")
 		fs.StringVar(&a.ops, "ops", "", "JSON file of ops")
+		fs.StringVar(&a.candidate, "candidate", "", "edited copy of the whole project file, in place of --ops")
 		fs.BoolVar(&a.replace, "replace", false, "let a layer.add take the place of the layer with its id")
 		fs.BoolVar(&a.beforeCuts, "before-cuts", false, "put new layers before the project's first range.cut")
 	case "check":

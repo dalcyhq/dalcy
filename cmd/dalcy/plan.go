@@ -107,8 +107,11 @@ func (a *app) editCommand(ctx context.Context, sub string) int {
 }
 
 func (a *app) editPlan(ctx context.Context) int {
-	if a.base == "" || a.ops == "" {
-		return a.fail(exitProject, "usage", errors.New("edit plan needs --base REVISION and --ops FILE"))
+	if a.base == "" || a.ops == "" && a.candidate == "" {
+		return a.fail(exitProject, "usage", errors.New("edit plan needs --base REVISION and --ops FILE or --candidate FILE"))
+	}
+	if a.candidate != "" && (a.ops != "" || a.replace || a.beforeCuts) {
+		return a.fail(exitProject, "usage", errors.New("--candidate is a whole project file, so it takes no --ops, --replace or --before-cuts"))
 	}
 	src, err := os.ReadFile(a.project)
 	if err != nil {
@@ -117,6 +120,16 @@ func (a *app) editPlan(ctx context.Context) int {
 	base := project.Revision(src)
 	if base != a.base {
 		return a.fail(exitProject, "stale_base", fmt.Errorf("the project is at revision %s, not %s", base, a.base))
+	}
+	if a.candidate != "" {
+		candidate, err := os.ReadFile(a.candidate)
+		if err != nil {
+			return a.fail(exitProject, "usage", err)
+		}
+		if bytes.Equal(candidate, src) {
+			return a.fail(exitProject, "usage", errors.New("--candidate is the same as the project, so there is nothing to plan"))
+		}
+		return a.publishCandidate(ctx, base, candidate, nil, nil)
 	}
 	raw, err := os.ReadFile(a.ops)
 	if err != nil {
@@ -136,11 +149,16 @@ func (a *app) editPlan(ctx context.Context) int {
 }
 
 func (a *app) publishPlan(ctx context.Context, src []byte, add []project.Op, level *levelResult) int {
-	base := project.Revision(src)
 	candidate, at, err := project.PlanOps(src, add, a.replace, a.beforeCuts)
 	if err != nil {
 		return a.fail(exitProject, "project_file", err)
 	}
+	return a.publishCandidate(ctx, project.Revision(src), candidate, at, level)
+}
+
+// publishCandidate checks candidate, the bytes of a whole project file, and keeps it as a plan on revision base. at are
+// the indexes of the ops that the plan added, which its steps describe.
+func (a *app) publishCandidate(ctx context.Context, base string, candidate []byte, at []int, level *levelResult) int {
 	rev := project.Revision(candidate)
 	id := project.PlanID(base, rev)
 	dir, _ := a.planPath(id)

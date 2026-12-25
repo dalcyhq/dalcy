@@ -307,6 +307,9 @@ of the program before any cut and the cuts take the same frames from a layer's m
 again; its top level must be a block mapping, and a project written as one `{...}` is refused. The plan lives in
 `.dalcy/plans/<ID>/` and its ID follows from the base and candidate bytes. The report gives both revisions and, for each
 new step, its frames and the picture length before and after it. A wrong step fails with its index and leaves no plan.
+With `--candidate FILE` in place of `--ops`, the plan is the project as FILE has it, so it can hold any change, such as a
+new text track. FILE is an edited copy of the whole project file and may be in any folder; its media are found beside the
+project. The report has no steps. A copy that is the same as the project, or that `check` refuses, leaves no plan.
 `--plan ID` makes `check`, `graph`, `render`, `still`, `sheet` and `scope` read the candidate, with media found beside
 the project and everything written inside the plan's directory. `edit apply --plan ID` replaces the project, under a
 lock file, only while its revision is still the plan's base. It reports `applied`, `already_applied` when the project is
@@ -358,6 +361,7 @@ and frames, and the frames of the program.
 | `dalcy captions` | SRT from the transcripts of the clips on the timeline | SRT | 8 |
 | `dalcy captions import <file>` | Check an `.srt` or `.vtt` file and write it as the project's SRT | text / JSON, exit 1 on a refused cue | 8 |
 | `dalcy edit plan --base REV --ops FILE [--replace] [--before-cuts]` | Build an isolated candidate and report its steps | plan ID, revisions, resolved steps | 7 |
+| `dalcy edit plan --base REV --candidate FILE` | Build an isolated candidate from an edited copy of the project file | plan ID, revisions | 7 |
 | `dalcy edit apply --plan PLAN` | Replace the matching base with the inspected candidate | revision and application status | 7 |
 | `dalcy deliver --render RECEIPT --out DIR` | Publish the selected full render and its replay bundle together | delivery paths and digests | 7 |
 | `dalcy replay BUNDLE --media-dir DIR --out DIR --json` | Rebuild a delivered cut in a fresh directory and compare it with the recorded result | stage and hash comparisons | 7 |
