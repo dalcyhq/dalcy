@@ -1021,7 +1021,7 @@ class Pass:
 
     # Each output is filtered when its request finishes, so only the requests in flight hold a whole output.
     def keep(self, request, index):
-        finish(index, self.select(request.get_output_tensor(0).data))
+        finish(index, self.small_only, self.select(request.get_output_tensor(0).data))
 
     def start(self, index, image):
         resized = cv2.resize(image, (self.width, self.height), interpolation=cv2.INTER_LINEAR)
@@ -1081,19 +1081,21 @@ def overlap(a, b):
     return shared / ((a[2] - a[0]) * (a[3] - a[1]) + (b[2] - b[0]) * (b[3] - b[1]) - shared)
 
 passes = {}    # frame index -> how many passes read it
-finished = {}  # frame index -> the boxes of each pass that has finished, until every pass has
+finished = {}  # frame index -> the boxes of each pass that has finished, by its small_only, until every pass has
 selected = {}  # frame index -> the objects to report
 lock = threading.Lock()
 
 # The passes of one frame are merged as soon as the last of them finishes, so waiting boxes stay few. The limit counts
-# the objects left after boxes on the same object are merged.
-def finish(index, boxes):
+# the objects left after boxes on the same object are merged. Of two equal scores the model's own input comes first,
+# whichever pass finished first, so the same frame always gives the same boxes.
+def finish(index, small_only, boxes):
     with lock:
-        finished.setdefault(index, []).append(boxes)
+        finished.setdefault(index, {})[small_only] = boxes
         if len(finished[index]) < passes[index]:
             return
         merge = passes[index] > 1
-        candidates = [item for part in finished.pop(index) for item in part]
+        parts = finished.pop(index)
+        candidates = parts[False] + parts.get(True, [])
     if merge:
         candidates.sort(key=lambda item: -item[1])
     found = []
