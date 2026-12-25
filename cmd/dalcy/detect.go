@@ -361,7 +361,14 @@ func matteSampleStep(from, to, matteEvery float64) float64 {
 	if matteEvery <= 0 {
 		return 0
 	}
-	return max(matteEvery, (to-from)/maxMatteSampleFrames)
+	// The selector's margins widen the range by a millisecond and shorten the step by at most 2%. Three
+	// frames are kept free: the first of the range, its last frame, which is read on its own, and one for rounding.
+	return max(matteEvery, (to-from+0.001)/(0.98*(maxMatteSampleFrames-3)))
+}
+
+// matteStepMargin lets a frame whose timestamp was rounded still count as one step after the frame before it.
+func matteStepMargin(step float64) float64 {
+	return min(0.002, step*0.02)
 }
 
 func matteTrackGap(step float64) float64 {
@@ -375,11 +382,12 @@ func extractMatteFrames(ctx context.Context, tools *ffmpeg.Tools, video *ffmpeg.
 	// The JPEGs are written at high quality: at FFmpeg's default the compression blurs a small face enough to lose it.
 	// The half-millisecond margins keep a frame whose timestamp was rounded when it was written as decimal seconds.
 	first, last := from+video.StartTime-0.0005, to+video.StartTime+0.0005
-	filter := fmt.Sprintf("select='gte(t\\,%.6f)*lte(t\\,%.6f)*(isnan(prev_selected_t)+gte(t-prev_selected_t\\,%.6f))',%s",
-		first, last, step-0.002, detectFrameFilter)
+	filter := fmt.Sprintf("select='gte(t\\,%.6f)*lte(t\\,%.6f)*(isnan(prev_selected_t)+gte(t-prev_selected_t\\,%.9f))',%s",
+		first, last, step-matteStepMargin(step), detectFrameFilter)
 	args := []string{"-hide_banner", "-loglevel", "info", "-nostdin", "-y", "-ss", strconv.FormatFloat(from, 'f', 6, 64),
 		"-t", strconv.FormatFloat(to-from+1, 'f', 6, 64), "-copyts", "-i", file, "-map", "0:v:0",
-		"-vf", filter, "-fps_mode", "passthrough", "-q:v", "2", "-start_number", "0", filepath.Join(work, "matte-%05d.jpg")}
+		"-vf", filter, "-fps_mode", "passthrough", "-frames:v", strconv.Itoa(maxMatteSampleFrames - 1),
+		"-q:v", "2", "-start_number", "0", filepath.Join(work, "matte-%05d.jpg")}
 	log := filepath.Join(work, "ffmpeg-matte-frames.log")
 	// A range past the last frame selects nothing, and FFmpeg then fails to open the JPEG encoder.
 	if err := tools.Run(ctx, work, args, log, nil); err != nil && !emptyJPEGAtEOF(err) {
@@ -969,20 +977,24 @@ if mode not in ("coco6", "ssd7"):
 core = Core()
 # Frames are read one after another and the model runs on several at once.
 config = {"PERFORMANCE_HINT": "THROUGHPUT"}
+MAX_OBJECTS = 100
+TOO_MANY = "model returned more than 100 selected objects in one frame"
 
 class Pass:
-    def __init__(self, model):
+    def __init__(self, model, small_only=False):
         self.net = core.compile_model(model, "CPU", config)
         shape = list(self.net.input(0).shape)
         self.height, self.width = int(shape[-2]), int(shape[-1])
         if self.height <= 0 or self.width <= 0:
             raise ValueError("model input must have fixed image dimensions")
-        self.rows = {}
+        self.small_only = small_only
+        self.found = {}
         self.queue = AsyncInferQueue(self.net)
         self.queue.set_callback(self.keep)
 
+    # Each output is filtered when its request finishes, so only the requests in flight hold a whole output.
     def keep(self, request, index):
-        self.rows[index] = request.get_output_tensor(0).data.copy()
+        self.found[index] = self.select(request.get_output_tensor(0).data)
 
     def start(self, index, image):
         resized = cv2.resize(image, (self.width, self.height), interpolation=cv2.INTER_LINEAR)
@@ -993,8 +1005,8 @@ class Pass:
             tensor = resized.transpose(2, 0, 1)[None, ...]
         self.queue.start_async({0: tensor}, index)
 
-    def found(self, index):
-        output = self.rows[index]
+    def select(self, output):
+        found = []
         for row in output.reshape((-1, output.shape[-1])):
             if mode == "coco6":
                 x1, y1, x2, y2, score, cls = map(float, row)
@@ -1005,8 +1017,14 @@ class Pass:
             if score < threshold or cls not in class_by_id:
                 continue
             box = [min(1.0, max(0.0, value)) for value in (x1, y1, x2, y2)]
-            if box[2] > box[0] and box[3] > box[1]:
-                yield cls, score, box
+            if box[2] <= box[0] or box[3] <= box[1]:
+                continue
+            if self.small_only and ((box[2] - box[0]) * self.width > SMALL_BOX or (box[3] - box[1]) * self.height > SMALL_BOX):
+                continue
+            if len(found) >= MAX_OBJECTS:
+                raise ValueError(TOO_MANY)
+            found.append((cls, score, box))
+        return found
 
 own = Pass(core.read_model(model_path))
 
@@ -1028,7 +1046,7 @@ def large_pass(frame_width, frame_height):
             try:
                 model = core.read_model(model_path)
                 model.reshape([1, 3, large_height, large_width])
-                large[key] = Pass(model)
+                large[key] = Pass(model, small_only=True)
             except Exception:
                 pass  # the model has a fixed input: only its own size is read
     return large[key]
@@ -1054,17 +1072,15 @@ for extra in large.values():
 
 all_objects = []
 for index, extra in enumerate(extras):
-    candidates = list(own.found(index))
+    candidates = own.found[index]
     if extra is not None:
-        candidates += [item for item in extra.found(index)
-            if (item[2][2] - item[2][0]) * extra.width <= SMALL_BOX and (item[2][3] - item[2][1]) * extra.height <= SMALL_BOX]
-        candidates.sort(key=lambda item: -item[1])
+        candidates = sorted(candidates + extra.found[index], key=lambda item: -item[1])
     found = []
     for cls, score, box in candidates:
         if extra is not None and any(item["class_id"] == cls and overlap(item["box"], box) > 0.45 for item in found):
             continue
-        if len(found) >= 100:
-            raise ValueError("model returned more than 100 selected objects in one frame")
+        if len(found) >= MAX_OBJECTS:
+            raise ValueError(TOO_MANY)
         found.append({"class": class_by_id[cls], "class_id": cls, "confidence": score, "box": box})
     all_objects.append(found)
 print(json.dumps(all_objects, separators=(",", ":")))
