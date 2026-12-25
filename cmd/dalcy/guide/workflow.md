@@ -16,7 +16,7 @@ command with its flags and exit codes. The `project` topic lists every field.
    on screen.
 
 To change a project that exists, use `dalcy edit plan`, look at the candidate with the same commands, then use
-`dalcy edit apply`.
+`dalcy edit apply`. To change a layer that the project already has, plan a `layer.add` with its `id` and pass `--replace`.
 
 Other commands: `dalcy graph`, `dalcy scope`, `dalcy sound`, `dalcy measure`, `dalcy verify`, `dalcy captions`, `dalcy captions import`
 and `dalcy export`.

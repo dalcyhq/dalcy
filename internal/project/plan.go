@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/goccy/go-yaml"
@@ -18,25 +19,31 @@ func Revision(data []byte) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// AppendOps returns the project file src with ops added to the end of its `ops` list. The file is kept as written,
-// except that the `ops` list is written out again, so comments inside it are lost.
-func AppendOps(src []byte, add []Op) ([]byte, error) {
+// PlanOps returns the project file src with ops added to the end of its `ops` list, and the index of each op in the new
+// list. With replace, a layer.add with the ID of a layer in the list takes that layer's place instead, and at least one
+// op must do so. The file is kept as written, except that the `ops` list is written out again, so comments inside it
+// are lost.
+func PlanOps(src []byte, ops []Op, replace bool) (candidate []byte, at []int, err error) {
 	tree, err := parser.ParseBytes(src, 0)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	var f File
 	if err := yaml.Unmarshal(src, &f); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	block, err := yaml.Marshal(map[string][]Op{"ops": append(f.Ops, add...)})
+	list, at, err := placeOps(f.Ops, ops, replace)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
+	}
+	block, err := yaml.Marshal(map[string][]Op{"ops": list})
+	if err != nil {
+		return nil, nil, err
 	}
 
 	if len(tree.Docs) > 0 {
 		if m, ok := tree.Docs[0].Body.(*ast.MappingNode); ok && m.IsFlowStyle {
-			return nil, errors.New("the project's top level is a flow mapping ({...}); write it as a block mapping to use edit plan")
+			return nil, nil, errors.New("the project's top level is a flow mapping ({...}); write it as a block mapping to use edit plan")
 		}
 	}
 	lines := strings.SplitAfter(string(src), "\n")
@@ -56,7 +63,33 @@ func AppendOps(src []byte, add []Op) ([]byte, error) {
 	if last < len(lines) {
 		rest = strings.Join(lines[last:], "")
 	}
-	return []byte(text + string(block) + rest), nil
+	return []byte(text + string(block) + rest), at, nil
+}
+
+// placeOps puts ops into list and returns the index of each.
+func placeOps(list, ops []Op, replace bool) ([]Op, []int, error) {
+	old := len(list)
+	at := make([]int, 0, len(ops))
+	for _, op := range ops {
+		i := -1
+		if replace && op.Op == OpLayerAdd && op.ID != "" {
+			i = slices.IndexFunc(list[:old], func(o Op) bool { return o.Op == OpLayerAdd && o.ID == op.ID })
+		}
+		switch {
+		case i < 0:
+			i = len(list)
+			list = append(list, op)
+		case slices.Contains(at, i):
+			return nil, nil, fmt.Errorf("--ops replaces the layer %q twice", op.ID)
+		default:
+			list[i] = op
+		}
+		at = append(at, i)
+	}
+	if replace && !slices.ContainsFunc(at, func(i int) bool { return i < old }) {
+		return nil, nil, errors.New("--replace needs a layer.add with the id of a layer that the project has; none of the ops has one")
+	}
+	return list, at, nil
 }
 
 func topEntries(body ast.Node) []*ast.MappingValueNode {

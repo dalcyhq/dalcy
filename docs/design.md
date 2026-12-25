@@ -298,7 +298,9 @@ a mask or a key.
 `check` reads the ops in order and stops at the first wrong one. `check --json` gives the project's `revision`, the
 SHA-256 of its bytes, and the ops as `steps`.
 
-`edit plan --base REVISION --ops FILE.json` adds the JSON array of ops to the end of `ops` and checks the result. The
+`edit plan --base REVISION --ops FILE.json` adds the JSON array of ops to the end of `ops` and checks the result. With
+`--replace`, a `layer.add` with the `id` of a layer in the project takes that layer's place in the list, and the other
+ops go to the end. A plan that would replace no layer is refused, and so is one that replaces a layer twice. The
 project is written as it was, except that `ops` is written out again; its top level must be a block mapping, and a
 project written as one `{...}` is refused. The plan lives in `.dalcy/plans/<ID>/` and its
 ID follows from the base and candidate bytes. The report gives both revisions and, for each new step, its frames and
@@ -353,7 +355,7 @@ and frames, and the frames of the program.
 | `dalcy detect <file>` | Sampled object detections and suggested empty ranges (local OpenVINO model) | JSON | 25 |
 | `dalcy captions` | SRT from the transcripts of the clips on the timeline | SRT | 8 |
 | `dalcy captions import <file>` | Check an `.srt` or `.vtt` file and write it as the project's SRT | text / JSON, exit 1 on a refused cue | 8 |
-| `dalcy edit plan --base REV --ops FILE` | Build an isolated candidate and report its steps | plan ID, revisions, resolved steps | 7 |
+| `dalcy edit plan --base REV --ops FILE [--replace]` | Build an isolated candidate and report its steps | plan ID, revisions, resolved steps | 7 |
 | `dalcy edit apply --plan PLAN` | Replace the matching base with the inspected candidate | revision and application status | 7 |
 | `dalcy deliver --render RECEIPT --out DIR` | Publish the selected full render and its replay bundle together | delivery paths and digests | 7 |
 | `dalcy replay BUNDLE --media-dir DIR --out DIR --json` | Rebuild a delivered cut in a fresh directory and compare it with the recorded result | stage and hash comparisons | 7 |
