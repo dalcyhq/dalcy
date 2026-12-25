@@ -42,7 +42,7 @@ var fieldSets = map[string][]string{
 	"chroma_key":     {"color", "similarity", "softness", "spill", "garbage"},
 	"luma_key":       {"luma", "tolerance", "softness", "garbage"},
 	"shape_mask":     append(slices.Clone(windowInvertFields), "matte"),
-	"matte":          {"file"},
+	"matte":          {"file", "source"},
 	"layer.matte":    {"file", "speed", "from"},
 	"stabilize":      {"smoothing", "zoom"},
 	"video_denoise":  {"method", "strength"},

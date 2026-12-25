@@ -350,6 +350,7 @@ func (a *app) detect(ctx context.Context, file string) int {
 	}
 	if matteFile != "" {
 		result["matte_file"] = matteFile
+		result["matte_source"] = strconv.FormatFloat(a.detectFrom, 'f', -1, 64) + "s" // `source` of a clip's own matte
 		result["matte_padding_fraction"] = a.detectMattePadding
 		result["matte_coverage"] = matteReport
 	}

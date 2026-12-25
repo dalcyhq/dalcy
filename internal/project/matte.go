@@ -24,7 +24,8 @@ const (
 )
 
 // Matte is a matte file: a video whose luma is the matte of a mask, from the first frame of the clip or layer, white where
-// the mask shows the picture. It is scaled to the clip's fitted picture.
+// the mask shows the picture. With Source it belongs to the frames of the clip's media file instead, and plays as the clip
+// plays them. It is scaled to the clip's fitted picture.
 type Matte struct {
 	// File is the matte file, relative to the project's directory unless absolute.
 	File string
@@ -33,16 +34,26 @@ type Matte struct {
 	// Packed is set for a file that is not YUV or gray, such as RGB, whose luma is worked out, not read from a plane.
 	Packed bool `json:",omitempty"`
 	// Retime plays a layer's matte at a constant speed, as the clip under the layer plays its source, or is nil. From is
-	// then the source frame of the clip, counted from its In, that frame 0 of the file belongs to.
+	// then the source frame of the clip, counted from its In, that frame 0 of the file belongs to. For a clip's matte with
+	// a Source, Retime is the clip's own.
 	Retime *Retime `json:",omitempty"`
 	From   int     `json:",omitempty"`
+	// Source is the frame of the clip's media file that frame 0 of the matte belongs to, or nil for a matte that starts
+	// with the clip. Skip is then how many frames of the matte lie before the clip's first one.
+	Source *int `json:",omitempty"`
+	Skip   int  `json:",omitempty"`
 }
 
 // ClipFrame is the clip frame at which a layer with a retimed matte starts: the first one that shows source frame From
 // or a later one.
-func (m *Matte) ClipFrame() int { return (m.From*m.Retime.Q + m.Retime.P - 1) / m.Retime.P }
+func (m *Matte) ClipFrame() int {
+	if m.From == 0 { // a speed ramp has no P, and only a clip's matte, whose From is 0, has one
+		return 0
+	}
+	return (m.From*m.Retime.Q + m.Retime.P - 1) / m.Retime.P
+}
 
-// matte reads `matte: {file}` of a clip mask, or `matte: {file, speed, from}` of a layer mask, for which pc is nil. The
+// matte reads `matte: {file, source}` of a clip mask, or `matte: {file, speed, from}` of a layer mask, for which pc is nil. The
 // file is checked against the limits above, its size, shape and frame count against the picture and range, and added to
 // the timeline's Files.
 func (r *resolver) matte(tl *Timeline, p fieldPath, raw any, pc *PlacedClip, length int) (*Matte, bool) {
@@ -80,7 +91,28 @@ func (r *resolver) matte(tl *Timeline, p fieldPath, raw any, pc *PlacedClip, len
 		}
 		m.From = at
 	}
-	if m.Retime == nil {
+	if v, set := fields["source"]; set {
+		text, _ := v.(string)
+		switch {
+		case pc.Kind != ClipMedia:
+			r.d.errorf(CodeInvalid, p.child("source"), "source is a time in a media file; a matte of an image or a color clip starts with the clip")
+			return nil, false
+		case pc.Smooth:
+			r.d.errorf(CodeInvalid, p.child("source"), "the pictures that `smooth` adds lie between two source frames, so no matte frame belongs to "+
+				"them; leave `source` out and make the matte from a render of the clip")
+			return nil, false
+		}
+		at, ok := r.frame(tl, p.child("source"), text, true)
+		if !ok {
+			return nil, false
+		}
+		m.Source, m.Skip, m.Retime = &at, pc.In-at, pc.Retime
+		need = pc.Out - pc.In
+		if rt := pc.Retime; rt != nil {
+			_, need = rt.SourceFrames(0, length)
+		}
+		need += m.Skip
+	} else if m.Retime == nil {
 		m.From = 0
 	} else {
 		start := m.ClipFrame()
@@ -142,6 +174,11 @@ func (r *resolver) matte(tl *Timeline, p fieldPath, raw any, pc *PlacedClip, len
 	switch {
 	case why != "":
 		r.d.errorf(CodeMediaFile, p.child("file"), "matte file %s %s", file, why)
+		return nil, false
+	case m.Source != nil && (m.Skip < 0 || frames < need):
+		r.d.errorf(CodeRange, p.child("file"), "matte file %s has the source frames %d to %d of %s at %d fps, and the clip shows %d to %d; "+
+			"take `in` and `out` within the matte, or make a matte of the range %s to %s and set `source` to its start",
+			file, *m.Source, *m.Source+frames, pc.Media, tl.FPS, pc.In, *m.Source+need, frameSeconds(pc.In, tl.FPS), frameSeconds(*m.Source+need, tl.FPS))
 		return nil, false
 	case frames < need:
 		if pc != nil {

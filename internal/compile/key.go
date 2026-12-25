@@ -47,7 +47,8 @@ func GarbageFilter(tl *project.Timeline, m *project.Mask, first int) string {
 
 // matteSource opens the matte file of m as an input of its own and writes the chain that makes its frames for the clip
 // frames [first, first+frames): the file is read from its first frame, so a cut or a part of a chunked render shows the
-// frames the whole render has. A matte with a speed is played as retimeHead plays a clip of that speed. The luma is
+// frames the whole render has. A matte with a speed is played as retimeHead plays a clip of that speed, and one that belongs
+// to source frames starts at the clip's first of them. The luma is
 // expanded from the range it is coded in to full range, so black is 0 and white 255, and inverted if m is. The result is
 // on pad name, in gray, at the file's own size; the caller scales it to a picture.
 func (g *graph) matteSource(m *project.Mask, name string, first, frames int) {
@@ -65,10 +66,10 @@ func (g *graph) matteSource(m *project.Mask, name string, first, frames int) {
 		luma += ",negate"
 	}
 	head := fmt.Sprintf("setpts=PTS-STARTPTS,fps=%d,trim=start_frame=%d:end_frame=%d,setpts=PTS-STARTPTS,",
-		g.tl.FPS, first, first+frames)
+		g.tl.FPS, m.Matte.Skip+first, m.Matte.Skip+first+frames)
 	if m.Matte.Retime != nil {
 		at := m.Matte.ClipFrame() + first
-		head = retimeFrames(m.Matte.Retime, -m.Matte.From, at, at+frames, g.tl.FPS)
+		head = retimeFrames(m.Matte.Retime, m.Matte.Skip-m.Matte.From, at, at+frames, g.tl.FPS)
 	}
 	g.chain("[%d:v:0]%ssetsar=1,%s[%s]", len(g.inputs)-1, head, luma, name)
 }
