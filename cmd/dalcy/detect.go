@@ -283,7 +283,10 @@ func (a *app) detect(ctx context.Context, file string) int {
 			if err != nil {
 				return a.fail(exitFFmpeg, "matte", err)
 			}
-			matteSamples = joinDetectionTracks(matteSamples, allSamples, cuts, trackGap, matteJoinSeconds)
+			matteSamples, err = joinDetectionTracks(ctx, matteSamples, allSamples, cuts, trackGap, matteJoinSeconds)
+			if err != nil {
+				return a.fail(exitFFmpeg, "cancelled", err)
+			}
 			matteGap = max(trackGap, matteJoinSeconds)
 		}
 		coverage, err := writeDetectionMatteWithin(ctx, tools, info.Video, matteSamples, a.detectFrom, a.detectTo, trackEvery,
@@ -372,7 +375,7 @@ func matteSamplingRule(peak, support float64) string {
 		rule += "."
 	}
 	if support > 0 {
-		rule += fmt.Sprintf(" A box is drawn only within %g seconds of a box of its track that reaches %g.", matteSupportSeconds, support)
+		rule += fmt.Sprintf(" A box is drawn only within %g seconds of a box of its track that reaches %g. A weaker stretch between two such parts of a track is covered too: always up to bridge_s, and up to join_s on the same conditions as between two tracks.", matteSupportSeconds, support)
 	}
 	return rule
 }
@@ -521,7 +524,7 @@ func reportedDetectionSamples(all []detectSample, from, every float64) []detectS
 // matteSupportedBoxes of its boxes reach a support above 0. Of that track only the boxes within the given seconds of one
 // of its boxes at or above support are kept. A dropped stretch no longer than bridge is kept after all, as the matte
 // would interpolate across it anyway. Each remaining run of kept boxes becomes a track of its own, so the matte does not
-// interpolate across a longer dropped stretch.
+// interpolate across a longer dropped stretch unless joinDetectionTracks joins the two sides.
 func confidentTrackSamples(samples []detectSample, peak, support, within, bridge float64) []detectSample {
 	type observation struct {
 		sample, object int
@@ -594,8 +597,10 @@ func confidentTrackSamples(samples []detectSample, peak, support, within, bridge
 // joinDetectionTracks gives the drawn boxes of two tracks one track when the second starts at most within seconds after
 // the first ends, near the same place and at a like size, so the matte moves the box from the one to the other. Tracks
 // are not joined across a cut, nor when all, the samples before any box was left out, shows the two apart: those are two
-// subjects. A track with a gap longer than bridge counts as two. Each track continues the nearest one that has ended.
-func joinDetectionTracks(drawn, all []detectSample, cuts []float64, bridge, within float64) []detectSample {
+// subjects. A track with a gap longer than bridge counts as two. Two stretches of one track that the track rules drew apart
+// are joined in the same way: a face that stays in place stays covered through a short weak stretch. Each track continues
+// the nearest one that has ended.
+func joinDetectionTracks(ctx context.Context, drawn, all []detectSample, cuts []float64, bridge, within float64) ([]detectSample, error) {
 	const maxCenterDistance, maxSizeRatio = 1.0, 1.6
 	type run struct {
 		id, source  int // the track in the result and in all
@@ -608,6 +613,9 @@ func joinDetectionTracks(drawn, all []detectSample, cuts []float64, bridge, with
 	current := make(map[int]int) // drawn track -> its latest run
 	joined := make([]detectSample, len(drawn))
 	for si, sample := range drawn {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		joined[si] = detectSample{At: sample.At, Objects: slices.Clone(sample.Objects)}
 		for oi, object := range sample.Objects {
 			index, ok := current[object.TrackID]
@@ -621,11 +629,17 @@ func joinDetectionTracks(drawn, all []detectSample, cuts []float64, bridge, with
 			joined[si].Objects[oi].TrackID = index
 		}
 	}
+	var open []int // the runs a later one can still continue; runs start in time order
 	for j, b := range runs {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		open = slices.DeleteFunc(open, func(i int) bool { return runs[i].continued || b.from-runs[i].to > within+1e-9 })
 		best, nearest := -1, maxCenterDistance
-		for i, a := range runs[:j] {
+		for _, i := range open {
+			a := runs[i]
 			distance := boxCenterDistance(a.last, b.first)
-			if a.continued || a.classID != b.classID || b.from <= a.to || b.from-a.to > within+1e-9 || distance > nearest ||
+			if a.classID != b.classID || b.from <= a.to || distance > nearest ||
 				boxSizeRatio(a.last, b.first) > maxSizeRatio ||
 				slices.ContainsFunc(cuts, func(cut float64) bool { return cut > a.to+1e-6 && cut <= b.from+1e-6 }) ||
 				tracksSeenApart(all, a.source, b.source, a.to-within, b.from+within) {
@@ -636,22 +650,31 @@ func joinDetectionTracks(drawn, all []detectSample, cuts []float64, bridge, with
 		if best >= 0 {
 			runs[best].continued, runs[j].id = true, runs[best].id
 		}
+		open = append(open, j)
 	}
 	for _, sample := range joined {
 		for oi := range sample.Objects {
 			sample.Objects[oi].TrackID = runs[sample.Objects[oi].TrackID].id
 		}
 	}
-	return joined
+	return joined, nil
 }
 
-// tracksSeenApart tells whether one sample of the given time shows two tracks at places that hardly overlap.
+// tracksSeenApart tells whether one sample between from and to, both included, shows two tracks at places that hardly
+// overlap.
 func tracksSeenApart(samples []detectSample, a, b int, from, to float64) bool {
 	const minIoU = 0.1
-	return a != b && slices.ContainsFunc(samples, func(sample detectSample) bool {
+	first, _ := slices.BinarySearchFunc(samples, from, func(sample detectSample, at float64) int { return cmp.Compare(sample.At, at) })
+	count, _ := slices.BinarySearchFunc(samples[first:], to, func(sample detectSample, at float64) int {
+		if sample.At <= at {
+			return -1
+		}
+		return 1
+	})
+	return a != b && slices.ContainsFunc(samples[first:first+count], func(sample detectSample) bool {
 		ai := slices.IndexFunc(sample.Objects, func(o detection) bool { return o.TrackID == a })
 		bi := slices.IndexFunc(sample.Objects, func(o detection) bool { return o.TrackID == b })
-		return sample.At >= from && sample.At <= to && ai >= 0 && bi >= 0 &&
+		return ai >= 0 && bi >= 0 &&
 			boxIoU(sample.Objects[ai].Box, sample.Objects[bi].Box) < minIoU
 	})
 }

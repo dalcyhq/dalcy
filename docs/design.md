@@ -1255,10 +1255,12 @@ returns whole sentences, not words, and each entry of the transcript is one sent
   foliage are drawn too. Two options leave such boxes out, and with either of them a short or weak detection of a real
   face can stay uncovered.
   `--matte-track-peak 0.8` draws a track only when one of its boxes reaches 0.8. `--matte-track-support 0.5` draws a box
-  only within half a second of a box of the same track that reaches 0.5; a cut shorter than the bridged gap is not
-  made. With both, a track with three boxes of 0.5 is drawn without reaching 0.8. Leave an option out, or pass 0, to
-  turn it off. The report still lists only the `--every` samples, with every box at or above `--confidence`, and the
-  tracks those samples show; `matte_coverage.sampling` gives the spacing, the frame count and the rules in use.
+  only within half a second of a box of the same track that reaches 0.5. A weak stretch shorter than the bridged gap is
+  drawn all the same. One of up to 1.05 seconds between two drawn stretches of a track is joined as two tracks are, so a
+  face that stays in place stays covered. With both options, a track with three boxes of 0.5 is drawn without reaching
+  0.8. Leave an option out, or pass 0, to turn it off. The report still lists only the `--every` samples, with every box
+  at or above `--confidence`, and the tracks those samples show; `matte_coverage.sampling` gives the spacing, the frame
+  count and the rules in use.
   The matte file writes a box only when it moves, so many still tracks over a long range stay within the limit of
   200000 box updates.
   For a variable-frame-rate source, Dalcy writes the matte on a constant-rate grid at the source's nominal frame rate.
