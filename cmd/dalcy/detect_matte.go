@@ -31,28 +31,35 @@ type trackObservation struct {
 }
 
 type matteCoverage struct {
-	Complete                    bool         `json:"complete"`
-	FrameCount                  int          `json:"frame_count"`
-	FrameRateNum                int          `json:"frame_rate_num"`
-	FrameRateDen                int          `json:"frame_rate_den"`
-	DurationSeconds             float64      `json:"duration_s"`
-	RasterDuration              float64      `json:"raster_duration_s"`
-	SourceVFR                   bool         `json:"source_variable_frame_rate"`
-	TimingNote                  string       `json:"timing_note,omitempty"`
-	CoveredFrames               int          `json:"frames_with_a_box"`
-	UncoveredRanges             []emptyRange `json:"uncovered_ranges"`
-	UncertainRanges             []emptyRange `json:"uncertain_ranges"`
-	Warning                     string       `json:"warning"`
-	TrackConfidenceGate         *float64     `json:"track_confidence_gate,omitempty"`
-	TrackConfidenceGateRule     string       `json:"track_confidence_gate_rule,omitempty"`
-	SampledDetectionsBeforeGate *int         `json:"sampled_detections_before_gate,omitempty"`
-	SampledDetectionsUsed       *int         `json:"sampled_detections_used,omitempty"`
+	Complete                    bool           `json:"complete"`
+	FrameCount                  int            `json:"frame_count"`
+	FrameRateNum                int            `json:"frame_rate_num"`
+	FrameRateDen                int            `json:"frame_rate_den"`
+	DurationSeconds             float64        `json:"duration_s"`
+	RasterDuration              float64        `json:"raster_duration_s"`
+	SourceVFR                   bool           `json:"source_variable_frame_rate"`
+	TimingNote                  string         `json:"timing_note,omitempty"`
+	CoveredFrames               int            `json:"frames_with_a_box"`
+	UncoveredRanges             []emptyRange   `json:"uncovered_ranges"`
+	UncertainRanges             []emptyRange   `json:"uncertain_ranges"`
+	Warning                     string         `json:"warning"`
+	TrackConfidenceGate         *float64       `json:"track_confidence_gate,omitempty"`
+	TrackConfidenceGateRule     string         `json:"track_confidence_gate_rule,omitempty"`
+	SampledDetectionsBeforeGate *int           `json:"sampled_detections_before_gate,omitempty"`
+	SampledDetectionsUsed       *int           `json:"sampled_detections_used,omitempty"`
+	Sampling                    *matteSampling `json:"sampling,omitempty"`
 }
 
 // writeDetectionMatte writes a grayscale box matte from the sampled tracks. It interpolates between nearby
 // observations of one track, keeps observed boxes on their nearest raster frame, and leaves other frames black.
 func writeDetectionMatte(ctx context.Context, tools *ffmpeg.Tools, video *ffmpeg.VideoStream, samples []detectSample,
 	from, to, every float64, output string, padding float64, work string) (*matteCoverage, error) {
+	return writeDetectionMatteWithin(ctx, tools, video, samples, from, to, every, detectionTrackGap(every), output, padding, work)
+}
+
+// writeDetectionMatteWithin is writeDetectionMatte with the longest gap it interpolates across given in seconds.
+func writeDetectionMatteWithin(ctx context.Context, tools *ffmpeg.Tools, video *ffmpeg.VideoStream, samples []detectSample,
+	from, to, every, maxBridge float64, output string, padding float64, work string) (*matteCoverage, error) {
 	if video == nil || video.RateNum <= 0 || video.RateDen <= 0 {
 		return nil, fmt.Errorf("a moving matte needs a video with a known nominal frame rate")
 	}
@@ -98,10 +105,6 @@ func writeDetectionMatte(ctx context.Context, tools *ffmpeg.Tools, video *ffmpeg
 		trackIDs = append(trackIDs, id)
 	}
 	sort.Ints(trackIDs)
-	commandCount := int64(frames) * int64(len(trackIDs)) * 4
-	if commandCount > maxMatteCommands {
-		return nil, fmt.Errorf("matte would need %d box updates; reduce the range or number of tracks (limit %d)", commandCount, maxMatteCommands)
-	}
 	if len(trackIDs) == 0 {
 		return nil, fmt.Errorf("no objects were detected, so no matte was written")
 	}
@@ -112,7 +115,9 @@ func writeDetectionMatte(ctx context.Context, tools *ffmpeg.Tools, video *ffmpeg
 	commandPath := commands.Name()
 	defer func() { _ = os.Remove(commandPath) }()
 	var body strings.Builder
-	maxBridge := detectionTrackGap(every)
+	// FFmpeg keeps a box where the last command put it, so only a change is written.
+	written := make(map[int][4]int, len(trackIDs))
+	commandCount := 0
 	coverage := &matteCoverage{FrameCount: frames, FrameRateNum: video.RateNum, FrameRateDen: video.RateDen,
 		DurationSeconds: duration, RasterDuration: float64(frames) * float64(video.RateDen) / float64(video.RateNum),
 		SourceVFR:       !video.ConstantRate,
@@ -161,9 +166,20 @@ func writeDetectionMatte(ctx context.Context, tools *ffmpeg.Tools, video *ffmpeg
 				x, y, w, h = boxPixels(box, padding, width, height)
 				covered = covered || w > 0 && h > 0
 			}
-			name := fmt.Sprintf("box%d", id)
-			fmt.Fprintf(&body, "%.9f drawbox@%s x %d; %.9f drawbox@%s y %d; %.9f drawbox@%s w %d; %.9f drawbox@%s h %d;\n",
-				t, name, x, t, name, y, t, name, w, t, name, h)
+			next := [4]int{x, y, w, h}
+			previous, known := written[id]
+			written[id] = next
+			for field, name := range [...]string{"x", "y", "w", "h"} {
+				if known && previous[field] == next[field] {
+					continue
+				}
+				commandCount++
+				fmt.Fprintf(&body, "%.9f drawbox@box%d %s %d;\n", t, id, name, next[field])
+			}
+		}
+		if commandCount > maxMatteCommands {
+			_ = commands.Close()
+			return nil, fmt.Errorf("matte would need more than %d box updates; reduce the range or number of tracks", maxMatteCommands)
 		}
 		if covered {
 			coverage.CoveredFrames++

@@ -87,6 +87,9 @@ func (a *app) detect(ctx context.Context, file string) int {
 	if !validDetectOptions(a.detectFrom, a.detectTo, a.detectEvery, a.detectMin, a.detectConfidence, a.detectFormat) || a.model == "" {
 		return a.fail(exitProject, "usage", fmt.Errorf("detect needs a model, a valid time range, positive --every, nonnegative --min, and confidence from 0 to 1"))
 	}
+	if !validMatteEvery(a.detectMatteEvery, a.detectEvery, a.detectMatteOutput != "") {
+		return a.fail(exitProject, "usage", fmt.Errorf("--matte-every requires --matte-out and must be positive and shorter than --every"))
+	}
 	if !validMatteTrackConfidenceGate(a.detectConfidence, a.detectMatteTrackConfidenceGate, a.detectMatteOutput != "") {
 		return a.fail(exitProject, "usage", fmt.Errorf("--matte-track-confidence-gate requires --matte-out and must exceed --confidence, up to 1"))
 	}
@@ -132,6 +135,18 @@ func (a *app) detect(ctx context.Context, file string) int {
 	images := make([]string, 0, count)
 	lastSeek := a.detectFrom
 	seekMatteEnd := a.detectMatteOutput != "" && knownDetectionClock(info.Video)
+	matteStep := matteSampleStep(a.detectFrom, a.detectTo, a.detectMatteEvery)
+	if matteStep > 0 {
+		// One decoding pass supplies every frame the detector reads, so no sample is sought on its own.
+		fine, fineImages, err := extractMatteFrames(ctx, tools, info.Video, abs, work, a.detectFrom, a.detectTo, matteStep, seekMatteEnd)
+		if err != nil {
+			if ctx.Err() != nil {
+				return a.fail(exitFFmpeg, "cancelled", ctx.Err())
+			}
+			return a.ffmpegFailed(err)
+		}
+		samples, images, count = fine, fineImages, 0
+	}
 	for i := 0; i < count; i++ {
 		if err := ctx.Err(); err != nil {
 			return a.fail(exitFFmpeg, "cancelled", err)
@@ -229,20 +244,47 @@ func (a *app) detect(ctx context.Context, file string) int {
 		}
 		samples[i].Objects = objects[i]
 	}
-	tracks := assignDetectionTracks(samples, a.detectEvery)
+	trackEvery, trackGap := a.detectEvery, detectionTrackGap(a.detectEvery)
+	if matteStep > 0 {
+		trackEvery, trackGap = matteStep, matteTrackGap(matteStep)
+	}
+	tracks := assignDetectionTracksWithin(samples, trackGap)
+	allSamples := samples
+	if matteStep > 0 {
+		samples = reportedDetectionSamples(allSamples, a.detectFrom, a.detectEvery)
+		// The report names only the tracks its samples show; the others were seen between them.
+		listed := make(map[int]struct{})
+		for _, sample := range samples {
+			for _, object := range sample.Objects {
+				listed[object.TrackID] = struct{}{}
+			}
+		}
+		tracks = slices.DeleteFunc(tracks, func(track detectionTrack) bool {
+			_, ok := listed[track.ID]
+			return !ok
+		})
+	}
 	var matteFile string
 	var matteReport *matteCoverage
 	if a.detectMatteOutput != "" {
-		matteSamples := gateDetectionSamplesForMatte(samples, a.detectEvery, a.detectMatteTrackConfidenceGate)
-		coverage, err := writeDetectionMatte(ctx, tools, info.Video, matteSamples, a.detectFrom, a.detectTo, a.detectEvery,
-			a.detectMatteOutput, a.detectMattePadding, work)
+		matteSamples := gateDetectionSamplesForMatte(allSamples, trackEvery, a.detectMatteTrackConfidenceGate)
+		if matteStep > 0 {
+			matteSamples = confidentTrackSamples(matteSamples, matteTrackPeakConfidence, matteSupportConfidence, matteSupportSeconds, trackGap)
+		}
+		coverage, err := writeDetectionMatteWithin(ctx, tools, info.Video, matteSamples, a.detectFrom, a.detectTo, trackEvery,
+			trackGap, a.detectMatteOutput, a.detectMattePadding, work)
 		if err != nil {
 			return a.fail(exitFFmpeg, "matte", err)
 		}
 		matteReport = coverage
+		if matteStep > 0 {
+			matteReport.Sampling = &matteSampling{EverySeconds: matteStep, Frames: len(allSamples),
+				BridgeSeconds: trackGap, TrackPeakConfidence: matteTrackPeakConfidence,
+				SupportConfidence: matteSupportConfidence, SupportSeconds: matteSupportSeconds, Rule: matteSamplingRule}
+		}
 		if a.detectMatteTrackConfidenceGate > 0 {
 			gate := a.detectMatteTrackConfidenceGate
-			before, after := countSampledDetections(samples), countSampledDetections(matteSamples)
+			before, after := countSampledDetections(allSamples), countSampledDetections(matteSamples)
 			matteReport.TrackConfidenceGate = &gate
 			matteReport.SampledDetectionsBeforeGate = &before
 			matteReport.SampledDetectionsUsed = &after
@@ -280,6 +322,198 @@ func (a *app) detect(ctx context.Context, file string) int {
 		result["matte_coverage"] = matteReport
 	}
 	return a.emit(result)
+}
+
+const (
+	// maxMatteSampleFrames is the most frames the detector reads for one matte; a longer range is read less often.
+	maxMatteSampleFrames = 3000
+	// A track is drawn only when one of its boxes reaches this confidence. Water, hands and foliage draw weak
+	// boxes for a few frames; a face seen for any length of time scores well at least once.
+	matteTrackPeakConfidence = 0.8
+	// Of a drawn track, a box is drawn only within matteSupportSeconds of one of the track's boxes at or above
+	// matteSupportConfidence. A track that starts on a face can drift onto a hand or the water with weak boxes.
+	matteSupportConfidence = 0.5
+	matteSupportSeconds    = 0.5
+	// matteBridgedSamples is how many missed frames in a row a track is carried across.
+	matteBridgedSamples = 5
+	matteSamplingRule   = "The matte is drawn from frames read at every_s, not only from the listed samples. A track is drawn when one of its boxes reaches track_peak_confidence, only within support_s of one of its boxes at or above support_confidence, and it is carried across at most bridge_s without a detection."
+)
+
+type matteSampling struct {
+	EverySeconds        float64 `json:"every_s"`
+	Frames              int     `json:"frames"`
+	BridgeSeconds       float64 `json:"bridge_s"`
+	TrackPeakConfidence float64 `json:"track_peak_confidence"`
+	SupportConfidence   float64 `json:"support_confidence"`
+	SupportSeconds      float64 `json:"support_s"`
+	Rule                string  `json:"rule"`
+}
+
+func validMatteEvery(matteEvery, every float64, hasMatte bool) bool {
+	if matteEvery == 0 {
+		return true
+	}
+	return hasMatte && !math.IsNaN(matteEvery) && !math.IsInf(matteEvery, 0) && matteEvery > 0 && matteEvery < every
+}
+
+// matteSampleStep is the spacing of the frames read for a matte, or 0 when only the samples are read.
+func matteSampleStep(from, to, matteEvery float64) float64 {
+	if matteEvery <= 0 {
+		return 0
+	}
+	return max(matteEvery, (to-from)/maxMatteSampleFrames)
+}
+
+func matteTrackGap(step float64) float64 {
+	return min(step*matteBridgedSamples+step/2, maxTrackGapSeconds)
+}
+
+// extractMatteFrames decodes the range once and keeps one frame per step, plus the last frame of the range when the
+// source clock is known. Every returned sample has an image; the times are relative to the first frame of the source.
+func extractMatteFrames(ctx context.Context, tools *ffmpeg.Tools, video *ffmpeg.VideoStream, file, work string,
+	from, to, step float64, seekEnd bool) ([]detectSample, []string, error) {
+	// The JPEGs are written at high quality: at FFmpeg's default the compression blurs a small face enough to lose it.
+	// The half-millisecond margins keep a frame whose timestamp was rounded when it was written as decimal seconds.
+	first, last := from+video.StartTime-0.0005, to+video.StartTime+0.0005
+	filter := fmt.Sprintf("select='gte(t\\,%.6f)*lte(t\\,%.6f)*(isnan(prev_selected_t)+gte(t-prev_selected_t\\,%.6f))',%s",
+		first, last, step-0.002, detectFrameFilter)
+	args := []string{"-hide_banner", "-loglevel", "info", "-nostdin", "-y", "-ss", strconv.FormatFloat(from, 'f', 6, 64),
+		"-t", strconv.FormatFloat(to-from+1, 'f', 6, 64), "-copyts", "-i", file, "-map", "0:v:0",
+		"-vf", filter, "-fps_mode", "passthrough", "-q:v", "2", "-start_number", "0", filepath.Join(work, "matte-%05d.jpg")}
+	log := filepath.Join(work, "ffmpeg-matte-frames.log")
+	// A range past the last frame selects nothing, and FFmpeg then fails to open the JPEG encoder.
+	if err := tools.Run(ctx, work, args, log, nil); err != nil && !emptyJPEGAtEOF(err) {
+		return nil, nil, err
+	}
+	data, err := os.ReadFile(log)
+	if err != nil {
+		return nil, nil, err
+	}
+	var samples []detectSample
+	var images []string
+	for index, match := range framePTS.FindAllSubmatch(data, -1) {
+		pts, err := strconv.ParseFloat(string(match[1]), 64)
+		if err != nil || math.IsNaN(pts) || math.IsInf(pts, 0) {
+			return nil, nil, fmt.Errorf("ffmpeg reported an invalid frame timestamp")
+		}
+		img := filepath.Join(work, fmt.Sprintf("matte-%05d.jpg", index))
+		if _, err := os.Stat(img); err != nil {
+			return nil, nil, fmt.Errorf("ffmpeg reported a frame it did not write: %w", err)
+		}
+		at := pts - video.StartTime
+		if at < from || at > to || (len(samples) > 0 && at <= samples[len(samples)-1].At) {
+			continue
+		}
+		samples = append(samples, detectSample{At: at, Objects: []detection{}})
+		images = append(images, img)
+	}
+	if !seekEnd {
+		return samples, images, nil
+	}
+	earlier := from
+	if len(samples) > 0 {
+		earlier = samples[len(samples)-1].At
+	}
+	img := filepath.Join(work, "matte-end.jpg")
+	end, found, err := extractMatteEndpoint(ctx, tools, video, file, work, img, filepath.Join(work, "ffmpeg-matte-end.log"), earlier, to)
+	if err != nil {
+		return nil, nil, err
+	}
+	if found && end >= from && end <= to && (len(samples) == 0 || end > samples[len(samples)-1].At) {
+		samples = append(samples, detectSample{At: end, Objects: []detection{}})
+		images = append(images, img)
+	}
+	return samples, images, nil
+}
+
+// reportedDetectionSamples keeps the frames nearest the --every grid, and the last frame, out of the frames read
+// for a matte, so the report stays the size the caller asked for.
+func reportedDetectionSamples(all []detectSample, from, every float64) []detectSample {
+	reported := make([]detectSample, 0, len(all))
+	next := from
+	for index, sample := range all {
+		if sample.At < next-1e-6 && index != len(all)-1 {
+			continue
+		}
+		reported = append(reported, sample)
+		for next <= sample.At+1e-6 {
+			next += every
+		}
+	}
+	return reported
+}
+
+// confidentTrackSamples keeps the boxes the matte draws. A track is kept when its best box reaches peak, and of that
+// track only the boxes within the given seconds of one of its boxes at or above support. A dropped stretch no longer
+// than bridge is kept after all, as the matte would interpolate across it anyway. Each remaining run of kept boxes
+// becomes a track of its own, so the matte does not interpolate across a longer dropped stretch.
+func confidentTrackSamples(samples []detectSample, peak, support, within, bridge float64) []detectSample {
+	type observation struct {
+		sample, object int
+	}
+	tracks := make(map[int][]observation)
+	nextID := 1
+	for sampleIndex, sample := range samples {
+		for objectIndex, object := range sample.Objects {
+			tracks[object.TrackID] = append(tracks[object.TrackID], observation{sample: sampleIndex, object: objectIndex})
+			nextID = max(nextID, object.TrackID+1)
+		}
+	}
+	filtered := make([]detectSample, len(samples))
+	for index, sample := range samples {
+		filtered[index] = detectSample{At: sample.At, Objects: make([]detection, 0, len(sample.Objects))}
+	}
+	ids := make([]int, 0, len(tracks))
+	for id := range tracks {
+		ids = append(ids, id)
+	}
+	slices.Sort(ids)
+	for _, id := range ids {
+		track := tracks[id]
+		best := 0.0
+		var strong []float64
+		for _, seen := range track {
+			confidence := samples[seen.sample].Objects[seen.object].Confidence
+			best = max(best, confidence)
+			if confidence >= support {
+				strong = append(strong, samples[seen.sample].At)
+			}
+		}
+		if best < peak {
+			continue
+		}
+		near := make([]bool, len(track))
+		lastNear := -1
+		for index, seen := range track {
+			at := samples[seen.sample].At
+			next, _ := slices.BinarySearch(strong, at)
+			near[index] = (next < len(strong) && strong[next]-at <= within+1e-9) || (next > 0 && at-strong[next-1] <= within+1e-9)
+			if !near[index] {
+				continue
+			}
+			if lastNear >= 0 && at-samples[track[lastNear].sample].At <= bridge+1e-9 {
+				for between := lastNear + 1; between < index; between++ {
+					near[between] = true
+				}
+			}
+			lastNear = index
+		}
+		runID, inRun := id, false
+		for index, seen := range track {
+			if !near[index] {
+				if inRun {
+					runID, inRun = nextID, false
+					nextID++
+				}
+				continue
+			}
+			inRun = true
+			object := samples[seen.sample].Objects[seen.object]
+			object.TrackID = runID
+			filtered[seen.sample].Objects = append(filtered[seen.sample].Objects, object)
+		}
+	}
+	return filtered
 }
 
 const matteTrackConfidenceGateRule = "A box is used when it meets the gate, or when its track met the gate on the immediately preceding sample. A gap over 1.5 sample intervals resets that evidence."
@@ -351,9 +585,13 @@ type trackCandidate struct {
 }
 
 func assignDetectionTracks(samples []detectSample, every float64) []detectionTrack {
+	return assignDetectionTracksWithin(samples, detectionTrackGap(every))
+}
+
+// assignDetectionTracksWithin continues a track across at most maxGap seconds without a detection.
+func assignDetectionTracksWithin(samples []detectSample, maxGap float64) []detectionTrack {
 	const minIoU = 0.02
 	const maxCenterDistance = 1.5
-	maxGap := detectionTrackGap(every)
 	active := make(map[int]*trackMatch)
 	allTracks := make(map[int]*trackMatch)
 	nextID := 1
@@ -717,45 +955,113 @@ const openVINOCode = `import json, sys
 import cv2
 import numpy as np
 from openvino import Core
+try:
+    from openvino import AsyncInferQueue
+except ImportError:
+    from openvino.runtime import AsyncInferQueue
 
 model_path, mode, threshold, classes_json, *images = sys.argv[1:]
 threshold = float(threshold)
 classes = json.loads(classes_json)
 class_by_id = {item["id"]: item["name"] for item in classes}
-compiled = Core().compile_model(Core().read_model(model_path), "CPU")
-shape = list(compiled.input(0).shape)
-height, width = int(shape[-2]), int(shape[-1])
-if height <= 0 or width <= 0:
-    raise ValueError("model input must have fixed image dimensions")
-all_objects = []
-for path in images:
+if mode not in ("coco6", "ssd7"):
+    raise ValueError("unsupported output format")
+core = Core()
+# Frames are read one after another and the model runs on several at once.
+config = {"PERFORMANCE_HINT": "THROUGHPUT"}
+
+class Pass:
+    def __init__(self, model):
+        self.net = core.compile_model(model, "CPU", config)
+        shape = list(self.net.input(0).shape)
+        self.height, self.width = int(shape[-2]), int(shape[-1])
+        if self.height <= 0 or self.width <= 0:
+            raise ValueError("model input must have fixed image dimensions")
+        self.rows = {}
+        self.queue = AsyncInferQueue(self.net)
+        self.queue.set_callback(self.keep)
+
+    def keep(self, request, index):
+        self.rows[index] = request.get_output_tensor(0).data.copy()
+
+    def start(self, index, image):
+        resized = cv2.resize(image, (self.width, self.height), interpolation=cv2.INTER_LINEAR)
+        if mode == "coco6":
+            tensor = cv2.cvtColor(resized, cv2.COLOR_BGR2RGB).astype(np.float32) / 255.0
+            tensor = tensor.transpose(2, 0, 1)[None, ...]
+        else:
+            tensor = resized.transpose(2, 0, 1)[None, ...]
+        self.queue.start_async({0: tensor}, index)
+
+    def found(self, index):
+        output = self.rows[index]
+        for row in output.reshape((-1, output.shape[-1])):
+            if mode == "coco6":
+                x1, y1, x2, y2, score, cls = map(float, row)
+                x1, x2, y1, y2 = x1 / self.width, x2 / self.width, y1 / self.height, y2 / self.height
+            else:
+                _, cls, score, x1, y1, x2, y2 = map(float, row)
+            cls = int(cls)
+            if score < threshold or cls not in class_by_id:
+                continue
+            box = [min(1.0, max(0.0, value)) for value in (x1, y1, x2, y2)]
+            if box[2] > box[0] and box[3] > box[1]:
+                yield cls, score, box
+
+own = Pass(core.read_model(model_path))
+
+# The model's own input shrinks a whole frame so far that a small face is only a few pixels and is missed. An ssd7
+# model also reads the frame at a larger input that keeps the frame's shape. That pass keeps only small boxes: the
+# model's own input finds the large ones, and a large box from the enlarged pass is usually not a face.
+LARGE_SIDE = 1024
+SMALL_BOX = 64  # pixels of the larger input
+large = {}
+
+def large_pass(frame_width, frame_height):
+    key = (frame_width, frame_height)
+    if key not in large:
+        large[key] = None
+        scale = min(1.0, LARGE_SIDE / max(frame_width, frame_height))
+        large_width = max(32, int(round(frame_width * scale / 32)) * 32)
+        large_height = max(32, int(round(frame_height * scale / 32)) * 32)
+        if mode == "ssd7" and large_width * large_height >= 2 * own.width * own.height:
+            try:
+                model = core.read_model(model_path)
+                model.reshape([1, 3, large_height, large_width])
+                large[key] = Pass(model)
+            except Exception:
+                pass  # the model has a fixed input: only its own size is read
+    return large[key]
+
+def overlap(a, b):
+    shared = max(0.0, min(a[2], b[2]) - max(a[0], b[0])) * max(0.0, min(a[3], b[3]) - max(a[1], b[1]))
+    return shared / ((a[2] - a[0]) * (a[3] - a[1]) + (b[2] - b[0]) * (b[3] - b[1]) - shared)
+
+extras = []
+for index, path in enumerate(images):
     image = cv2.imread(path, cv2.IMREAD_COLOR)
     if image is None:
         raise RuntimeError("cannot read a sampled frame")
-    if mode == "coco6":
-        resized = cv2.resize(image, (width, height), interpolation=cv2.INTER_LINEAR)
-        tensor = cv2.cvtColor(resized, cv2.COLOR_BGR2RGB).astype(np.float32) / 255.0
-        tensor = tensor.transpose(2, 0, 1)[None, ...]
-    elif mode == "ssd7":
-        resized = cv2.resize(image, (width, height), interpolation=cv2.INTER_LINEAR)
-        tensor = resized.transpose(2, 0, 1)[None, ...]
-    else:
-        raise ValueError("unsupported output format")
-    output = compiled([tensor])[compiled.output(0)]
-    rows = output.reshape((-1, output.shape[-1]))
+    own.start(index, image)
+    extra = large_pass(image.shape[1], image.shape[0])
+    if extra is not None:
+        extra.start(index, image)
+    extras.append(extra)
+own.queue.wait_all()
+for extra in large.values():
+    if extra is not None:
+        extra.queue.wait_all()
+
+all_objects = []
+for index, extra in enumerate(extras):
+    candidates = list(own.found(index))
+    if extra is not None:
+        candidates += [item for item in extra.found(index)
+            if (item[2][2] - item[2][0]) * extra.width <= SMALL_BOX and (item[2][3] - item[2][1]) * extra.height <= SMALL_BOX]
+        candidates.sort(key=lambda item: -item[1])
     found = []
-    for row in rows:
-        if mode == "coco6":
-            x1, y1, x2, y2, score, cls = map(float, row)
-        else:
-            _, cls, score, x1, y1, x2, y2 = map(float, row)
-            x1, x2, y1, y2 = x1 * width, x2 * width, y1 * height, y2 * height
-        cls = int(cls)
-        if score < threshold or cls not in class_by_id:
-            continue
-        box = [min(1.0, max(0.0, x1 / width)), min(1.0, max(0.0, y1 / height)),
-            min(1.0, max(0.0, x2 / width)), min(1.0, max(0.0, y2 / height))]
-        if box[2] <= box[0] or box[3] <= box[1]:
+    for cls, score, box in candidates:
+        if extra is not None and any(item["class_id"] == cls and overlap(item["box"], box) > 0.45 for item in found):
             continue
         if len(found) >= 100:
             raise ValueError("model returned more than 100 selected objects in one frame")

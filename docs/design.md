@@ -1219,7 +1219,7 @@ Four commands read one raw file and print JSON, before any project exists:
   `.dalcy/transcripts/`, keyed by the file, the model and the language, so a second run costs nothing. In Japanese the filter
 returns whole sentences, not words, and each entry of the transcript is one sentence.
 
-- `dalcy detect <file> --from T --to T [--every SECONDS] [--min SECONDS] --model MODEL.xml [--matte-out analysis/FILE.mkv]` samples frames and runs a
+- `dalcy detect <file> --from T --to T [--every SECONDS] [--min SECONDS] --model MODEL.xml [--matte-out analysis/FILE.mkv] [--matte-every SECONDS]` samples frames and runs a
   local OpenVINO model. `--from` and `--to` use seconds from the start of the video stream. The default
   `--classes person:0` selects the person class; `--classes person:0,car:2` selects
   more than one class. Class names are labels for the supplied model's numeric class ids. The `coco6` format expects
@@ -1228,6 +1228,11 @@ returns whole sentences, not words, and each entry of the transcript is one sent
   `[image_id,class_id,confidence,x1,y1,x2,y2]` with normalized boxes. The model can be replaced by another OpenVINO IR
   that follows one of these contracts. Set `DALCY_OPENVINO_PYTHON` when OpenVINO, NumPy and OpenCV are installed in a
   Python environment other than `python3`.
+  A whole frame shrunk to a small model input leaves a distant face only a few pixels wide, and the model misses it.
+  For an `ssd7` model whose input can be resized, Dalcy also runs the model at an input up to 1024 pixels wide in the
+  frame's own shape, and keeps from that pass only boxes up to 64 input pixels on a side. The model's own input finds
+  the larger objects; a large box from the enlarged pass is usually false. Where both passes find the same object, the
+  box with the higher confidence is kept. A model with a fixed input runs at its own size only.
   A compatible example is the `detr-resnet-50` export in Intel's
   [crowd-detection repository](https://huggingface.co/Intel/crowd-detection), using the
   [Apache-2.0 DETR weights](https://huggingface.co/facebook/detr-resnet-50). The same repository's YOLO26 variants
@@ -1239,6 +1244,17 @@ returns whole sentences, not words, and each entry of the transcript is one sent
   With `--matte-out`, Dalcy writes a grayscale FFV1 matte under `analysis/`. The matte expands each box by 25 percent
   by default, and `--matte-padding` changes that fraction from 0 to 1. It interpolates only between adjacent observed
   samples of the same track. A missing sample or a longer gap leaves that part black and is listed in `matte_coverage`.
+  With `--matte-every`, shorter than `--every`, Dalcy decodes the range once and reads a frame that often for the
+  matte, at most 3000 frames; a longer range is read less often. A subject that moves between two `--every` samples,
+  or that the detector misses on one of them, then stays covered. The tracks follow these frames and continue across
+  up to five missed frames in a row, within the two-second cap. The matte draws a track only when one of its boxes
+  reaches a confidence of 0.8: water, hands and foliage draw weak boxes for a few frames, and a face in view for some
+  time scores well at least once. Of such a track, it draws only the boxes within half a second of one that reaches
+  0.5, so a track that drifts off the face with weak boxes is cut there; a cut shorter than the bridged gap is not made. The report still lists only the `--every` samples, with every box at or above
+  `--confidence`, and the tracks those samples show; `matte_coverage.sampling` gives the spacing, the frame count and
+  these rules.
+  The matte file writes a box only when it moves, so many still tracks over a long range stay within the limit of
+  200000 box updates.
   For a variable-frame-rate source, Dalcy writes the matte on a constant-rate grid at the source's nominal frame rate.
   It places detections by decoded presentation timestamps relative to the first source frame, and the renderer resamples
   the matte by time. The JSON report names the rational matte rate, requested duration and raster duration; Dalcy refuses
