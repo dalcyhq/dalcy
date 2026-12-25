@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 
@@ -23,6 +24,7 @@ const (
 	maxMatteBytes       = int64(512 << 20)
 	defaultMattePadding = 0.25
 	maxMattePadding     = 1.0
+	matteCutTolerance   = 0.002 // how far from a matte frame, in frames, a cut still lies on it
 )
 
 type trackObservation struct {
@@ -142,18 +144,24 @@ func writeDetectionMatteWithin(ctx context.Context, tools *ffmpeg.Tools, video *
 		points := observations[id]
 		shot := matteShotOf(points, shotCuts, rate, duration, hold)
 		shots[id] = shot
-		held := func(start, end float64, missed bool) {
+		// A hold is uncertain when it is long or when a sample between after and before did not find the track.
+		held := func(start, end, after, before float64) {
+			missed := slices.ContainsFunc(samples, func(s detectSample) bool { return s.At-from > after && s.At-from < before })
 			if missed || end-start > uncertainThreshold {
 				coverage.UncertainRanges = append(coverage.UncertainRanges, emptyRange{From: from + start, To: from + end,
 					Reason: "a box was held up to a cut or to an end of the range across a missed detector sample; inspect this interval"})
 			}
 		}
 		if shot.holdsFirst {
-			held(shot.from, points[0].at, shot.from == 0 && points[0].at > samples[0].At-from+1e-6)
+			held(shot.from, points[0].at, shot.from-1e-6, points[0].at-1e-6)
 		}
 		if shot.holdsLast {
 			final := points[len(points)-1].at
-			held(final, shot.to, shot.end == math.MaxInt && final < last-from-1e-6)
+			before := shot.to - 1e-6 // the frame at a cut belongs to the next shot
+			if shot.end == math.MaxInt {
+				before = shot.to + 1e-6
+			}
+			held(final, shot.to, final+1e-6, before)
 		}
 		for i := 1; i < len(points); i++ {
 			gap := points[i].at - points[i-1].at
@@ -307,9 +315,9 @@ func validNormalizedBox(box [4]float64) bool {
 	return box[2] > box[0] && box[3] > box[1]
 }
 
-// matteShot is the shot a track lies in, bounded by the cuts next to it: its frames from first up to end, and the times of
-// the two cuts. Without a cut on one side, the shot goes on to that end of the matte. The first box is held back to from and
-// the last box up to to when that is near enough.
+// matteShot is the shot a track lies in, bounded by the cuts next to it: its frames from first up to end, with those it
+// shares with the shots next to it, and the times of the two cuts. Without a cut on one side, the shot goes on to that end of
+// the matte. The first box is held back to from and the last box up to to when that is near enough.
 type matteShot struct {
 	first, end            int
 	from, to              float64
@@ -317,14 +325,22 @@ type matteShot struct {
 }
 
 // matteShotOf finds the shot of a track that crosses no cut. The cuts are in time order.
+// A cut goes to the matte frame nearest to it, as observations do in matteBoxAt and frames do in a render. The first frame at
+// or after the cut would come late in a program more often, above all for a 23.976 fps source at 24 fps. A cut between two
+// matte frames can still show in a program one frame before or after the matte's, so the frames on both sides of it hold the
+// boxes of both shots.
 func matteShotOf(points []trackObservation, cuts []float64, rate, duration, hold float64) matteShot {
 	first, last := points[0].at, points[len(points)-1].at
 	shot := matteShot{end: math.MaxInt, to: duration, holdsFirst: first <= hold+1e-9, holdsLast: duration-last <= hold+1e-9}
 	for _, cut := range cuts {
+		frame, shared := int(math.Round(cut*rate)), 1
+		if math.Abs(cut*rate-float64(frame)) <= matteCutTolerance {
+			shared = 0
+		}
 		if cut <= first+1e-6 {
-			shot.first, shot.from, shot.holdsFirst = int(math.Round(cut*rate)), cut, first-cut <= hold+1e-9
+			shot.first, shot.from, shot.holdsFirst = frame-shared, cut, first-cut <= hold+1e-9
 		} else if cut > last+1e-6 {
-			shot.end, shot.to, shot.holdsLast = int(math.Round(cut*rate)), cut, cut-last <= hold+1e-9
+			shot.end, shot.to, shot.holdsLast = frame+shared, cut, cut-last <= hold+1e-9
 			break
 		}
 	}
