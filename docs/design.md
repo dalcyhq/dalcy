@@ -1247,7 +1247,10 @@ returns whole sentences, not words, and each entry of the transcript is one sent
   With `--matte-every`, shorter than `--every`, Dalcy decodes the range once and reads a frame that often for the
   matte, at most 3000 frames with the last frame of the range counted; a longer range is read less often. A subject
   that moves between two `--every` samples, or that the detector misses on one of them, then stays covered. The tracks
-  follow these frames and continue across up to five missed frames in a row, within the two-second cap. By default the
+  follow these frames and continue across up to five missed frames in a row, within the two-second cap. When a track
+  ends and another starts within 1.05 seconds near the same place and at a like size, the box moves from the one to the
+  other. It does not when FFmpeg's `scdet` finds a cut between them, or when a frame near the gap shows both tracks
+  apart, as two people. By default the
   matte draws every box at or above `--confidence`, so weak boxes on water, hands and foliage are drawn too. Two
   options leave such boxes out, and with either of them a short or weak detection of a real face can stay uncovered.
   `--matte-track-peak 0.8` draws a track only when one of its boxes reaches 0.8. `--matte-track-support 0.5` draws a box
