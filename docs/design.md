@@ -1264,7 +1264,8 @@ returns whole sentences, not words, and each entry of the transcript is one sent
   other. A box never moves across a cut that FFmpeg's `scdet` finds. The last box before the cut and the first one after it
   are held up to the cut when they are within the gap of five missed frames. The first and the last box of the range are
   held to its ends in the same way. `uncertain_ranges` names the time held across missed frames. The matte frame on
-  each side of the cut holds the boxes of both shots, as a render can show the cut one frame earlier or later. Two tracks
+  each side of the cut holds the boxes of both shots, as a render can show the cut one frame earlier or later.
+  `uncovered_ranges` still names a frame that only a box of the other shot lies on. Two tracks
   do not join when a frame near the gap shows them apart, as two people. The track seen last takes a box first, and never
   one more than twice or less than half the size of its last box. By default the matte draws every box at or above `--confidence`, so weak boxes on water, hands and
   foliage are drawn too. Two options leave such boxes out, and with either of them a short or weak detection of a real

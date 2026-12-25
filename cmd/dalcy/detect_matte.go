@@ -202,7 +202,7 @@ func writeDetectionMatteWithin(ctx context.Context, tools *ffmpeg.Tools, video *
 			box, ok := matteBoxAt(points, t, rate, duration, maxBridge)
 			shot, first, final := shots[id], points[0], points[len(points)-1]
 			switch {
-			case frame < shot.first || frame >= shot.end:
+			case frame < shot.first-1 || frame > shot.end: // one frame past each cut is shared with the next shot
 				ok = false
 			case ok:
 			case shot.holdsFirst && t < first.at, startsBetween && t < begin && first.at == begin:
@@ -213,7 +213,8 @@ func writeDetectionMatteWithin(ctx context.Context, tools *ffmpeg.Tools, video *
 			x, y, w, h := inactiveMatteBox(width, height)
 			if ok {
 				x, y, w, h = boxPixels(box, padding, width, height)
-				covered = covered || w > 0 && h > 0
+				// A box of the shot next door does not cover the face of this one.
+				covered = covered || w > 0 && h > 0 && frame >= shot.first && frame < shot.end
 			}
 			next := [4]int{x, y, w, h}
 			previous, known := written[id]
@@ -314,8 +315,8 @@ func validNormalizedBox(box [4]float64) bool {
 	return box[2] > box[0] && box[3] > box[1]
 }
 
-// matteShot is the shot a track lies in, bounded by the cuts next to it: its frames from first up to end, with those it
-// shares with the shots next to it, and the times of the two cuts. Without a cut on one side, the shot goes on to that end of
+// matteShot is the shot a track lies in, bounded by the cuts next to it: its own frames from first up to end, and the
+// times of the two cuts. Without a cut on one side, the shot goes on to that end of
 // the matte. The first box is held back to from and the last box up to to when that is near enough.
 type matteShot struct {
 	first, end            int
@@ -333,9 +334,9 @@ func matteShotOf(points []trackObservation, cuts []float64, rate, duration, hold
 	for _, cut := range cuts {
 		frame := int(math.Round(cut * rate))
 		if cut <= first+1e-6 {
-			shot.first, shot.from, shot.holdsFirst = frame-1, cut, first-cut <= hold+1e-9
+			shot.first, shot.from, shot.holdsFirst = frame, cut, first-cut <= hold+1e-9
 		} else if cut > last+1e-6 {
-			shot.end, shot.to, shot.holdsLast = frame+1, cut, cut-last <= hold+1e-9
+			shot.end, shot.to, shot.holdsLast = frame, cut, cut-last <= hold+1e-9
 			break
 		}
 	}
