@@ -989,7 +989,7 @@ func readFramePTSTicks(path string, video *ffmpeg.VideoStream, last bool, eligib
 	return pts, found, nil
 }
 
-const openVINOCode = `import json, sys
+const openVINOCode = `import json, sys, threading
 import cv2
 import numpy as np
 from openvino import Core
@@ -1007,8 +1007,6 @@ if mode not in ("coco6", "ssd7"):
 core = Core()
 # Frames are read one after another and the model runs on several at once.
 config = {"PERFORMANCE_HINT": "THROUGHPUT"}
-MAX_OBJECTS = 100
-TOO_MANY = "model returned more than 100 selected objects in one frame"
 
 class Pass:
     def __init__(self, model, small_only=False):
@@ -1018,13 +1016,12 @@ class Pass:
         if self.height <= 0 or self.width <= 0:
             raise ValueError("model input must have fixed image dimensions")
         self.small_only = small_only
-        self.found = {}
         self.queue = AsyncInferQueue(self.net)
         self.queue.set_callback(self.keep)
 
     # Each output is filtered when its request finishes, so only the requests in flight hold a whole output.
     def keep(self, request, index):
-        self.found[index] = self.select(request.get_output_tensor(0).data)
+        finish(index, self.select(request.get_output_tensor(0).data))
 
     def start(self, index, image):
         resized = cv2.resize(image, (self.width, self.height), interpolation=cv2.INTER_LINEAR)
@@ -1051,8 +1048,6 @@ class Pass:
                 continue
             if self.small_only and ((box[2] - box[0]) * self.width > SMALL_BOX or (box[3] - box[1]) * self.height > SMALL_BOX):
                 continue
-            if len(found) >= MAX_OBJECTS:
-                raise ValueError(TOO_MANY)
             found.append((cls, score, box))
         return found
 
@@ -1085,33 +1080,45 @@ def overlap(a, b):
     shared = max(0.0, min(a[2], b[2]) - max(a[0], b[0])) * max(0.0, min(a[3], b[3]) - max(a[1], b[1]))
     return shared / ((a[2] - a[0]) * (a[3] - a[1]) + (b[2] - b[0]) * (b[3] - b[1]) - shared)
 
-extras = []
+passes = {}    # frame index -> how many passes read it
+finished = {}  # frame index -> the boxes of each pass that has finished, until every pass has
+selected = {}  # frame index -> the objects to report
+lock = threading.Lock()
+
+# The passes of one frame are merged as soon as the last of them finishes, so waiting boxes stay few. The limit counts
+# the objects left after boxes on the same object are merged.
+def finish(index, boxes):
+    with lock:
+        finished.setdefault(index, []).append(boxes)
+        if len(finished[index]) < passes[index]:
+            return
+        merge = passes[index] > 1
+        candidates = [item for part in finished.pop(index) for item in part]
+    if merge:
+        candidates.sort(key=lambda item: -item[1])
+    found = []
+    for cls, score, box in candidates:
+        if merge and any(item["class_id"] == cls and overlap(item["box"], box) > 0.45 for item in found):
+            continue
+        if len(found) >= 100:
+            raise ValueError("model returned more than 100 selected objects in one frame")
+        found.append({"class": class_by_id[cls], "class_id": cls, "confidence": score, "box": box})
+    selected[index] = found
+
 for index, path in enumerate(images):
     image = cv2.imread(path, cv2.IMREAD_COLOR)
     if image is None:
         raise RuntimeError("cannot read a sampled frame")
-    own.start(index, image)
     extra = large_pass(image.shape[1], image.shape[0])
+    passes[index] = 1 if extra is None else 2
+    own.start(index, image)
     if extra is not None:
         extra.start(index, image)
-    extras.append(extra)
 own.queue.wait_all()
 for extra in large.values():
     if extra is not None:
         extra.queue.wait_all()
 
-all_objects = []
-for index, extra in enumerate(extras):
-    candidates = own.found[index]
-    if extra is not None:
-        candidates = sorted(candidates + extra.found[index], key=lambda item: -item[1])
-    found = []
-    for cls, score, box in candidates:
-        if extra is not None and any(item["class_id"] == cls and overlap(item["box"], box) > 0.45 for item in found):
-            continue
-        if len(found) >= MAX_OBJECTS:
-            raise ValueError(TOO_MANY)
-        found.append({"class": class_by_id[cls], "class_id": cls, "confidence": score, "box": box})
-    all_objects.append(found)
+all_objects = [selected[index] for index in range(len(images))]
 print(json.dumps(all_objects, separators=(",", ":")))
 `
