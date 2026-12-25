@@ -291,6 +291,7 @@ func (a *app) detect(ctx context.Context, file string) int {
 		}
 		matteGap := trackGap
 		var cuts []float64
+		hold := 0.0 // without the cuts nothing may be held, as a box could reach the next shot
 		if matteStep > 0 {
 			cuts, err = readMatteCuts(filepath.Join(work, matteFramesLog), info.Video.StartTime)
 			if err != nil {
@@ -300,10 +301,10 @@ func (a *app) detect(ctx context.Context, file string) int {
 			if err != nil {
 				return a.fail(exitFFmpeg, "cancelled", err)
 			}
-			matteGap = max(trackGap, matteJoinSeconds)
+			matteGap, hold = max(trackGap, matteJoinSeconds), trackGap
 		}
 		coverage, err := writeDetectionMatteWithin(ctx, tools, info.Video, matteSamples, a.detectFrom, a.detectTo, trackEvery,
-			matteGap, cuts, trackGap, a.detectMatteOutput, a.detectMattePadding, work)
+			matteGap, cuts, hold, a.detectMatteOutput, a.detectMattePadding, work)
 		if err != nil {
 			return a.fail(exitFFmpeg, "matte", err)
 		}

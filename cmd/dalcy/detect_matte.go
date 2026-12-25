@@ -58,7 +58,8 @@ func writeDetectionMatte(ctx context.Context, tools *ffmpeg.Tools, video *ffmpeg
 }
 
 // writeDetectionMatteWithin is writeDetectionMatte with the longest gap it interpolates across given in seconds. No track may go across
-// one of the cuts. A track is held up to the cuts next to it when it has a box within hold seconds of them.
+// one of the cuts. A track is held up to the cuts next to it, or to the ends of the range, when it has a box within hold seconds
+// of them.
 func writeDetectionMatteWithin(ctx context.Context, tools *ffmpeg.Tools, video *ffmpeg.VideoStream, samples []detectSample,
 	from, to, every, maxBridge float64, cuts []float64, hold float64, output string, padding float64, work string) (*matteCoverage, error) {
 	if video == nil || video.RateNum <= 0 || video.RateDen <= 0 {
@@ -139,19 +140,20 @@ func writeDetectionMatteWithin(ctx context.Context, tools *ffmpeg.Tools, video *
 	shots := make(map[int]matteShot, len(trackIDs))
 	for _, id := range trackIDs {
 		points := observations[id]
-		shot := matteShotOf(points, shotCuts, rate, hold)
+		shot := matteShotOf(points, shotCuts, rate, duration, hold)
 		shots[id] = shot
-		held := func(start, end float64) {
-			if end-start > uncertainThreshold {
+		held := func(start, end float64, missed bool) {
+			if missed || end-start > uncertainThreshold {
 				coverage.UncertainRanges = append(coverage.UncertainRanges, emptyRange{From: from + start, To: from + end,
-					Reason: "a box was held up to a cut across a missed detector sample; inspect this interval"})
+					Reason: "a box was held up to a cut or to an end of the range across a missed detector sample; inspect this interval"})
 			}
 		}
 		if shot.holdsFirst {
-			held(shot.from, points[0].at)
+			held(shot.from, points[0].at, shot.from == 0 && points[0].at > samples[0].At-from+1e-6)
 		}
 		if shot.holdsLast {
-			held(points[len(points)-1].at, shot.to)
+			final := points[len(points)-1].at
+			held(final, shot.to, shot.end == math.MaxInt && final < last-from-1e-6)
 		}
 		for i := 1; i < len(points); i++ {
 			gap := points[i].at - points[i-1].at
@@ -306,7 +308,8 @@ func validNormalizedBox(box [4]float64) bool {
 }
 
 // matteShot is the shot a track lies in, bounded by the cuts next to it: its frames from first up to end, and the times of
-// the two cuts. The first box is held back to the one cut and the last box up to the other when that is near enough.
+// the two cuts. Without a cut on one side, the shot goes on to that end of the matte. The first box is held back to from and
+// the last box up to to when that is near enough.
 type matteShot struct {
 	first, end            int
 	from, to              float64
@@ -314,9 +317,9 @@ type matteShot struct {
 }
 
 // matteShotOf finds the shot of a track that crosses no cut. The cuts are in time order.
-func matteShotOf(points []trackObservation, cuts []float64, rate, hold float64) matteShot {
-	shot := matteShot{end: math.MaxInt}
+func matteShotOf(points []trackObservation, cuts []float64, rate, duration, hold float64) matteShot {
 	first, last := points[0].at, points[len(points)-1].at
+	shot := matteShot{end: math.MaxInt, to: duration, holdsFirst: first <= hold+1e-9, holdsLast: duration-last <= hold+1e-9}
 	for _, cut := range cuts {
 		if cut <= first+1e-6 {
 			shot.first, shot.from, shot.holdsFirst = int(math.Round(cut*rate)), cut, first-cut <= hold+1e-9
