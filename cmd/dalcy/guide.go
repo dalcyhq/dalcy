@@ -266,7 +266,7 @@ func schemaText() (string, error) {
 		"matte belongs to: `matte: {file: face.mkv, source: 12.5s}`. `dalcy detect` reports it as `matte_source`. The matte then follows the "+
 		"source frames through a new `in` or `out`, a split and a `speed`, and dalcy refuses a clip that shows a source frame "+
 		"outside the matte. In a Matroska file whose first frame does not start at 0, times rounded to milliseconds can put the matte one "+
-		"source frame off, so make the matte cover one frame more at each end. Without `source`, a new `in`, a split or a `speed` shifts such a matte against the picture. The file must have the clip's shape "+
+		"source frame off, so make the mask a little larger around the face, with a higher `--matte-padding`. Without `source`, a new `in`, a split or a `speed` shifts such a matte against the picture. The file must have the clip's shape "+
 		"within %g%%, at least the frames that the clip shows, at most %d pixels a frame, %d bytes, and a clip of at most %d "+
 		"frames. A matte stands alone in its mask. "+
 		"A layer effect's mask takes a matte too, in the output picture, and frame 0 of the file is the layer's first frame. "+
