@@ -174,7 +174,7 @@ func writeDetectionMatteWithin(ctx context.Context, tools *ffmpeg.Tools, video *
 		}
 	}
 	// The frames after the last sample hold its boxes when it is the last frame before to.
-	holds := matteEndsAt(last, to, 1/rate)
+	holds := detectEndsAt(last, to, 1/rate)
 	// The first sample's boxes start the matte when from lies between two frames of the source.
 	begin := samples[0].At - from
 	startsBetween := begin < 1/rate

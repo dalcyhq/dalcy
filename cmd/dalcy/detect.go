@@ -27,7 +27,7 @@ var framePTSTicks = regexp.MustCompile(` pts:\s*(\S+)\s+pts_time:`)
 var errNoDetectionFrame = errors.New("ffmpeg did not report the selected frame timestamp")
 
 const detectFrameFilter = "scale=1280:720:force_original_aspect_ratio=decrease,showinfo"
-const matteSeekTimeout = 10 * time.Second
+const detectSeekTimeout = 10 * time.Second
 
 type detectionClass struct {
 	Name string `json:"name"`
@@ -137,16 +137,17 @@ func (a *app) detect(ctx context.Context, file string) int {
 	samples := make([]detectSample, 0, count)
 	images := make([]string, 0, count)
 	lastSeek := a.detectFrom
-	seekMatteEnd := a.detectMatteOutput != "" && knownDetectionClock(info.Video)
+	// The end of a clip is no frame, so a seek to it gives nothing. The last sample is the last frame before --to.
+	seekEnd := knownDetectionClock(info.Video)
 	end, frame := a.detectTo, 0.0
-	if a.detectMatteOutput != "" && info.Video.RateNum > 0 && info.Video.RateDen > 0 {
-		end = matteSampleEnd(a.detectFrom, a.detectTo)
+	if info.Video.RateNum > 0 && info.Video.RateDen > 0 {
+		end = detectSampleEnd(a.detectFrom, a.detectTo)
 		frame = float64(info.Video.RateDen) / float64(info.Video.RateNum)
 	}
 	matteStep := matteSampleStep(a.detectFrom, a.detectTo, a.detectMatteEvery)
 	if matteStep > 0 {
 		// One decoding pass supplies every frame the detector reads, so no sample is sought on its own.
-		fine, fineImages, err := extractMatteFrames(ctx, tools, info.Video, abs, work, a.detectFrom, a.detectTo, matteStep, seekMatteEnd)
+		fine, fineImages, err := extractMatteFrames(ctx, tools, info.Video, abs, work, a.detectFrom, a.detectTo, matteStep, seekEnd)
 		if err != nil {
 			if ctx.Err() != nil {
 				return a.fail(exitFFmpeg, "cancelled", ctx.Err())
@@ -162,16 +163,16 @@ func (a *app) detect(ctx context.Context, file string) int {
 		at, limit := min(a.detectFrom+float64(i)*a.detectEvery, a.detectTo), end
 		if i == count-1 {
 			limit = a.detectTo // The last sample is the frame at --to when no frame lies shortly before it.
-			if !seekMatteEnd {
-				// A seek gives the first frame at or after its time.
-				at = max(a.detectFrom, end-frame)
-			}
+		}
+		if !seekEnd {
+			// A seek gives the first frame at or after its time.
+			at = min(at, max(a.detectFrom, end-frame))
 		}
 		img := filepath.Join(work, fmt.Sprintf("frame-%03d.jpg", i))
 		log := filepath.Join(work, fmt.Sprintf("ffmpeg-%03d.log", i))
 		var pts float64
-		if i == count-1 && seekMatteEnd {
-			last, found, err := extractMatteLastSample(ctx, tools, info.Video, abs, work, img, log, lastSeek, end, a.detectTo)
+		if i == count-1 && seekEnd {
+			last, found, err := extractLastSample(ctx, tools, info.Video, abs, work, img, log, lastSeek, end, a.detectTo)
 			if err != nil {
 				if ctx.Err() != nil {
 					return a.fail(exitFFmpeg, "cancelled", ctx.Err())
@@ -190,8 +191,8 @@ func (a *app) detect(ctx context.Context, file string) int {
 			if runErr == nil {
 				frameTime, frameErr = readFramePTS(log)
 			}
-			if seekMatteEnd && (emptyJPEGAtEOF(runErr) || errors.Is(frameErr, errNoDetectionFrame)) {
-				empty, err := confirmEmptyMatteSeek(ctx, tools, info.Video, abs, work, img, log, at)
+			if seekEnd && (emptyJPEGAtEOF(runErr) || errors.Is(frameErr, errNoDetectionFrame)) {
+				empty, err := confirmEmptySeek(ctx, tools, info.Video, abs, work, img, log, at)
 				if err != nil {
 					if ctx.Err() != nil {
 						return a.fail(exitFFmpeg, "cancelled", ctx.Err())
@@ -429,15 +430,15 @@ func matteSampleStep(from, to, matteEvery float64) float64 {
 	return max(matteEvery, (to-from+0.001)/(0.98*(maxMatteSampleFrames-3)))
 }
 
-// matteSampleEnd is the time before which the detector looks for a matte. A frame at to is the first one after the range,
-// often of the next shot, and its box would pull the matte off the subject. The margin keeps that frame out when to or a
-// timestamp was rounded. The matte itself still has every frame of the range: the last ones hold the last sample's boxes.
-func matteSampleEnd(from, to float64) float64 {
+// detectSampleEnd is the time before which the detector looks. A frame at to is the first one after the range, often of
+// the next shot, and its box would pull a matte off the subject. The margin keeps that frame out when to or a timestamp
+// was rounded. The matte itself still has every frame of the range: the last ones hold the last sample's boxes.
+func detectSampleEnd(from, to float64) float64 {
 	return to - min(0.0005, (to-from)/2)
 }
 
-// matteEndsAt reports whether a sample is so near to, the end of the range, that no nominal frame lies between them.
-func matteEndsAt(at, to, frame float64) bool { return to-at <= 1.5*frame }
+// detectEndsAt reports whether a sample is so near to, the end of the range, that no nominal frame lies between them.
+func detectEndsAt(at, to, frame float64) bool { return to-at <= 1.5*frame }
 
 // matteStepMargin lets a frame whose timestamp was rounded still count as one step after the frame before it.
 func matteStepMargin(step float64) float64 {
@@ -476,7 +477,7 @@ func extractMatteFrames(ctx context.Context, tools *ffmpeg.Tools, video *ffmpeg.
 	// The JPEGs are written at high quality: at FFmpeg's default the compression blurs a small face enough to lose it.
 	// The half-millisecond margins keep a frame whose timestamp was rounded when it was written as decimal seconds.
 	first, last := from+video.StartTime-0.0005, to+video.StartTime+0.0005
-	end, frame, tail := matteSampleEnd(from, to), 0.0, ""
+	end, frame, tail := detectSampleEnd(from, to), 0.0, ""
 	if video.RateNum > 0 && video.RateDen > 0 {
 		frame = float64(video.RateDen) / float64(video.RateNum)
 	}
@@ -521,7 +522,7 @@ func extractMatteFrames(ctx context.Context, tools *ffmpeg.Tools, video *ffmpeg.
 	for inside > 0 && samples[inside-1].At > end {
 		inside--
 	}
-	if seekEnd || inside > 0 && matteEndsAt(samples[inside-1].At, to, frame) {
+	if seekEnd || inside > 0 && detectEndsAt(samples[inside-1].At, to, frame) {
 		samples, images = samples[:inside], images[:inside]
 	}
 	if !seekEnd {
@@ -532,7 +533,7 @@ func extractMatteFrames(ctx context.Context, tools *ffmpeg.Tools, video *ffmpeg.
 		earlier = samples[len(samples)-1].At
 	}
 	img := filepath.Join(work, "matte-end.jpg")
-	at, found, err := extractMatteLastSample(ctx, tools, video, file, work, img, filepath.Join(work, "ffmpeg-matte-end.log"), earlier, end, to)
+	at, found, err := extractLastSample(ctx, tools, video, file, work, img, filepath.Join(work, "ffmpeg-matte-end.log"), earlier, end, to)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -1032,7 +1033,7 @@ func emptyJPEGAtEOF(err error) bool {
 		strings.Contains(tail, "Non full-range YUV is non-standard")
 }
 
-func confirmEmptyMatteSeek(ctx context.Context, tools *ffmpeg.Tools, video *ffmpeg.VideoStream,
+func confirmEmptySeek(ctx context.Context, tools *ffmpeg.Tools, video *ffmpeg.VideoStream,
 	file, work, img, log string, at float64) (bool, error) {
 	if _, err := os.Stat(img); !os.IsNotExist(err) {
 		return false, nil
@@ -1040,7 +1041,7 @@ func confirmEmptyMatteSeek(ctx context.Context, tools *ffmpeg.Tools, video *ffmp
 	if _, found, err := readFramePTSTicks(log, video, false, nil); err != nil || found {
 		return false, err
 	}
-	scanCtx, cancel := context.WithTimeout(ctx, matteSeekTimeout)
+	scanCtx, cancel := context.WithTimeout(ctx, detectSeekTimeout)
 	defer cancel()
 	args := append([]string{"-xerror"}, detectFrameInput(file, at)...)
 	args = append(args, "-frames:v", "1", "-vf", "showinfo", "-f", "null", "-")
@@ -1051,23 +1052,23 @@ func confirmEmptyMatteSeek(ctx context.Context, tools *ffmpeg.Tools, video *ffmp
 	return !found, err
 }
 
-// extractMatteLastSample gives the last frame up to end. When that one is far from to, as in a source of variable frame
-// rate, the matte would lose the time between them, so the last frame up to to is taken instead.
-func extractMatteLastSample(ctx context.Context, tools *ffmpeg.Tools, video *ffmpeg.VideoStream,
+// extractLastSample gives the last frame up to end. When that one is far from to, as in a source of variable frame
+// rate, the scan would lose the time between them, so the last frame up to to is taken instead.
+func extractLastSample(ctx context.Context, tools *ffmpeg.Tools, video *ffmpeg.VideoStream,
 	file, work, img, log string, earlier, end, to float64) (float64, bool, error) {
-	at, found, err := extractMatteEndpoint(ctx, tools, video, file, work, img, log, earlier, end)
-	if err != nil || end >= to || found && matteEndsAt(at, to, float64(video.RateDen)/float64(max(video.RateNum, 1))) {
+	at, found, err := extractEndpoint(ctx, tools, video, file, work, img, log, earlier, end)
+	if err != nil || end >= to || found && detectEndsAt(at, to, float64(video.RateDen)/float64(max(video.RateNum, 1))) {
 		return at, found, err
 	}
-	return extractMatteEndpoint(ctx, tools, video, file, work, img, log, earlier, to)
+	return extractEndpoint(ctx, tools, video, file, work, img, log, earlier, to)
 }
 
-// extractMatteEndpoint finds an actual endpoint frame before asking FFmpeg to encode a JPEG.
-func extractMatteEndpoint(ctx context.Context, tools *ffmpeg.Tools, video *ffmpeg.VideoStream,
+// extractEndpoint finds an actual endpoint frame before asking FFmpeg to encode a JPEG.
+func extractEndpoint(ctx context.Context, tools *ffmpeg.Tools, video *ffmpeg.VideoStream,
 	file, work, img, log string, earlier, to float64) (float64, bool, error) {
 	end := math.Nextafter(to*float64(video.TickDen)/float64(video.TickNum), math.Inf(1))
 	if end >= math.MaxInt64 || float64(video.FirstPTS)+end >= math.MaxInt64 {
-		return 0, false, fmt.Errorf("matte endpoint is outside the timestamp range")
+		return 0, false, fmt.Errorf("the end of the range is outside the timestamp range")
 	}
 	endPTS := video.FirstPTS + int64(end) + 1
 	timeBase := fmt.Sprintf("settb=%d/%d,", video.TickNum, video.TickDen)
@@ -1076,14 +1077,14 @@ func extractMatteEndpoint(ctx context.Context, tools *ffmpeg.Tools, video *ffmpe
 		return float64(pts-video.FirstPTS) * float64(video.TickNum) / float64(video.TickDen)
 	}
 	eligible := func(pts int64) bool { return pts >= video.FirstPTS && relative(pts) <= to }
-	scanCtx, cancel := context.WithTimeout(ctx, matteSeekTimeout)
+	scanCtx, cancel := context.WithTimeout(ctx, detectSeekTimeout)
 	defer cancel()
-	for _, seek := range matteEndpointSeeks(video, earlier, to) {
+	for _, seek := range endpointSeeks(video, earlier, to) {
 		args := append([]string{"-xerror"}, detectFrameInput(file, seek)...)
 		args = append(args, "-vf", filter, "-fps_mode", "passthrough", "-f", "null", "-")
 		if err := tools.Run(scanCtx, work, args, log, nil); err != nil {
 			if scanCtx.Err() != nil {
-				return 0, false, fmt.Errorf("scan matte endpoint: %w", scanCtx.Err())
+				return 0, false, fmt.Errorf("scan the end of the range: %w", scanCtx.Err())
 			}
 			return 0, false, err
 		}
@@ -1107,14 +1108,14 @@ func extractMatteEndpoint(ctx context.Context, tools *ffmpeg.Tools, video *ffmpe
 			return 0, false, err
 		}
 		if !ok || got != pts {
-			return 0, false, fmt.Errorf("ffmpeg did not extract the observed matte endpoint")
+			return 0, false, fmt.Errorf("ffmpeg did not extract the observed last frame")
 		}
 		return at, true, nil
 	}
 	return 0, false, nil
 }
 
-func matteEndpointSeeks(video *ffmpeg.VideoStream, earlier, to float64) []float64 {
+func endpointSeeks(video *ffmpeg.VideoStream, earlier, to float64) []float64 {
 	earlier = max(earlier, to-maxTrackGapSeconds)
 	near := earlier
 	if video.RateNum > 0 && video.RateDen > 0 {

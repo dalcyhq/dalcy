@@ -1272,7 +1272,8 @@ returns whole sentences, not words, and each entry of the transcript is one sent
   With `--matte-out`, Dalcy writes a grayscale FFV1 matte under `analysis/`. The matte expands each box by 25 percent
   by default, and `--matte-padding` changes that fraction from 0 to 1. It interpolates only between adjacent observed
   samples of the same track. A missing sample or a longer gap leaves that part black and is listed in `matte_coverage`.
-  The detector does not look at the frame at `--to`, so a range may end where the next shot starts. The matte's frames
+  With or without a matte, the last sample is the last frame before `--to`. The detector does not look at the frame at
+  `--to`, so a range may end where the next shot starts, or at the end of the video. The matte's frames
   after the last sample hold its boxes. When `--from` lies between two source frames, the first sample's boxes start the
   matte. When a source has no frame shortly before `--to`, the frame at `--to` is used. `matte_source` is the start of the range,
   written for the `source` of a clip's own [matte](#matte-files).
