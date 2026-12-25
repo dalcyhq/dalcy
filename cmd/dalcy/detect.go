@@ -138,10 +138,14 @@ func (a *app) detect(ctx context.Context, file string) int {
 	images := make([]string, 0, count)
 	lastSeek := a.detectFrom
 	seekMatteEnd := a.detectMatteOutput != "" && knownDetectionClock(info.Video)
+	end := a.detectTo
+	if a.detectMatteOutput != "" {
+		end = matteEnd(a.detectFrom, a.detectTo)
+	}
 	matteStep := matteSampleStep(a.detectFrom, a.detectTo, a.detectMatteEvery)
 	if matteStep > 0 {
 		// One decoding pass supplies every frame the detector reads, so no sample is sought on its own.
-		fine, fineImages, err := extractMatteFrames(ctx, tools, info.Video, abs, work, a.detectFrom, a.detectTo, matteStep, seekMatteEnd)
+		fine, fineImages, err := extractMatteFrames(ctx, tools, info.Video, abs, work, a.detectFrom, end, matteStep, seekMatteEnd)
 		if err != nil {
 			if ctx.Err() != nil {
 				return a.fail(exitFFmpeg, "cancelled", ctx.Err())
@@ -154,12 +158,16 @@ func (a *app) detect(ctx context.Context, file string) int {
 		if err := ctx.Err(); err != nil {
 			return a.fail(exitFFmpeg, "cancelled", err)
 		}
-		at := min(a.detectFrom+float64(i)*a.detectEvery, a.detectTo)
+		at := min(a.detectFrom+float64(i)*a.detectEvery, end)
+		if i == count-1 && a.detectMatteOutput != "" && info.Video.RateNum > 0 && info.Video.RateDen > 0 {
+			// A seek gives the first frame at or after its time. One frame earlier is the last frame the matte has.
+			at = max(a.detectFrom, end-float64(info.Video.RateDen)/float64(info.Video.RateNum))
+		}
 		img := filepath.Join(work, fmt.Sprintf("frame-%03d.jpg", i))
 		log := filepath.Join(work, fmt.Sprintf("ffmpeg-%03d.log", i))
 		var pts float64
 		if i == count-1 && seekMatteEnd {
-			end, found, err := extractMatteEndpoint(ctx, tools, info.Video, abs, work, img, log, lastSeek, a.detectTo)
+			last, found, err := extractMatteEndpoint(ctx, tools, info.Video, abs, work, img, log, lastSeek, end)
 			if err != nil {
 				if ctx.Err() != nil {
 					return a.fail(exitFFmpeg, "cancelled", ctx.Err())
@@ -169,7 +177,7 @@ func (a *app) detect(ctx context.Context, file string) int {
 			if !found {
 				continue
 			}
-			pts = end
+			pts = last
 		} else {
 			args := append(detectFrameInput(abs, at), "-frames:v", "1", "-vf", detectFrameFilter, "-update", "1", img)
 			runErr := tools.Run(ctx, work, args, log, nil)
@@ -202,7 +210,7 @@ func (a *app) detect(ctx context.Context, file string) int {
 			}
 			pts = frameTime - info.Video.StartTime
 		}
-		if pts < a.detectFrom || pts > a.detectTo || (len(samples) > 0 && pts <= samples[len(samples)-1].At) {
+		if pts < a.detectFrom || pts > end || (len(samples) > 0 && pts <= samples[len(samples)-1].At) {
 			continue
 		}
 		images = append(images, img)
@@ -412,6 +420,13 @@ func matteSampleStep(from, to, matteEvery float64) float64 {
 	// The selector's margins widen the range by a millisecond and shorten the step by at most 2%. Three
 	// frames are kept free: the first of the range, its last frame, which is read on its own, and one for rounding.
 	return max(matteEvery, (to-from+0.001)/(0.98*(maxMatteSampleFrames-3)))
+}
+
+// matteEnd is the time before which a matte of the range reads and draws its frames. A frame at to is the first one
+// after the range, often of the next shot, and its box would pull the matte off the subject. The half millisecond keeps
+// that frame out when to or its timestamp was rounded.
+func matteEnd(from, to float64) float64 {
+	return to - min(0.0005, (to-from)/2)
 }
 
 // matteStepMargin lets a frame whose timestamp was rounded still count as one step after the frame before it.

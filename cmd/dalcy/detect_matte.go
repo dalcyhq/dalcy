@@ -74,7 +74,7 @@ func writeDetectionMatteWithin(ctx context.Context, tools *ffmpeg.Tools, video *
 		return nil, fmt.Errorf("matte duration must be positive")
 	}
 	rate := float64(video.RateNum) / float64(video.RateDen)
-	framesFloat := math.Ceil(duration * rate)
+	framesFloat := math.Ceil((matteEnd(from, to) - from) * rate)
 	if framesFloat < 1 || framesFloat > maxMatteFrames {
 		return nil, fmt.Errorf("matte range needs more than %d frames; shorten the range", maxMatteFrames)
 	}
