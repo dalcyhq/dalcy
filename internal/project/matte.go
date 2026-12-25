@@ -5,6 +5,7 @@ import (
 	"math"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/dalcyhq/dalcy/internal/ffmpeg"
@@ -54,6 +55,9 @@ type MatteSource struct {
 	Mul, Div         int64
 	Offset           float64
 	TickNum, TickDen int64
+	// frames is how many frames the matte has at its own rate, and last the media file's last frame, or -1 when the frames
+	// are not counted in the media file's own.
+	frames, last int
 }
 
 // matteSource places a matte whose frame 0 is at seconds in the media file.
@@ -68,12 +72,47 @@ func matteSource(media, matte *ffmpeg.VideoStream, seconds float64) *MatteSource
 		rate = matte
 	}
 	s.Mul, s.Div = int64(rate.RateDen)*s.TickDen, int64(rate.RateNum)*s.TickNum
+	s.frames, s.last = nativeFrames(matte), -1
 	if rate == media {
+		s.last = nativeFrames(media) - 1
 		s.First = int(math.Round(seconds * media.FrameRate())) // the nearest frame, as a start can lie between two
 	} else {
 		s.Offset = seconds * float64(s.TickDen) / float64(s.TickNum)
 	}
 	return s
+}
+
+// nativeFrames is how many frames v has at its own rate, or 0 when that is not known.
+func nativeFrames(v *ffmpeg.VideoStream) int {
+	if v.Frames > 0 {
+		return v.Frames
+	}
+	return int(math.Round(v.Seconds() * v.FrameRate()))
+}
+
+// shown is the frame, on the grid that First counts on, that frame n of the program's rate shows. It follows the `fps`
+// filter: each frame goes to the program frame nearest to its timestamp, and a program frame shows the last one that has
+// come by then.
+func (s *MatteSource) shown(n, fps int) int {
+	slot := func(k int) int {
+		ts := math.Round(float64(k)*float64(s.Mul)/float64(s.Div) + s.Offset)
+		return int(math.Floor(ts*float64(s.TickNum)*float64(fps)/float64(s.TickDen) + 0.5))
+	}
+	seconds := (float64(n)+0.5)/float64(fps) - s.Offset*float64(s.TickNum)/float64(s.TickDen)
+	k := int(math.Floor(seconds*float64(s.Div)*float64(s.TickDen)/float64(s.Mul)/float64(s.TickNum))) + 2
+	for slot(k) > n {
+		k--
+	}
+	if s.last >= 0 {
+		k = min(k, s.last) // the picture holds its last frame
+	}
+	return k
+}
+
+// seconds is the time in the media file at which frame k of that grid starts.
+func (s *MatteSource) seconds(k int) string {
+	at := (float64(k)*float64(s.Mul)/float64(s.Div) + s.Offset) * float64(s.TickNum) / float64(s.TickDen)
+	return strconv.FormatFloat(math.Round(max(at, 0)*1e6)/1e6, 'f', -1, 64) + "s"
 }
 
 // ClipFrame is the clip frame at which a layer with a retimed matte starts: the first one that shows source frame From
@@ -123,7 +162,7 @@ func (r *resolver) matte(tl *Timeline, p fieldPath, raw any, pc *PlacedClip, len
 		}
 		m.From = at
 	}
-	source, start := 0, 0.0 // the time of the matte's frame 0 in the clip's file, in frames and in seconds
+	start, end := 0.0, 0 // with source, the seconds in the clip's file of the matte's frame 0, and the clip's end there in frames
 	if v, set := fields["source"]; set {
 		text, _ := v.(string)
 		switch {
@@ -135,19 +174,18 @@ func (r *resolver) matte(tl *Timeline, p fieldPath, raw any, pc *PlacedClip, len
 				"them; leave `source` out and make the matte from a render of the clip")
 			return nil, false
 		}
-		at, ok := r.frame(tl, p.child("source"), text, true)
+		t, at, ok := r.time(tl, p.child("source"), text, true)
 		if !ok {
 			return nil, false
 		}
-		t, _ := ParseTime(text) // r.frame has read it
-		source = at
 		start, _ = t.Seconds(tl.FPS)
 		m.Source, m.In, m.Retime = &MatteSource{}, pc.In, pc.Retime
 		need = pc.Out - pc.In
 		if rt := pc.Retime; rt != nil {
 			_, need = rt.SourceFrames(0, length)
 		}
-		need += pc.In - source
+		end = pc.In + need
+		need = end - at
 	} else if m.Retime == nil {
 		m.From = 0
 	} else {
@@ -207,20 +245,22 @@ func (r *resolver) matte(tl *Timeline, p fieldPath, raw any, pc *PlacedClip, len
 		return nil, false
 	}
 	rng, packed, frames, why := matteFormat(v, tl.FPS)
+	var from, to int // the source frames that the clip shows
 	if m.Source != nil && why == "" {
 		m.Source = matteSource(pc.Info.Video, v, start)
-		frames = max(frames, int(math.Round((start+v.Seconds())*float64(tl.FPS)))-source)
+		from, to = m.Source.shown(pc.In, tl.FPS), m.Source.shown(end-1, tl.FPS)+1
 	}
 	switch {
 	case why != "":
 		r.d.errorf(CodeMediaFile, p.child("file"), "matte file %s %s", file, why)
 		return nil, false
-	case m.Source != nil && (pc.In < source || frames < need):
-		r.d.errorf(CodeRange, p.child("file"), "matte file %s has the source frames %d to %d of %s at %d fps, and the clip shows %d to %d; "+
+	case m.Source != nil && (from < m.Source.First || to > m.Source.First+m.Source.frames):
+		s := m.Source
+		r.d.errorf(CodeRange, p.child("file"), "matte file %s covers %s to %s of %s, and the clip shows the source frames of %s to %s; "+
 			"take `in` and `out` within the matte, or make a matte of the range %s to %s and set `source` to its start",
-			file, source, source+frames, pc.Media, tl.FPS, pc.In, source+need, frameSeconds(pc.In, tl.FPS), frameSeconds(source+need, tl.FPS))
+			file, s.seconds(s.First), s.seconds(s.First+s.frames), pc.Media, s.seconds(from), s.seconds(to), s.seconds(from), s.seconds(to))
 		return nil, false
-	case frames < need:
+	case m.Source == nil && frames < need:
 		if pc != nil {
 			r.d.errorf(CodeRange, p.child("file"), "matte file %s has %d frames at %d fps; the clip needs %d",
 				file, frames, tl.FPS, need)
