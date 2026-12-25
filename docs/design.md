@@ -1219,7 +1219,7 @@ Four commands read one raw file and print JSON, before any project exists:
   `.dalcy/transcripts/`, keyed by the file, the model and the language, so a second run costs nothing. In Japanese the filter
 returns whole sentences, not words, and each entry of the transcript is one sentence.
 
-- `dalcy detect <file> --from T --to T [--every SECONDS] [--min SECONDS] --model MODEL.xml [--matte-out analysis/FILE.mkv] [--matte-every SECONDS]` samples frames and runs a
+- `dalcy detect <file> --from T --to T [--every SECONDS] [--min SECONDS] --model MODEL.xml [--matte-out analysis/FILE.mkv] [--matte-every SECONDS] [--matte-track-peak SCORE] [--matte-track-support SCORE]` samples frames and runs a
   local OpenVINO model. `--from` and `--to` use seconds from the start of the video stream. The default
   `--classes person:0` selects the person class; `--classes person:0,car:2` selects
   more than one class. Class names are labels for the supplied model's numeric class ids. The `coco6` format expects
@@ -1245,14 +1245,16 @@ returns whole sentences, not words, and each entry of the transcript is one sent
   by default, and `--matte-padding` changes that fraction from 0 to 1. It interpolates only between adjacent observed
   samples of the same track. A missing sample or a longer gap leaves that part black and is listed in `matte_coverage`.
   With `--matte-every`, shorter than `--every`, Dalcy decodes the range once and reads a frame that often for the
-  matte, at most 3000 frames; a longer range is read less often. A subject that moves between two `--every` samples,
-  or that the detector misses on one of them, then stays covered. The tracks follow these frames and continue across
-  up to five missed frames in a row, within the two-second cap. The matte draws a track only when one of its boxes
-  reaches a confidence of 0.8: water, hands and foliage draw weak boxes for a few frames, and a face in view for some
-  time scores well at least once. Of such a track, it draws only the boxes within half a second of one that reaches
-  0.5, so a track that drifts off the face with weak boxes is cut there; a cut shorter than the bridged gap is not made. The report still lists only the `--every` samples, with every box at or above
-  `--confidence`, and the tracks those samples show; `matte_coverage.sampling` gives the spacing, the frame count and
-  these rules.
+  matte, at most 3000 frames with the last frame of the range counted; a longer range is read less often. A subject
+  that moves between two `--every` samples, or that the detector misses on one of them, then stays covered. The tracks
+  follow these frames and continue across up to five missed frames in a row, within the two-second cap. By default the
+  matte draws every box at or above `--confidence`, so weak boxes on water, hands and foliage are drawn too. Two
+  options leave such boxes out, and with either of them a short or weak detection of a real face can stay uncovered.
+  `--matte-track-peak 0.8` draws a track only when one of its boxes reaches 0.8. `--matte-track-support 0.5` draws a box
+  only within half a second of a box of the same track that reaches 0.5; a cut shorter than the bridged gap is not
+  made. With both, a track with five boxes of 0.5 is drawn without reaching 0.8. Leave an option out, or pass 0, to
+  turn it off. The report still lists only the `--every` samples, with every box at or above `--confidence`, and the
+  tracks those samples show; `matte_coverage.sampling` gives the spacing, the frame count and the rules in use.
   The matte file writes a box only when it moves, so many still tracks over a long range stay within the limit of
   200000 box updates.
   For a variable-frame-rate source, Dalcy writes the matte on a constant-rate grid at the source's nominal frame rate.

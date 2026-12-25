@@ -90,6 +90,9 @@ func (a *app) detect(ctx context.Context, file string) int {
 	if !validMatteEvery(a.detectMatteEvery, a.detectEvery, a.detectMatteOutput != "") {
 		return a.fail(exitProject, "usage", fmt.Errorf("--matte-every requires --matte-out and must be positive and shorter than --every"))
 	}
+	if !validMatteTrackRules(a.detectMatteTrackPeak, a.detectMatteTrackSupport, a.detectMatteEvery > 0) {
+		return a.fail(exitProject, "usage", fmt.Errorf("--matte-track-peak and --matte-track-support require --matte-every and must be from 0 to 1, with the support no higher than the peak"))
+	}
 	if !validMatteTrackConfidenceGate(a.detectConfidence, a.detectMatteTrackConfidenceGate, a.detectMatteOutput != "") {
 		return a.fail(exitProject, "usage", fmt.Errorf("--matte-track-confidence-gate requires --matte-out and must exceed --confidence, up to 1"))
 	}
@@ -268,8 +271,11 @@ func (a *app) detect(ctx context.Context, file string) int {
 	var matteReport *matteCoverage
 	if a.detectMatteOutput != "" {
 		matteSamples := gateDetectionSamplesForMatte(allSamples, trackEvery, a.detectMatteTrackConfidenceGate)
-		if matteStep > 0 {
-			matteSamples = confidentTrackSamples(matteSamples, matteTrackPeakConfidence, matteSupportConfidence, matteSupportSeconds, trackGap)
+		if a.detectMatteTrackPeak > 0 || a.detectMatteTrackSupport > 0 {
+			matteSamples = confidentTrackSamples(matteSamples, a.detectMatteTrackPeak, a.detectMatteTrackSupport, matteSupportSeconds, trackGap)
+			if countSampledDetections(matteSamples) == 0 && countSampledDetections(allSamples) > 0 {
+				return a.fail(exitFFmpeg, "matte", fmt.Errorf("no matte was written: --matte-track-peak and --matte-track-support left out every detected box; leave out both options to draw them"))
+			}
 		}
 		coverage, err := writeDetectionMatteWithin(ctx, tools, info.Video, matteSamples, a.detectFrom, a.detectTo, trackEvery,
 			trackGap, a.detectMatteOutput, a.detectMattePadding, work)
@@ -279,8 +285,8 @@ func (a *app) detect(ctx context.Context, file string) int {
 		matteReport = coverage
 		if matteStep > 0 {
 			matteReport.Sampling = &matteSampling{EverySeconds: matteStep, Frames: len(allSamples),
-				BridgeSeconds: trackGap, TrackPeakConfidence: matteTrackPeakConfidence,
-				SupportConfidence: matteSupportConfidence, SupportSeconds: matteSupportSeconds, Rule: matteSamplingRule}
+				BridgeSeconds: trackGap, TrackPeakConfidence: a.detectMatteTrackPeak,
+				SupportConfidence: a.detectMatteTrackSupport, Rule: matteSamplingRule(a.detectMatteTrackPeak, a.detectMatteTrackSupport)}
 		}
 		if a.detectMatteTrackConfidenceGate > 0 {
 			gate := a.detectMatteTrackConfidenceGate
@@ -327,25 +333,41 @@ func (a *app) detect(ctx context.Context, file string) int {
 const (
 	// maxMatteSampleFrames is the most frames the detector reads for one matte; a longer range is read less often.
 	maxMatteSampleFrames = 3000
-	// A track is drawn only when one of its boxes reaches this confidence. Water, hands and foliage draw weak
-	// boxes for a few frames; a face seen for any length of time scores well at least once.
-	matteTrackPeakConfidence = 0.8
-	// Of a drawn track, a box is drawn only within matteSupportSeconds of one of the track's boxes at or above
-	// matteSupportConfidence. A track that starts on a face can drift onto a hand or the water with weak boxes.
-	matteSupportConfidence = 0.5
-	matteSupportSeconds    = 0.5
+	// matteSupportSeconds is how near in time a supporting box must be for --matte-track-support to draw a box.
+	matteSupportSeconds = 0.5
+	// matteSupportedBoxes is how many supporting boxes let a track pass --matte-track-peak without reaching the peak:
+	// a face found steadily at a middling score is drawn.
+	matteSupportedBoxes = 5
 	// matteBridgedSamples is how many missed frames in a row a track is carried across.
 	matteBridgedSamples = 5
-	matteSamplingRule   = "The matte is drawn from frames read at every_s, not only from the listed samples. A track is drawn when one of its boxes reaches track_peak_confidence, only within support_s of one of its boxes at or above support_confidence, and it is carried across at most bridge_s without a detection."
 )
+
+// matteSamplingRule says which boxes the matte draws. A rule of 0 is off.
+func matteSamplingRule(peak, support float64) string {
+	rule := "The matte is drawn from frames read at every_s, not only from the listed samples, and a track is carried across at most bridge_s without a detection."
+	if peak == 0 && support == 0 {
+		return rule + " Every detected box is drawn."
+	}
+	rule += " A short or weak detection can stay uncovered:"
+	if peak > 0 {
+		rule += fmt.Sprintf(" a track is drawn only when one of its boxes reaches %g", peak)
+		if support > 0 {
+			rule += fmt.Sprintf(" or %d of them reach %g", matteSupportedBoxes, support)
+		}
+		rule += "."
+	}
+	if support > 0 {
+		rule += fmt.Sprintf(" A box is drawn only within %g seconds of a box of its track that reaches %g.", matteSupportSeconds, support)
+	}
+	return rule
+}
 
 type matteSampling struct {
 	EverySeconds        float64 `json:"every_s"`
 	Frames              int     `json:"frames"`
 	BridgeSeconds       float64 `json:"bridge_s"`
-	TrackPeakConfidence float64 `json:"track_peak_confidence"`
-	SupportConfidence   float64 `json:"support_confidence"`
-	SupportSeconds      float64 `json:"support_s"`
+	TrackPeakConfidence float64 `json:"track_peak_confidence,omitempty"`
+	SupportConfidence   float64 `json:"support_confidence,omitempty"`
 	Rule                string  `json:"rule"`
 }
 
@@ -354,6 +376,13 @@ func validMatteEvery(matteEvery, every float64, hasMatte bool) bool {
 		return true
 	}
 	return hasMatte && !math.IsNaN(matteEvery) && !math.IsInf(matteEvery, 0) && matteEvery > 0 && matteEvery < every
+}
+
+func validMatteTrackRules(peak, support float64, hasMatteEvery bool) bool {
+	if peak == 0 && support == 0 {
+		return true
+	}
+	return hasMatteEvery && peak >= 0 && peak <= 1 && support >= 0 && support <= 1 && (peak == 0 || support <= peak)
 }
 
 // matteSampleStep is the spacing of the frames read for a matte, or 0 when only the samples are read.
@@ -451,10 +480,11 @@ func reportedDetectionSamples(all []detectSample, from, every float64) []detectS
 	return reported
 }
 
-// confidentTrackSamples keeps the boxes the matte draws. A track is kept when its best box reaches peak, and of that
-// track only the boxes within the given seconds of one of its boxes at or above support. A dropped stretch no longer
-// than bridge is kept after all, as the matte would interpolate across it anyway. Each remaining run of kept boxes
-// becomes a track of its own, so the matte does not interpolate across a longer dropped stretch.
+// confidentTrackSamples keeps the boxes the matte draws. A track is kept when its best box reaches peak, or when
+// matteSupportedBoxes of its boxes reach a support above 0. Of that track only the boxes within the given seconds of one
+// of its boxes at or above support are kept. A dropped stretch no longer than bridge is kept after all, as the matte
+// would interpolate across it anyway. Each remaining run of kept boxes becomes a track of its own, so the matte does not
+// interpolate across a longer dropped stretch.
 func confidentTrackSamples(samples []detectSample, peak, support, within, bridge float64) []detectSample {
 	type observation struct {
 		sample, object int
@@ -487,7 +517,7 @@ func confidentTrackSamples(samples []detectSample, peak, support, within, bridge
 				strong = append(strong, samples[seen.sample].At)
 			}
 		}
-		if best < peak {
+		if best < peak && (support == 0 || len(strong) < matteSupportedBoxes) {
 			continue
 		}
 		near := make([]bool, len(track))
