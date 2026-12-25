@@ -23,8 +23,8 @@ const (
 	MatteAspect = 0.01
 )
 
-// Matte is a matte file: a video whose luma is the matte of a mask, from the clip's first frame, white where the mask
-// shows the picture. It is scaled to the clip's fitted picture.
+// Matte is a matte file: a video whose luma is the matte of a mask, from the first frame of the clip or layer, white where
+// the mask shows the picture. It is scaled to the clip's fitted picture.
 type Matte struct {
 	// File is the matte file, relative to the project's directory unless absolute.
 	File string
@@ -32,22 +32,68 @@ type Matte struct {
 	Range string
 	// Packed is set for a file that is not YUV or gray, such as RGB, whose luma is worked out, not read from a plane.
 	Packed bool `json:",omitempty"`
+	// Retime plays a layer's matte at a constant speed, as the clip under the layer plays its source, or is nil. From is
+	// then the source frame of the clip, counted from its In, that frame 0 of the file belongs to.
+	Retime *Retime `json:",omitempty"`
+	From   int     `json:",omitempty"`
 }
 
-// matte reads `matte: {file}` of a clip or layer mask: the file is checked against the limits above, its size, shape and
-// frame count against the picture and range, and added to the timeline's Files.
+// ClipFrame is the clip frame at which a layer with a retimed matte starts: the first one that shows source frame From
+// or a later one.
+func (m *Matte) ClipFrame() int { return (m.From*m.Retime.Q + m.Retime.P - 1) / m.Retime.P }
+
+// matte reads `matte: {file}` of a clip mask, or `matte: {file, speed, from}` of a layer mask, for which pc is nil. The
+// file is checked against the limits above, its size, shape and frame count against the picture and range, and added to
+// the timeline's Files.
 func (r *resolver) matte(tl *Timeline, p fieldPath, raw any, pc *PlacedClip, length int) (*Matte, bool) {
 	fields, _ := raw.(map[string]any)
-	if !r.onlyFields(p, fields, fieldSets["matte"]...) {
+	set := "matte"
+	if pc == nil {
+		set = "layer.matte"
+	}
+	if !r.onlyFields(p, fields, fieldSets[set]...) {
 		return nil, false
+	}
+	m := &Matte{}
+	need := length // the frames of the file that the range shows
+	if v, set := fields["speed"]; set {
+		n, ok := number(v)
+		if !ok || !speedInRange(n) {
+			r.d.errorf(CodeInvalid, p.child("speed"), "write %s, the constant speed of the clip under the layer", speedWant)
+			return nil, false
+		}
+		m.Retime = constantSpeed(math.Round(n*speedUnit), length)
+	}
+	if v, set := fields["from"]; set {
+		text, _ := v.(string)
+		if fields["speed"] == nil {
+			r.d.errorf(CodeInvalid, p.child("from"), "from goes with `speed`; without one the matte starts with the layer")
+			return nil, false
+		}
+		at, ok := r.frame(tl, p.child("from"), text, true)
+		if !ok {
+			return nil, false
+		}
+		if at > math.MaxInt32 {
+			r.d.errorf(CodeRange, p.child("from"), "from %s is past the end of any clip", text)
+			return nil, false
+		}
+		m.From = at
+	}
+	if m.Retime == nil {
+		m.From = 0
+	} else {
+		start := m.ClipFrame()
+		_, last := m.Retime.SourceFrames(start, start+length)
+		need = last - m.From
 	}
 	file, _ := fields["file"].(string)
 	switch {
 	case file == "":
 		r.d.errorf(CodeRequired, p.child("file"), "matte takes a `file`, a video of the matte")
 		return nil, false
-	case length > MaxMatteFrames:
-		r.d.errorf(CodeRange, p, "a masked range of %d frames is too long for the matte %s; the most is %d frames", length, file, MaxMatteFrames)
+	case max(length, need) > MaxMatteFrames:
+		r.d.errorf(CodeRange, p, "a masked range of %d frames is too long for the matte %s; the most is %d frames", max(length, need), file, MaxMatteFrames)
 		return nil, false
 	}
 	input := r.cleanedInput(file)
@@ -97,17 +143,18 @@ func (r *resolver) matte(tl *Timeline, p fieldPath, raw any, pc *PlacedClip, len
 	case why != "":
 		r.d.errorf(CodeMediaFile, p.child("file"), "matte file %s %s", file, why)
 		return nil, false
-	case frames < length:
+	case frames < need:
 		if pc != nil {
 			r.d.errorf(CodeRange, p.child("file"), "matte file %s has %d frames at %d fps; the clip needs %d",
-				file, frames, tl.FPS, length)
+				file, frames, tl.FPS, need)
 		} else {
 			r.d.errorf(CodeRange, p.child("file"), "matte file %s has %d frames at %d fps; the layer range needs %d, counted from its first frame",
-				file, frames, tl.FPS, length)
+				file, frames, tl.FPS, need)
 		}
 		return nil, false
 	}
-	return &Matte{File: input, Range: rng, Packed: packed}, true
+	m.File, m.Range, m.Packed = input, rng, packed
+	return m, true
 }
 
 // matteFormat is the one place that decides how the render reads a matte file's video, from what ffprobe says of it, so

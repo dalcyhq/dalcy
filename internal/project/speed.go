@@ -138,11 +138,18 @@ func (rt *Retime) Pos(s float64) float64 {
 	return rt.PosAt(s)
 }
 
+const speedWant = "a speed from 0.1 to 16 with up to 3 decimal places, such as 0.5 or 2"
+
+// speedInRange reports whether v is a speed that dalcy takes: within the bounds, in whole thousandths.
+func speedInRange(v float64) bool {
+	return v >= MinSpeed && v <= MaxSpeed && math.Abs(v*speedUnit-math.Round(v*speedUnit)) <= 1e-6
+}
+
 // speed reads the `speed` of a media clip whose range has been read: a number, or a list of keys. It sets the clip's
 // retime. A speed of 1 is no retime.
 func (r *resolver) speed(tl *Timeline, p fieldPath, v any, pc *PlacedClip) bool {
 	kind := valueKind{read: number, min: MinSpeed, max: MaxSpeed,
-		want: "a speed from 0.1 to 16 with up to 3 decimal places, such as 0.5 or 2"}
+		want: speedWant}
 	keys, ok := r.curve(tl, p, v, kind, 1<<30)
 	if !ok {
 		return false
@@ -152,7 +159,7 @@ func (r *resolver) speed(tl *Timeline, p fieldPath, v any, pc *PlacedClip) bool 
 		if _, keyed := v.([]any); keyed {
 			kp = p.index(i).child("value")
 		}
-		if math.IsNaN(k.Value) || math.IsInf(k.Value, 0) || math.Abs(k.Value*speedUnit-math.Round(k.Value*speedUnit)) > 1e-6 {
+		if !speedInRange(k.Value) {
 			r.d.errorf(CodeInvalid, kp, "write %s", kind.want)
 			return false
 		}

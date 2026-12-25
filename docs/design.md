@@ -881,7 +881,12 @@ coded in (limited range is expanded to full by a `lut` on the luma plane, which 
 the picture after it is scaled to the output and before any bars, and the file is scaled to the actual size of
 that picture, so the file is not placed, only fitted. A grade or layer mask scales it with `scale=w=rw:h=rh`, not with
 `scale2ref` and a `nullsink`, because FFmpeg 9.1 can loop forever when a preview range closes only one output of `scale2ref`. Frame 0 of the file is the clip's first frame as it plays, as with
-`follow`, so speed is not mapped and a cut shows the frames a whole render has. `fps` resamples the file to the project
+`follow`, so speed is not mapped and a cut shows the frames a whole render has. A layer does not know the clip under it, so
+the matte of a layer's mask takes a `speed` of its own, a constant like a clip's, and `from`, the source frame k after the
+clip's `in` that the file starts at. The file holds the source at normal speed. The layer starts at clip frame
+j = ceil(k × q/p), the first one that shows source frame k or a later one, and its frame n shows matte frame
+floor((j + n) × p/q) - k, through `retimeFrames`, the chain that plays the clip. The file needs only the frames shown.
+`fps` resamples the file to the project
 rate. dalcy refuses a matte when ffprobe's nominal and average frame rates differ. A Matroska file can report equal rates
 even when its timestamps vary. With no stored frame count, dalcy estimates coverage from the picture duration at the project
 rate.
