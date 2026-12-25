@@ -15,16 +15,20 @@ import (
 // repeats the last frame to the end of the piece. skip is the frames before the start of the input, which a seek
 // leaves out of the source.
 func retimeHead(c *project.PlacedClip, a, b, fps, skip int) string {
-	return retimeFrames(c.Retime, c.In-skip, a, b, fps)
+	return retimeFrames(c.Retime, frameGrid(fps), c.In-skip, a, b, fps)
 }
 
-// retimeFrames is the chain of retimeHead for a video whose frame in is the first one that rt plays.
-func retimeFrames(rt *project.Retime, in, a, b, fps int) string {
+// frameGrid puts a video's frames on the program's frame grid, from its first frame at time 0.
+func frameGrid(fps int) string { return fmt.Sprintf("setpts=PTS-STARTPTS,fps=%d,", fps) }
+
+// retimeFrames is the chain of retimeHead for a video that grid puts on the program's frame grid, and whose frame in is
+// the first one that rt plays.
+func retimeFrames(rt *project.Retime, grid string, in, a, b, fps int) string {
 	first, last := rt.SourceFrames(a, b)
-	return fmt.Sprintf("setpts=PTS-STARTPTS,fps=%d,trim=start_frame=%d:end_frame=%d,"+
+	return grid + fmt.Sprintf("trim=start_frame=%d:end_frame=%d,"+
 		"setpts='max(0,%s-%d)',fps=%d:round=down,tpad=stop_mode=clone:stop=-1,"+
 		"trim=end_frame=%d,setpts=PTS-STARTPTS,",
-		fps, in+first, in+last, slotExpr(rt, fmt.Sprintf("(N+%d)", first)), a, fps, b-a)
+		in+first, in+last, slotExpr(rt, fmt.Sprintf("(N+%d)", first)), a, fps, b-a)
 }
 
 // slotExpr is the first output frame that shows source frame k, written for setpts. A ramp's is nested by piece with

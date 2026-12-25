@@ -891,7 +891,22 @@ clip's `in` that the file starts at. The file holds the source at normal speed. 
 j = ceil(k × q/p), the first one that shows source frame k or a later one, and its frame n shows matte frame
 floor((j + n) × p/q) - k, through `retimeFrames`, the chain that plays the clip. The file needs only the frames shown.
 `fps` resamples the file to the project
-rate. dalcy refuses a matte when ffprobe's nominal and average frame rates differ. A Matroska file can report equal rates
+rate.
+
+`source` on a clip's matte is the time in the clip's media file that frame 0 of the matte belongs to. The matte is then played by
+the clip's own `Retime` from the clip's `In`, so each picture has the matte frame of the source frame it shows, after a trim, a
+split, a constant speed or a speed ramp. The program's rate can differ from the source's: `fps` then drops or repeats source
+frames, chosen by their timestamps. So before `fps`, `setpts` numbers the matte's frames as frames of the media file, in that file's
+time base, and `fps` drops the same ones from both. A matte of another rate than its source is placed by time.
+Matroska rounds times to milliseconds, and dalcy does not read how a file whose first frame starts late was rounded, so there the
+matte can be one source frame off; the mask should be a little larger around the face, with a higher `--matte-padding`.
+`MatteSource.shown` works out, by the rule of `fps`, which source frames the clip's first and last program frame show, and the
+resolver refuses the clip when the file lacks one of them. It also refuses a clip that is not
+media, and `smooth`, whose added pictures lie between two source frames. `dalcy detect` reports the value as `matte_source`. dalcy
+cannot tell where a matte without `source` was made, so that one keeps starting with the clip. A layer's matte has `speed` and
+`from` instead.
+
+dalcy refuses a matte when ffprobe's nominal and average frame rates differ. A Matroska file can report equal rates
 even when its timestamps vary. With no stored frame count, dalcy estimates coverage from the picture duration at the project
 rate.
 
@@ -1259,7 +1274,8 @@ returns whole sentences, not words, and each entry of the transcript is one sent
   samples of the same track. A missing sample or a longer gap leaves that part black and is listed in `matte_coverage`.
   The detector does not look at the frame at `--to`, so a range may end where the next shot starts. The matte's frames
   after the last sample hold its boxes. When `--from` lies between two source frames, the first sample's boxes start the
-  matte. When a source has no frame shortly before `--to`, the frame at `--to` is used.
+  matte. When a source has no frame shortly before `--to`, the frame at `--to` is used. `matte_source` is the start of the range,
+  written for the `source` of a clip's own [matte](#matte-files).
   With `--matte-every`, shorter than `--every`, Dalcy decodes the range once and reads a frame that often for the
   matte, at most 3000 frames with the last frame of the range counted; a longer range is read less often. A subject
   that moves between two `--every` samples, or that the detector misses on one of them, then stays covered. The tracks

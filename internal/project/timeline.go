@@ -1021,29 +1021,35 @@ func isImage(file string) bool {
 
 // frame parses a time at p and converts it to a frame number, warning when it falls between frames.
 func (r *resolver) frame(tl *Timeline, p fieldPath, text string, required bool) (int, bool) {
+	t, n, ok := r.time(tl, p, text, required)
+	if _, onGrid := t.Frame(tl.FPS); ok && !onGrid {
+		r.d.warnf(CodeOffGrid, p, "%s falls between frames at %d fps; using frame %d (%s)", text, tl.FPS, n, frameSeconds(n, tl.FPS))
+	}
+	return n, ok
+}
+
+// time parses a time at p and gives the frame nearest to it too.
+func (r *resolver) time(tl *Timeline, p fieldPath, text string, required bool) (Time, int, bool) {
 	if text == "" {
 		if required {
 			r.d.errorf(CodeRequired, p, "a time is required, such as 2.5s or 60f")
 		}
-		return 0, false
+		return Time{}, 0, false
 	}
 	t, err := ParseTime(text)
 	if err != nil {
 		r.d.errorf(CodeTime, p, "%s", err)
-		return 0, false
+		return Time{}, 0, false
 	}
 	if tl.FPS <= 0 {
-		return 0, false
+		return Time{}, 0, false
 	}
-	n, onGrid := t.Frame(tl.FPS)
+	n, _ := t.Frame(tl.FPS)
 	if n > 1<<30 {
 		r.d.errorf(CodeTime, p, "time %s is too large", text)
-		return 0, false
+		return Time{}, 0, false
 	}
-	if !onGrid {
-		r.d.warnf(CodeOffGrid, p, "%s falls between frames at %d fps; using frame %d (%s)", text, tl.FPS, n, frameSeconds(int(n), tl.FPS))
-	}
-	return int(n), true
+	return t, int(n), true
 }
 
 func frameSeconds(n, fps int) string {

@@ -261,8 +261,13 @@ func schemaText() (string, error) {
 		"The matte is in the clip's fitted picture, the picture after the clip is scaled to the output and before any bars: "+
 		"make it from a render of the clip, not from the output with bars, since dalcy scales the file to that picture "+
 		"and does not place it. Frame 0 of the file is the clip's first frame as it plays, so a speed change or a cut "+
-		"does not shift it, and the file is resampled to the project's frame rate, so it must have a constant frame rate of its own. The file must have the clip's shape "+
-		"within %g%%, at least as many frames as the clip, at most %d pixels a frame, %d bytes, and a clip of at most %d "+
+		"does not shift it, and the file is resampled to the project's frame rate, so it must have a constant frame rate of its own. "+
+		"A matte made from the clip's media file, such as one of `dalcy detect`, needs `source`, the time in that file that frame 0 of the "+
+		"matte belongs to: `matte: {file: face.mkv, source: 12.5s}`. `dalcy detect` reports it as `matte_source`. The matte then follows the "+
+		"source frames through a new `in` or `out`, a split and a `speed`, and dalcy refuses a clip that shows a source frame "+
+		"outside the matte. In a Matroska file whose first frame does not start at 0, times rounded to milliseconds can put the matte one "+
+		"source frame off, so make the mask a little larger around the face, with a higher `--matte-padding`. Without `source`, a new `in`, a split or a `speed` shifts such a matte against the picture. The file must have the clip's shape "+
+		"within %g%%, at least the frames that the clip shows, at most %d pixels a frame, %d bytes, and a clip of at most %d "+
 		"frames. A matte stands alone in its mask. "+
 		"A layer effect's mask takes a matte too, in the output picture, and frame 0 of the file is the layer's first frame. "+
 		"For a layer over a clip with a constant `speed`, make the matte from the clip's source at normal speed and give the matte the same "+
