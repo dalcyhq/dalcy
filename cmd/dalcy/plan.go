@@ -137,7 +137,7 @@ func (a *app) editPlan(ctx context.Context) int {
 
 func (a *app) publishPlan(ctx context.Context, src []byte, add []project.Op, level *levelResult) int {
 	base := project.Revision(src)
-	candidate, at, err := project.PlanOps(src, add, a.replace)
+	candidate, at, err := project.PlanOps(src, add, a.replace, a.beforeCuts)
 	if err != nil {
 		return a.fail(exitProject, "project_file", err)
 	}

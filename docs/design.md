@@ -300,16 +300,18 @@ SHA-256 of its bytes, and the ops as `steps`.
 
 `edit plan --base REVISION --ops FILE.json` adds the JSON array of ops to the end of `ops` and checks the result. With
 `--replace`, a `layer.add` with the `id` of a layer in the project takes that layer's place in the list, and the other
-ops go to the end. A plan that would replace no layer is refused, and so is one that replaces a layer twice. The
-project is written as it was, except that `ops` is written out again; its top level must be a block mapping, and a
-project written as one `{...}` is refused. The plan lives in `.dalcy/plans/<ID>/` and its
-ID follows from the base and candidate bytes. The report gives both revisions and, for each new step, its frames and
-the picture length before and after it. A wrong step fails with its index and leaves no plan. `--plan ID` makes
-`check`, `graph`, `render`, `still`, `sheet` and `scope` read the candidate, with media found beside the project
-and everything written inside the plan's directory. `edit apply --plan ID` replaces the project, under a lock
-file, only while its revision is still the plan's base. It reports `applied`, `already_applied` when the project is
-already the candidate, or fails with `stale_base`. `render`, `still`, `sheet`, `graph` and `verify`
-work on the program after the ops.
+ops go to the end. A plan that would replace no layer is refused, and so is one that replaces a layer twice. With
+`--before-cuts`, new layers go before the first `range.cut`, or to the end when there is none, so their times are those
+of the program before any cut and the cuts take the same frames from a layer's matte as from the picture. It takes only
+`layer.add`, and a replaced layer keeps its place. The project is written as it was, except that `ops` is written out
+again; its top level must be a block mapping, and a project written as one `{...}` is refused. The plan lives in
+`.dalcy/plans/<ID>/` and its ID follows from the base and candidate bytes. The report gives both revisions and, for each
+new step, its frames and the picture length before and after it. A wrong step fails with its index and leaves no plan.
+`--plan ID` makes `check`, `graph`, `render`, `still`, `sheet` and `scope` read the candidate, with media found beside
+the project and everything written inside the plan's directory. `edit apply --plan ID` replaces the project, under a
+lock file, only while its revision is still the plan's base. It reports `applied`, `already_applied` when the project is
+already the candidate, or fails with `stale_base`. `render`, `still`, `sheet`, `graph` and `verify` work on the program
+after the ops.
 
 ### Starter project
 
@@ -355,7 +357,7 @@ and frames, and the frames of the program.
 | `dalcy detect <file>` | Sampled object detections and suggested empty ranges (local OpenVINO model) | JSON | 25 |
 | `dalcy captions` | SRT from the transcripts of the clips on the timeline | SRT | 8 |
 | `dalcy captions import <file>` | Check an `.srt` or `.vtt` file and write it as the project's SRT | text / JSON, exit 1 on a refused cue | 8 |
-| `dalcy edit plan --base REV --ops FILE [--replace]` | Build an isolated candidate and report its steps | plan ID, revisions, resolved steps | 7 |
+| `dalcy edit plan --base REV --ops FILE [--replace] [--before-cuts]` | Build an isolated candidate and report its steps | plan ID, revisions, resolved steps | 7 |
 | `dalcy edit apply --plan PLAN` | Replace the matching base with the inspected candidate | revision and application status | 7 |
 | `dalcy deliver --render RECEIPT --out DIR` | Publish the selected full render and its replay bundle together | delivery paths and digests | 7 |
 | `dalcy replay BUNDLE --media-dir DIR --out DIR --json` | Rebuild a delivered cut in a fresh directory and compare it with the recorded result | stage and hash comparisons | 7 |
