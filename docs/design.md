@@ -898,6 +898,8 @@ the clip's own `Retime` from the clip's `In`, so each picture has the matte fram
 split, a constant speed or a speed ramp. The program's rate can differ from the source's: `fps` then drops or repeats source
 frames, chosen by their timestamps. So before `fps`, `setpts` numbers the matte's frames as frames of the media file, in that file's
 time base, and `fps` drops the same ones from both. A matte of another rate than its source is placed by time.
+Matroska rounds times to milliseconds, and dalcy does not read how a file whose first frame starts late was rounded, so there the
+matte can be one source frame off; a matte should cover one frame more at each end.
 `MatteSource.shown` works out, by the rule of `fps`, which source frames the clip's first and last program frame show, and the
 resolver refuses the clip when the file lacks one of them. It also refuses a clip that is not
 media, and `smooth`, whose added pictures lie between two source frames. `dalcy detect` reports the value as `matte_source`. dalcy
