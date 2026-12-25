@@ -17,6 +17,7 @@ command with its flags and exit codes. The `project` topic lists every field.
 
 To change a project that exists, use `dalcy edit plan`, look at the candidate with the same commands, then use
 `dalcy edit apply`. To change a layer that the project already has, plan a `layer.add` with its `id` and pass `--replace`.
+With `--before-cuts` new layers go before the first `range.cut`, so their times count the frames that the cuts remove.
 
 Other commands: `dalcy graph`, `dalcy scope`, `dalcy sound`, `dalcy measure`, `dalcy verify`, `dalcy captions`, `dalcy captions import`
 and `dalcy export`.

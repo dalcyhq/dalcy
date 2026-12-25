@@ -21,9 +21,9 @@ func Revision(data []byte) string {
 
 // PlanOps returns the project file src with ops added to the end of its `ops` list, and the index of each op in the new
 // list. With replace, a layer.add with the ID of a layer in the list takes that layer's place instead, and at least one
-// op must do so. The file is kept as written, except that the `ops` list is written out again, so comments inside it
-// are lost.
-func PlanOps(src []byte, ops []Op, replace bool) (candidate []byte, at []int, err error) {
+// op must do so. With beforeCuts the ops, which must be layers, go before the first range.cut of the list instead of to
+// its end. The file is kept as written, except that the `ops` list is written out again, so comments inside it are lost.
+func PlanOps(src []byte, ops []Op, replace, beforeCuts bool) (candidate []byte, at []int, err error) {
 	tree, err := parser.ParseBytes(src, 0)
 	if err != nil {
 		return nil, nil, err
@@ -32,7 +32,7 @@ func PlanOps(src []byte, ops []Op, replace bool) (candidate []byte, at []int, er
 	if err := yaml.Unmarshal(src, &f); err != nil {
 		return nil, nil, err
 	}
-	list, at, err := placeOps(f.Ops, ops, replace)
+	list, at, err := placeOps(f.Ops, ops, replace, beforeCuts)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -67,8 +67,18 @@ func PlanOps(src []byte, ops []Op, replace bool) (candidate []byte, at []int, er
 }
 
 // placeOps puts ops into list and returns the index of each.
-func placeOps(list, ops []Op, replace bool) ([]Op, []int, error) {
+func placeOps(list, ops []Op, replace, beforeCuts bool) ([]Op, []int, error) {
 	old := len(list)
+	cut := old // where new ops go
+	if beforeCuts {
+		if slices.ContainsFunc(ops, func(o Op) bool { return o.Op != OpLayerAdd }) {
+			return nil, nil, errors.New("--before-cuts takes only layer.add ops")
+		}
+		if i := slices.IndexFunc(list, func(o Op) bool { return o.Op == OpRangeCut }); i >= 0 {
+			cut = i
+		}
+	}
+	var added []Op
 	at := make([]int, 0, len(ops))
 	for _, op := range ops {
 		i := -1
@@ -77,8 +87,8 @@ func placeOps(list, ops []Op, replace bool) ([]Op, []int, error) {
 		}
 		switch {
 		case i < 0:
-			i = len(list)
-			list = append(list, op)
+			i = old + len(added) // moved below
+			added = append(added, op)
 		case slices.Contains(at, i):
 			return nil, nil, fmt.Errorf("--ops replaces the layer %q twice", op.ID)
 		default:
@@ -89,7 +99,15 @@ func placeOps(list, ops []Op, replace bool) ([]Op, []int, error) {
 	if replace && !slices.ContainsFunc(at, func(i int) bool { return i < old }) {
 		return nil, nil, errors.New("--replace needs a layer.add with the id of a layer that the project has; none of the ops has one")
 	}
-	return list, at, nil
+	for n, i := range at {
+		switch {
+		case i >= old:
+			at[n] = cut + i - old
+		case i >= cut:
+			at[n] = i + len(added)
+		}
+	}
+	return slices.Insert(list, cut, added...), at, nil
 }
 
 func topEntries(body ast.Node) []*ast.MappingValueNode {
