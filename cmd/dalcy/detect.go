@@ -251,7 +251,7 @@ func (a *app) detect(ctx context.Context, file string) int {
 	if matteStep > 0 {
 		trackEvery, trackGap = matteStep, matteTrackGap(matteStep)
 	}
-	tracks := assignDetectionTracksWithin(samples, trackGap)
+	tracks := assignDetectionTracksWithin(samples, trackGap, matteStep > 0)
 	allSamples := samples
 	if matteStep > 0 {
 		samples = reportedDetectionSamples(allSamples, a.detectFrom, a.detectEvery)
@@ -317,7 +317,7 @@ func (a *app) detect(ctx context.Context, file string) int {
 		"model": filepath.Base(model), "format": a.detectFormat, "classes": classesPresent,
 		"sample_every_s": a.detectEvery, "minimum_confidence": a.detectConfidence, "samples": samples, "tracks": tracks,
 		"tracking": map[string]any{
-			"method":                                   "greedy class match ordered by box overlap then center distance",
+			"method":                                   "greedy class match ordered by box overlap then center distance; with --matte-every the track seen last is matched first and a box more than twice or less than half its size is not taken",
 			"identities_guaranteed":                    false,
 			"gaps_over_2_seconds_start_a_new_track":    true,
 			"one_missed_sample_interpolation_possible": canBridgeOneMissedSample(a.detectEvery),
@@ -346,7 +346,7 @@ const (
 	matteSupportSeconds = 0.5
 	// matteSupportedBoxes is how many supporting boxes let a track pass --matte-track-peak without reaching the peak:
 	// a face found steadily at a middling score is drawn.
-	matteSupportedBoxes = 5
+	matteSupportedBoxes = 3
 	// matteBridgedSamples is how many missed frames in a row a track is carried across.
 	matteBridgedSamples = 5
 	// matteJoinSeconds is the longest time between the last box of one track and the first box of another that the
@@ -621,13 +621,12 @@ func joinDetectionTracks(drawn, all []detectSample, cuts []float64, bridge, with
 			joined[si].Objects[oi].TrackID = index
 		}
 	}
-	size := func(box [4]float64) float64 { return math.Hypot(box[2]-box[0], box[3]-box[1]) }
 	for j, b := range runs {
 		best, nearest := -1, maxCenterDistance
 		for i, a := range runs[:j] {
-			distance, sizeA, sizeB := boxCenterDistance(a.last, b.first), size(a.last), size(b.first)
+			distance := boxCenterDistance(a.last, b.first)
 			if a.continued || a.classID != b.classID || b.from <= a.to || b.from-a.to > within+1e-9 || distance > nearest ||
-				max(sizeA, sizeB) > maxSizeRatio*min(sizeA, sizeB) ||
+				boxSizeRatio(a.last, b.first) > maxSizeRatio ||
 				slices.ContainsFunc(cuts, func(cut float64) bool { return cut > a.to+1e-6 && cut <= b.from+1e-6 }) ||
 				tracksSeenApart(all, a.source, b.source, a.to-within, b.from+within) {
 				continue
@@ -723,16 +722,21 @@ type trackCandidate struct {
 	object int
 	iou    float64
 	dist   float64
+	lastAt float64
 }
 
 func assignDetectionTracks(samples []detectSample, every float64) []detectionTrack {
-	return assignDetectionTracksWithin(samples, detectionTrackGap(every))
+	return assignDetectionTracksWithin(samples, detectionTrackGap(every), false)
 }
 
-// assignDetectionTracksWithin continues a track across at most maxGap seconds without a detection.
-func assignDetectionTracksWithin(samples []detectSample, maxGap float64) []detectionTrack {
+// assignDetectionTracksWithin continues a track across at most maxGap seconds without a detection. Two rules
+// hold only for closeFrames, a few frames apart. The track seen last takes a box first: a face that crosses the frame
+// fast otherwise goes to an older track that ended where the face now is, and the mask stays behind. A track never
+// takes a box more than twice or less than half the size of its last one: that is another subject.
+func assignDetectionTracksWithin(samples []detectSample, maxGap float64, closeFrames bool) []detectionTrack {
 	const minIoU = 0.02
 	const maxCenterDistance = 1.5
+	const maxCloseSizeRatio = 2
 	active := make(map[int]*trackMatch)
 	allTracks := make(map[int]*trackMatch)
 	nextID := 1
@@ -751,17 +755,20 @@ func assignDetectionTracksWithin(samples []detectSample, maxGap float64) []detec
 		for _, id := range ids {
 			track := active[id]
 			for oi, object := range sample.Objects {
-				if object.ClassID != track.classID {
+				if object.ClassID != track.classID || closeFrames && boxSizeRatio(track.lastBox, object.Box) > maxCloseSizeRatio {
 					continue
 				}
 				iou := boxIoU(track.lastBox, object.Box)
 				distance := boxCenterDistance(track.lastBox, object.Box)
 				if iou >= minIoU || distance <= maxCenterDistance {
-					candidates = append(candidates, trackCandidate{track: id, object: oi, iou: iou, dist: distance})
+					candidates = append(candidates, trackCandidate{track: id, object: oi, iou: iou, dist: distance, lastAt: track.lastAt})
 				}
 			}
 		}
 		slices.SortFunc(candidates, func(a, b trackCandidate) int {
+			if closeFrames && a.lastAt != b.lastAt {
+				return cmp.Compare(b.lastAt, a.lastAt)
+			}
 			if a.iou != b.iou {
 				return cmp.Compare(b.iou, a.iou)
 			}
@@ -827,6 +834,12 @@ func boxCenterDistance(a, b [4]float64) float64 {
 	ax, ay := (a[0]+a[2])/2, (a[1]+a[3])/2
 	bx, by := (b[0]+b[2])/2, (b[1]+b[3])/2
 	return math.Hypot(ax-bx, ay-by) / max(math.Hypot(a[2]-a[0], a[3]-a[1]), math.Hypot(b[2]-b[0], b[3]-b[1]))
+}
+
+// boxSizeRatio is the longer diagonal over the shorter one.
+func boxSizeRatio(a, b [4]float64) float64 {
+	sizeA, sizeB := math.Hypot(a[2]-a[0], a[3]-a[1]), math.Hypot(b[2]-b[0], b[3]-b[1])
+	return max(sizeA, sizeB) / min(sizeA, sizeB)
 }
 
 func validDetectOptions(from, to, every, minDuration, confidence float64, format string) bool {

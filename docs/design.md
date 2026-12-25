@@ -1250,12 +1250,13 @@ returns whole sentences, not words, and each entry of the transcript is one sent
   follow these frames and continue across up to five missed frames in a row, within the two-second cap. When a track
   ends and another starts within 1.05 seconds near the same place and at a like size, the box moves from the one to the
   other. It does not when FFmpeg's `scdet` finds a cut between them, or when a frame near the gap shows both tracks
-  apart, as two people. By default the
-  matte draws every box at or above `--confidence`, so weak boxes on water, hands and foliage are drawn too. Two
-  options leave such boxes out, and with either of them a short or weak detection of a real face can stay uncovered.
+  apart, as two people. The track seen last takes a box first, and never one more than twice or less than half the size
+  of its last box. By default the matte draws every box at or above `--confidence`, so weak boxes on water, hands and
+  foliage are drawn too. Two options leave such boxes out, and with either of them a short or weak detection of a real
+  face can stay uncovered.
   `--matte-track-peak 0.8` draws a track only when one of its boxes reaches 0.8. `--matte-track-support 0.5` draws a box
   only within half a second of a box of the same track that reaches 0.5; a cut shorter than the bridged gap is not
-  made. With both, a track with five boxes of 0.5 is drawn without reaching 0.8. Leave an option out, or pass 0, to
+  made. With both, a track with three boxes of 0.5 is drawn without reaching 0.8. Leave an option out, or pass 0, to
   turn it off. The report still lists only the `--every` samples, with every box at or above `--confidence`, and the
   tracks those samples show; `matte_coverage.sampling` gives the spacing, the frame count and the rules in use.
   The matte file writes a box only when it moves, so many still tracks over a long range stay within the limit of
