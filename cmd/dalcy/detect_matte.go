@@ -140,6 +140,9 @@ func writeDetectionMatteWithin(ctx context.Context, tools *ffmpeg.Tools, video *
 			}
 		}
 	}
+	// The frames after the last sample hold its boxes when it is the last frame before to.
+	last := samples[len(samples)-1].At
+	holds := matteEndsAt(last, to, 1/rate)
 	uncoveredStart := -1
 	closeUncovered := func(end int) {
 		if uncoveredStart < 0 {
@@ -160,7 +163,11 @@ func writeDetectionMatteWithin(ctx context.Context, tools *ffmpeg.Tools, video *
 		t := float64(frame) * float64(video.RateDen) / float64(video.RateNum)
 		covered := false
 		for _, id := range trackIDs {
-			box, ok := matteBoxAt(observations[id], t, rate, duration, maxBridge)
+			points := observations[id]
+			box, ok := matteBoxAt(points, t, rate, duration, maxBridge)
+			if final := points[len(points)-1]; !ok && holds && t > last-from && final.at == last-from {
+				box, ok = final.box, true
+			}
 			x, y, w, h := inactiveMatteBox(width, height)
 			if ok {
 				x, y, w, h = boxPixels(box, padding, width, height)
@@ -196,8 +203,9 @@ func writeDetectionMatteWithin(ctx context.Context, tools *ffmpeg.Tools, video *
 	if err := commands.Close(); err != nil {
 		return nil, err
 	}
+	// The source runs one frame longer than the matte, as FFmpeg rounds its length to frames; the output stops at the count.
 	filters := []string{fmt.Sprintf("color=c=black:s=%dx%d:r=%d/%d:d=%.9f,format=gray,sendcmd=f='%s'",
-		width, height, video.RateNum, video.RateDen, duration, escapeFilterPath(commandPath))}
+		width, height, video.RateNum, video.RateDen, float64(frames+1)/rate, escapeFilterPath(commandPath))}
 	for _, id := range trackIDs {
 		obs := observations[id]
 		box, ok := matteBoxAt(obs, 0, rate, duration, maxBridge)
