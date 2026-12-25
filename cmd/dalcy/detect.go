@@ -160,10 +160,12 @@ func (a *app) detect(ctx context.Context, file string) int {
 			return a.fail(exitFFmpeg, "cancelled", err)
 		}
 		at, limit := min(a.detectFrom+float64(i)*a.detectEvery, a.detectTo), end
-		if i == count-1 && !seekMatteEnd {
-			// A seek gives the first frame at or after its time: the last frame before end or, when none is that near,
-			// the one at --to.
-			at, limit = max(a.detectFrom, end-frame), a.detectTo
+		if i == count-1 {
+			limit = a.detectTo // The last sample is the frame at --to when no frame lies shortly before it.
+			if !seekMatteEnd {
+				// A seek gives the first frame at or after its time.
+				at = max(a.detectFrom, end-frame)
+			}
 		}
 		img := filepath.Join(work, fmt.Sprintf("frame-%03d.jpg", i))
 		log := filepath.Join(work, fmt.Sprintf("ffmpeg-%03d.log", i))
