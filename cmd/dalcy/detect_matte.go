@@ -186,7 +186,7 @@ func writeDetectionMatteWithin(ctx context.Context, tools *ffmpeg.Tools, video *
 		coverage.UncoveredRanges = append(coverage.UncoveredRanges, emptyRange{
 			From:   from + float64(uncoveredStart)*float64(video.RateDen)/float64(video.RateNum),
 			To:     min(to, from+float64(end)*float64(video.RateDen)/float64(video.RateNum)),
-			Reason: "no tracked detection box was drawn; this interval is uncovered",
+			Reason: "no tracked detection box of this shot was drawn; this interval is uncovered",
 		})
 		uncoveredStart = -1
 	}
