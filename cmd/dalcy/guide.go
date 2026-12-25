@@ -224,7 +224,7 @@ func schemaText() (string, error) {
 	}
 	b.WriteString(" " + strings.Join(limits, "; ") + ".")
 	fmt.Fprintf(&b, "\n\nA keyframe's `ease` is one of %s.\n\n", backticked(project.Easings()))
-	for _, n := range []string{"keyframe", "audio_eq.band", "mask", "matte", "mask.qualifier", "mask.window", "key.garbage", "follow", "balance.zone", "layer.color"} {
+	for _, n := range []string{"keyframe", "audio_eq.band", "mask", "matte", "layer.matte", "mask.qualifier", "mask.window", "key.garbage", "follow", "balance.zone", "layer.color"} {
 		fmt.Fprintf(&b, "- `%s` takes %s\n", n, backticked(project.NestedFields(n)))
 	}
 	fmt.Fprintf(&b, "\nThe `mask.window` fields that take keyframes, in whole pixels, are %s.\n", backticked(project.WindowKeyedFields()))
@@ -263,7 +263,13 @@ func schemaText() (string, error) {
 		"and does not place it. Frame 0 of the file is the clip's first frame as it plays, so a speed change or a cut "+
 		"does not shift it, and the file is resampled to the project's frame rate, so it must have a constant frame rate of its own. The file must have the clip's shape "+
 		"within %g%%, at least as many frames as the clip, at most %d pixels a frame, %d bytes, and a clip of at most %d "+
-		"frames. A layer effect's mask takes no matte, and a matte stands alone in its mask. The chain that reads it is "+
+		"frames. A matte stands alone in its mask. "+
+		"A layer effect's mask takes a matte too, in the output picture, and frame 0 of the file is the layer's first frame. "+
+		"For a layer over a clip with a constant `speed`, make the matte from the clip's source at normal speed and give the matte the same "+
+		"`speed`: `mosaic: {size: 24, mask: {matte: {file: face.mkv, speed: 1.25}}}`. The matte then skips or repeats the "+
+		"same frames as the clip. If the matte starts later in the clip than its `in`, `from` says how much later, in source time, and the layer "+
+		"starts at the first frame that shows that source frame or a later one: with speed 1.25 and `from: 10f`, 8 frames after the clip. "+
+		"dalcy does not compare the matte's speed with the clip's. The chain that reads it is "+
 		"`%s`. `verify` runs the `%s` check.\n",
 		project.MatteAspect*100, project.MaxMattePixels, int64(project.MaxMatteBytes), project.MaxMatteFrames,
 		compile.MatteChain(&project.Timeline{Width: 1920, Height: 1080, FPS: 25}, &project.Mask{Matte: &project.Matte{File: "person.mp4", Range: "tv"}}, 0, 120),
