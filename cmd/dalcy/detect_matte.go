@@ -203,8 +203,9 @@ func writeDetectionMatteWithin(ctx context.Context, tools *ffmpeg.Tools, video *
 	if err := commands.Close(); err != nil {
 		return nil, err
 	}
+	// The source runs one frame longer than the matte, as FFmpeg rounds its length to frames; the output stops at the count.
 	filters := []string{fmt.Sprintf("color=c=black:s=%dx%d:r=%d/%d:d=%.9f,format=gray,sendcmd=f='%s'",
-		width, height, video.RateNum, video.RateDen, duration, escapeFilterPath(commandPath))}
+		width, height, video.RateNum, video.RateDen, float64(frames+1)/rate, escapeFilterPath(commandPath))}
 	for _, id := range trackIDs {
 		obs := observations[id]
 		box, ok := matteBoxAt(obs, 0, rate, duration, maxBridge)
