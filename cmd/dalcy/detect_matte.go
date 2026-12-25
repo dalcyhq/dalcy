@@ -74,7 +74,7 @@ func writeDetectionMatteWithin(ctx context.Context, tools *ffmpeg.Tools, video *
 		return nil, fmt.Errorf("matte duration must be positive")
 	}
 	rate := float64(video.RateNum) / float64(video.RateDen)
-	framesFloat := math.Ceil((matteEnd(from, to) - from) * rate)
+	framesFloat := math.Ceil(duration * rate)
 	if framesFloat < 1 || framesFloat > maxMatteFrames {
 		return nil, fmt.Errorf("matte range needs more than %d frames; shorten the range", maxMatteFrames)
 	}
@@ -140,6 +140,9 @@ func writeDetectionMatteWithin(ctx context.Context, tools *ffmpeg.Tools, video *
 			}
 		}
 	}
+	// The frames after the last sample hold its boxes when it is the last frame before to.
+	last := samples[len(samples)-1].At
+	holds := matteEndsAt(last, to, 1/rate)
 	uncoveredStart := -1
 	closeUncovered := func(end int) {
 		if uncoveredStart < 0 {
@@ -160,7 +163,11 @@ func writeDetectionMatteWithin(ctx context.Context, tools *ffmpeg.Tools, video *
 		t := float64(frame) * float64(video.RateDen) / float64(video.RateNum)
 		covered := false
 		for _, id := range trackIDs {
-			box, ok := matteBoxAt(observations[id], t, rate, duration, maxBridge)
+			points := observations[id]
+			box, ok := matteBoxAt(points, t, rate, duration, maxBridge)
+			if final := points[len(points)-1]; !ok && holds && t > last-from && final.at == last-from {
+				box, ok = final.box, true
+			}
 			x, y, w, h := inactiveMatteBox(width, height)
 			if ok {
 				x, y, w, h = boxPixels(box, padding, width, height)

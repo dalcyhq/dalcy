@@ -1253,7 +1253,8 @@ returns whole sentences, not words, and each entry of the transcript is one sent
   With `--matte-out`, Dalcy writes a grayscale FFV1 matte under `analysis/`. The matte expands each box by 25 percent
   by default, and `--matte-padding` changes that fraction from 0 to 1. It interpolates only between adjacent observed
   samples of the same track. A missing sample or a longer gap leaves that part black and is listed in `matte_coverage`.
-  The matte ends before `--to`: the frame at that time is not read for it, so a range may end where the next shot starts.
+  The detector does not look at the frame at `--to`, so a range may end where the next shot starts. The matte's frames
+  after the last sample hold its boxes. When a source has no frame shortly before `--to`, the frame at `--to` is used.
   With `--matte-every`, shorter than `--every`, Dalcy decodes the range once and reads a frame that often for the
   matte, at most 3000 frames with the last frame of the range counted; a longer range is read less often. A subject
   that moves between two `--every` samples, or that the detector misses on one of them, then stays covered. The tracks
