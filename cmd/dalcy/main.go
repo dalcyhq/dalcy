@@ -402,9 +402,9 @@ func (a *app) newFlags(command string) *flag.FlagSet {
 		fs.Float64Var(&a.detectMatteEvery, "matte-every", 0,
 			"also read a frame this many seconds apart for the matte, in one pass; requires --matte-out and less than --every")
 		fs.Float64Var(&a.detectMatteTrackPeak, "matte-track-peak", 0,
-			"draw a track only when one of its boxes reaches this confidence, or five reach --matte-track-support; a weak face can stay uncovered; requires --matte-every; 0 is off")
+			"draw a track only when one of its boxes reaches this confidence, or three reach --matte-track-support; a weak face can stay uncovered; requires --matte-every; 0 is off")
 		fs.Float64Var(&a.detectMatteTrackSupport, "matte-track-support", 0,
-			"draw a box only within half a second of a box of its track that reaches this confidence; requires --matte-every; 0 is off")
+			"draw a box only within half a second of a box of its track that reaches this confidence, or in a short weak stretch between two such parts; requires --matte-every; 0 is off")
 		fs.Float64Var(&a.detectMatteTrackConfidenceGate, "matte-track-confidence-gate", 0,
 			"retain a weaker matte box only when its track met this confidence on the previous sample; requires --matte-out")
 	case "silence":

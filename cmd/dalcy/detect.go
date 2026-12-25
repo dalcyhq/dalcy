@@ -251,7 +251,7 @@ func (a *app) detect(ctx context.Context, file string) int {
 	if matteStep > 0 {
 		trackEvery, trackGap = matteStep, matteTrackGap(matteStep)
 	}
-	tracks := assignDetectionTracksWithin(samples, trackGap)
+	tracks := assignDetectionTracksWithin(samples, trackGap, matteStep > 0)
 	allSamples := samples
 	if matteStep > 0 {
 		samples = reportedDetectionSamples(allSamples, a.detectFrom, a.detectEvery)
@@ -277,15 +277,27 @@ func (a *app) detect(ctx context.Context, file string) int {
 				return a.fail(exitFFmpeg, "matte", fmt.Errorf("no matte was written: --matte-track-peak and --matte-track-support left out every detected box; leave out both options to draw them"))
 			}
 		}
+		matteGap := trackGap
+		if matteStep > 0 {
+			cuts, err := readMatteCuts(filepath.Join(work, matteFramesLog), info.Video.StartTime)
+			if err != nil {
+				return a.fail(exitFFmpeg, "matte", err)
+			}
+			matteSamples, err = joinDetectionTracks(ctx, matteSamples, allSamples, cuts, trackGap, matteJoinSeconds)
+			if err != nil {
+				return a.fail(exitFFmpeg, "cancelled", err)
+			}
+			matteGap = max(trackGap, matteJoinSeconds)
+		}
 		coverage, err := writeDetectionMatteWithin(ctx, tools, info.Video, matteSamples, a.detectFrom, a.detectTo, trackEvery,
-			trackGap, a.detectMatteOutput, a.detectMattePadding, work)
+			matteGap, a.detectMatteOutput, a.detectMattePadding, work)
 		if err != nil {
 			return a.fail(exitFFmpeg, "matte", err)
 		}
 		matteReport = coverage
 		if matteStep > 0 {
 			matteReport.Sampling = &matteSampling{EverySeconds: matteStep, Frames: len(allSamples),
-				BridgeSeconds: trackGap, TrackPeakConfidence: a.detectMatteTrackPeak,
+				BridgeSeconds: trackGap, JoinSeconds: matteJoinSeconds, TrackPeakConfidence: a.detectMatteTrackPeak,
 				SupportConfidence: a.detectMatteTrackSupport, Rule: matteSamplingRule(a.detectMatteTrackPeak, a.detectMatteTrackSupport)}
 		}
 		if a.detectMatteTrackConfidenceGate > 0 {
@@ -308,7 +320,7 @@ func (a *app) detect(ctx context.Context, file string) int {
 		"model": filepath.Base(model), "format": a.detectFormat, "classes": classesPresent,
 		"sample_every_s": a.detectEvery, "minimum_confidence": a.detectConfidence, "samples": samples, "tracks": tracks,
 		"tracking": map[string]any{
-			"method":                                   "greedy class match ordered by box overlap then center distance",
+			"method":                                   "greedy class match ordered by box overlap then center distance; with --matte-every the track seen last is matched first and a box more than twice or less than half its size is not taken",
 			"identities_guaranteed":                    false,
 			"gaps_over_2_seconds_start_a_new_track":    true,
 			"one_missed_sample_interpolation_possible": canBridgeOneMissedSample(a.detectEvery),
@@ -337,14 +349,20 @@ const (
 	matteSupportSeconds = 0.5
 	// matteSupportedBoxes is how many supporting boxes let a track pass --matte-track-peak without reaching the peak:
 	// a face found steadily at a middling score is drawn.
-	matteSupportedBoxes = 5
+	matteSupportedBoxes = 3
 	// matteBridgedSamples is how many missed frames in a row a track is carried across.
 	matteBridgedSamples = 5
+	// matteJoinSeconds is the longest time between the last box of one track and the first box of another that the
+	// matte draws across when both look like the same subject.
+	matteJoinSeconds = 1.05
+	matteCutScore    = 10 // scdet score of a cut, ffmpeg's default
 )
+
+var matteCutTime = regexp.MustCompile(`lavfi\.scd\.time: (\S+)`)
 
 // matteSamplingRule says which boxes the matte draws. A rule of 0 is off.
 func matteSamplingRule(peak, support float64) string {
-	rule := "The matte is drawn from frames read at every_s, not only from the listed samples, and a track is carried across at most bridge_s without a detection."
+	rule := "The matte is drawn from frames read at every_s, not only from the listed samples, and a track is carried across at most bridge_s without a detection. When a track ends and another starts near the same place within join_s, the box moves from one to the other, except across a cut or when both were seen apart."
 	if peak == 0 && support == 0 {
 		return rule + " Every detected box is drawn."
 	}
@@ -357,7 +375,7 @@ func matteSamplingRule(peak, support float64) string {
 		rule += "."
 	}
 	if support > 0 {
-		rule += fmt.Sprintf(" A box is drawn only within %g seconds of a box of its track that reaches %g.", matteSupportSeconds, support)
+		rule += fmt.Sprintf(" A box is drawn only within %g seconds of a box of its track that reaches %g. A weaker stretch between two such parts of a track is covered too: always up to bridge_s, and up to join_s on the same conditions as between two tracks.", matteSupportSeconds, support)
 	}
 	return rule
 }
@@ -366,6 +384,7 @@ type matteSampling struct {
 	EverySeconds        float64 `json:"every_s"`
 	Frames              int     `json:"frames"`
 	BridgeSeconds       float64 `json:"bridge_s"`
+	JoinSeconds         float64 `json:"join_s"`
 	TrackPeakConfidence float64 `json:"track_peak_confidence,omitempty"`
 	SupportConfidence   float64 `json:"support_confidence,omitempty"`
 	Rule                string  `json:"rule"`
@@ -404,6 +423,27 @@ func matteTrackGap(step float64) float64 {
 	return min(step*matteBridgedSamples+step/2, maxTrackGapSeconds)
 }
 
+// matteFramesLog is the FFmpeg log of extractMatteFrames in the work folder.
+const matteFramesLog = "ffmpeg-matte-frames.log"
+
+// readMatteCuts returns the times of the cuts FFmpeg found while it read the matte frames, relative to the first frame
+// of the source. A cut's time is that of the first frame after it.
+func readMatteCuts(log string, start float64) ([]float64, error) {
+	data, err := os.ReadFile(log)
+	if err != nil {
+		return nil, err
+	}
+	var cuts []float64
+	for _, match := range matteCutTime.FindAllSubmatch(data, -1) {
+		at, err := strconv.ParseFloat(string(match[1]), 64)
+		if err != nil {
+			return nil, fmt.Errorf("ffmpeg reported an invalid cut time: %w", err)
+		}
+		cuts = append(cuts, at-start)
+	}
+	return cuts, nil
+}
+
 // extractMatteFrames decodes the range once and keeps one frame per step, plus the last frame of the range when the
 // source clock is known. Every returned sample has an image; the times are relative to the first frame of the source.
 func extractMatteFrames(ctx context.Context, tools *ffmpeg.Tools, video *ffmpeg.VideoStream, file, work string,
@@ -411,13 +451,13 @@ func extractMatteFrames(ctx context.Context, tools *ffmpeg.Tools, video *ffmpeg.
 	// The JPEGs are written at high quality: at FFmpeg's default the compression blurs a small face enough to lose it.
 	// The half-millisecond margins keep a frame whose timestamp was rounded when it was written as decimal seconds.
 	first, last := from+video.StartTime-0.0005, to+video.StartTime+0.0005
-	filter := fmt.Sprintf("select='gte(t\\,%.6f)*lte(t\\,%.6f)*(isnan(prev_selected_t)+gte(t-prev_selected_t\\,%.9f))',%s",
-		first, last, step-matteStepMargin(step), detectFrameFilter)
+	filter := fmt.Sprintf("scdet=threshold=%d,select='gte(t\\,%.6f)*lte(t\\,%.6f)*(isnan(prev_selected_t)+gte(t-prev_selected_t\\,%.9f))',%s",
+		matteCutScore, first, last, step-matteStepMargin(step), detectFrameFilter)
 	args := []string{"-hide_banner", "-loglevel", "info", "-nostdin", "-y", "-ss", strconv.FormatFloat(from, 'f', 6, 64),
 		"-t", strconv.FormatFloat(to-from+1, 'f', 6, 64), "-copyts", "-i", file, "-map", "0:v:0",
 		"-vf", filter, "-fps_mode", "passthrough", "-frames:v", strconv.Itoa(maxMatteSampleFrames - 1),
 		"-q:v", "2", "-start_number", "0", filepath.Join(work, "matte-%05d.jpg")}
-	log := filepath.Join(work, "ffmpeg-matte-frames.log")
+	log := filepath.Join(work, matteFramesLog)
 	// A range past the last frame selects nothing, and FFmpeg then fails to open the JPEG encoder.
 	if err := tools.Run(ctx, work, args, log, nil); err != nil && !emptyJPEGAtEOF(err) {
 		return nil, nil, err
@@ -484,7 +524,7 @@ func reportedDetectionSamples(all []detectSample, from, every float64) []detectS
 // matteSupportedBoxes of its boxes reach a support above 0. Of that track only the boxes within the given seconds of one
 // of its boxes at or above support are kept. A dropped stretch no longer than bridge is kept after all, as the matte
 // would interpolate across it anyway. Each remaining run of kept boxes becomes a track of its own, so the matte does not
-// interpolate across a longer dropped stretch.
+// interpolate across a longer dropped stretch unless joinDetectionTracks joins the two sides.
 func confidentTrackSamples(samples []detectSample, peak, support, within, bridge float64) []detectSample {
 	type observation struct {
 		sample, object int
@@ -554,6 +594,91 @@ func confidentTrackSamples(samples []detectSample, peak, support, within, bridge
 	return filtered
 }
 
+// joinDetectionTracks gives the drawn boxes of two tracks one track when the second starts at most within seconds after
+// the first ends, near the same place and at a like size, so the matte moves the box from the one to the other. Tracks
+// are not joined across a cut, nor when all, the samples before any box was left out, shows the two apart: those are two
+// subjects. A track with a gap longer than bridge counts as two. Two stretches of one track that the track rules drew apart
+// are joined in the same way: a face that stays in place stays covered through a short weak stretch. Each track continues
+// the nearest one that has ended.
+func joinDetectionTracks(ctx context.Context, drawn, all []detectSample, cuts []float64, bridge, within float64) ([]detectSample, error) {
+	const maxCenterDistance, maxSizeRatio = 1.0, 1.6
+	type run struct {
+		id, source  int // the track in the result and in all
+		first, last [4]float64
+		classID     int
+		from, to    float64
+		continued   bool
+	}
+	var runs []run
+	current := make(map[int]int) // drawn track -> its latest run
+	joined := make([]detectSample, len(drawn))
+	for si, sample := range drawn {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		joined[si] = detectSample{At: sample.At, Objects: slices.Clone(sample.Objects)}
+		for oi, object := range sample.Objects {
+			index, ok := current[object.TrackID]
+			if !ok || sample.At-runs[index].to > bridge+1e-9 {
+				source := slices.IndexFunc(all[si].Objects, func(o detection) bool { return o.ClassID == object.ClassID && o.Box == object.Box })
+				index = len(runs)
+				runs = append(runs, run{id: index + 1, source: all[si].Objects[source].TrackID, first: object.Box, classID: object.ClassID, from: sample.At})
+				current[object.TrackID] = index
+			}
+			runs[index].last, runs[index].to = object.Box, sample.At
+			joined[si].Objects[oi].TrackID = index
+		}
+	}
+	var open []int // the runs a later one can still continue; runs start in time order
+	for j, b := range runs {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		open = slices.DeleteFunc(open, func(i int) bool { return runs[i].continued || b.from-runs[i].to > within+1e-9 })
+		best, nearest := -1, maxCenterDistance
+		for _, i := range open {
+			a := runs[i]
+			distance := boxCenterDistance(a.last, b.first)
+			if a.classID != b.classID || b.from <= a.to || distance > nearest ||
+				boxSizeRatio(a.last, b.first) > maxSizeRatio ||
+				slices.ContainsFunc(cuts, func(cut float64) bool { return cut > a.to+1e-6 && cut <= b.from+1e-6 }) ||
+				tracksSeenApart(all, a.source, b.source, a.to-within, b.from+within) {
+				continue
+			}
+			best, nearest = i, distance
+		}
+		if best >= 0 {
+			runs[best].continued, runs[j].id = true, runs[best].id
+		}
+		open = append(open, j)
+	}
+	for _, sample := range joined {
+		for oi := range sample.Objects {
+			sample.Objects[oi].TrackID = runs[sample.Objects[oi].TrackID].id
+		}
+	}
+	return joined, nil
+}
+
+// tracksSeenApart tells whether one sample between from and to, both included, shows two tracks at places that hardly
+// overlap.
+func tracksSeenApart(samples []detectSample, a, b int, from, to float64) bool {
+	const minIoU = 0.1
+	first, _ := slices.BinarySearchFunc(samples, from, func(sample detectSample, at float64) int { return cmp.Compare(sample.At, at) })
+	count, _ := slices.BinarySearchFunc(samples[first:], to, func(sample detectSample, at float64) int {
+		if sample.At <= at {
+			return -1
+		}
+		return 1
+	})
+	return a != b && slices.ContainsFunc(samples[first:first+count], func(sample detectSample) bool {
+		ai := slices.IndexFunc(sample.Objects, func(o detection) bool { return o.TrackID == a })
+		bi := slices.IndexFunc(sample.Objects, func(o detection) bool { return o.TrackID == b })
+		return ai >= 0 && bi >= 0 &&
+			boxIoU(sample.Objects[ai].Box, sample.Objects[bi].Box) < minIoU
+	})
+}
+
 const matteTrackConfidenceGateRule = "A box is used when it meets the gate, or when its track met the gate on the immediately preceding sample. A gap over 1.5 sample intervals resets that evidence."
 
 func validMatteTrackConfidenceGate(detectConfidence, gate float64, hasMatte bool) bool {
@@ -620,16 +745,21 @@ type trackCandidate struct {
 	object int
 	iou    float64
 	dist   float64
+	lastAt float64
 }
 
 func assignDetectionTracks(samples []detectSample, every float64) []detectionTrack {
-	return assignDetectionTracksWithin(samples, detectionTrackGap(every))
+	return assignDetectionTracksWithin(samples, detectionTrackGap(every), false)
 }
 
-// assignDetectionTracksWithin continues a track across at most maxGap seconds without a detection.
-func assignDetectionTracksWithin(samples []detectSample, maxGap float64) []detectionTrack {
+// assignDetectionTracksWithin continues a track across at most maxGap seconds without a detection. Two rules
+// hold only for closeFrames, a few frames apart. The track seen last takes a box first: a face that crosses the frame
+// fast otherwise goes to an older track that ended where the face now is, and the mask stays behind. A track never
+// takes a box more than twice or less than half the size of its last one: that is another subject.
+func assignDetectionTracksWithin(samples []detectSample, maxGap float64, closeFrames bool) []detectionTrack {
 	const minIoU = 0.02
 	const maxCenterDistance = 1.5
+	const maxCloseSizeRatio = 2
 	active := make(map[int]*trackMatch)
 	allTracks := make(map[int]*trackMatch)
 	nextID := 1
@@ -648,17 +778,20 @@ func assignDetectionTracksWithin(samples []detectSample, maxGap float64) []detec
 		for _, id := range ids {
 			track := active[id]
 			for oi, object := range sample.Objects {
-				if object.ClassID != track.classID {
+				if object.ClassID != track.classID || closeFrames && boxSizeRatio(track.lastBox, object.Box) > maxCloseSizeRatio {
 					continue
 				}
 				iou := boxIoU(track.lastBox, object.Box)
 				distance := boxCenterDistance(track.lastBox, object.Box)
 				if iou >= minIoU || distance <= maxCenterDistance {
-					candidates = append(candidates, trackCandidate{track: id, object: oi, iou: iou, dist: distance})
+					candidates = append(candidates, trackCandidate{track: id, object: oi, iou: iou, dist: distance, lastAt: track.lastAt})
 				}
 			}
 		}
 		slices.SortFunc(candidates, func(a, b trackCandidate) int {
+			if closeFrames && a.lastAt != b.lastAt {
+				return cmp.Compare(b.lastAt, a.lastAt)
+			}
 			if a.iou != b.iou {
 				return cmp.Compare(b.iou, a.iou)
 			}
@@ -724,6 +857,12 @@ func boxCenterDistance(a, b [4]float64) float64 {
 	ax, ay := (a[0]+a[2])/2, (a[1]+a[3])/2
 	bx, by := (b[0]+b[2])/2, (b[1]+b[3])/2
 	return math.Hypot(ax-bx, ay-by) / max(math.Hypot(a[2]-a[0], a[3]-a[1]), math.Hypot(b[2]-b[0], b[3]-b[1]))
+}
+
+// boxSizeRatio is the longer diagonal over the shorter one.
+func boxSizeRatio(a, b [4]float64) float64 {
+	sizeA, sizeB := math.Hypot(a[2]-a[0], a[3]-a[1]), math.Hypot(b[2]-b[0], b[3]-b[1])
+	return max(sizeA, sizeB) / min(sizeA, sizeB)
 }
 
 func validDetectOptions(from, to, every, minDuration, confidence float64, format string) bool {
@@ -1054,10 +1193,10 @@ class Pass:
 own = Pass(core.read_model(model_path))
 
 # The model's own input shrinks a whole frame so far that a small face is only a few pixels and is missed. An ssd7
-# model also reads the frame at a larger input that keeps the frame's shape. That pass keeps only small boxes: the
-# model's own input finds the large ones, and a large box from the enlarged pass is usually not a face.
+# model also reads the frame at a larger input that keeps the frame's shape. That pass keeps no large boxes: the
+# model's own input finds those, and a large box from the enlarged pass is usually not a face.
 LARGE_SIDE = 1024
-SMALL_BOX = 64  # pixels of the larger input
+SMALL_BOX = 96  # pixels of the larger input
 large = {}
 
 def large_pass(frame_width, frame_height):
