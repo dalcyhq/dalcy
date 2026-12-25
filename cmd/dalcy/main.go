@@ -56,7 +56,7 @@ var commands = []command{
 	{"init", "dalcy init [--force] [--size WxH] [-o FILE] [dir [file...]] [--json]"},
 	{"captions", "dalcy captions [--model FILE] [--language CODE] [-o FILE] [-p project] [--json]\n" +
 		"dalcy captions import [-o FILE] [-p project] [--json] <file.srt|file.vtt>"},
-	{"edit", "dalcy edit plan --base REVISION --ops FILE [-p project] [--json]\n" +
+	{"edit", "dalcy edit plan --base REVISION --ops FILE [--replace] [-p project] [--json]\n" +
 		"dalcy edit apply --plan ID [-p project] [--json]"},
 	{"export", "dalcy export otio [-o FILE] [--force] [-p project] [--plan ID] [--json]"},
 	{"guide", "dalcy guide [--list] [topic...]"},
@@ -157,6 +157,8 @@ type app struct {
 	// base, ops and plan are edit's --base, --ops and --plan; plan also selects the candidate that check, graph,
 	// render, still, sheet and scope read.
 	base, ops, plan string
+	// replace is edit plan's --replace.
+	replace bool
 	// planRevision is the revision the candidate of plan must have when it is loaded.
 	planRevision string
 	// list is guide's --list.
@@ -365,6 +367,7 @@ func (a *app) newFlags(command string) *flag.FlagSet {
 	case "edit":
 		fs.StringVar(&a.base, "base", "", "revision the ops apply to")
 		fs.StringVar(&a.ops, "ops", "", "JSON file of ops")
+		fs.BoolVar(&a.replace, "replace", false, "let a layer.add take the place of the layer with its id")
 	case "check":
 		fs.StringVar(&a.checkDir, "dir", "", "folder the project belongs to, for a project file kept elsewhere; default the project file's folder")
 		fs.BoolVar(&a.draft, "draft", false, "check the scaled picture used by a browser-compatible draft render")

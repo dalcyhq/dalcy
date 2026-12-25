@@ -137,7 +137,7 @@ func (a *app) editPlan(ctx context.Context) int {
 
 func (a *app) publishPlan(ctx context.Context, src []byte, add []project.Op, level *levelResult) int {
 	base := project.Revision(src)
-	candidate, err := project.AppendOps(src, add)
+	candidate, at, err := project.PlanOps(src, add, a.replace)
 	if err != nil {
 		return a.fail(exitProject, "project_file", err)
 	}
@@ -176,7 +176,7 @@ func (a *app) publishPlan(ctx context.Context, src []byte, add []project.Op, lev
 		ds[i].File = a.shownFile
 	}
 	res := planResult{Level: level, Plan: id, Base: base, Candidate: rev, Frames: tl.Frames(), Diagnostics: ds}
-	res.Steps = planSteps(tl, len(tl.Steps)-len(add))
+	res.Steps = planSteps(tl, at)
 	if a.json {
 		return a.emit(res)
 	}
@@ -271,10 +271,10 @@ func replaceFile(path string, data []byte) error {
 	return os.Rename(tmp.Name(), path)
 }
 
-// planSteps describes the ops of tl from index first on.
-func planSteps(tl *project.Timeline, first int) []planStep {
+// planSteps describes the ops of tl at the given indexes.
+func planSteps(tl *project.Timeline, at []int) []planStep {
 	steps := []planStep{}
-	for i := first; i < len(tl.Steps); i++ {
+	for _, i := range at {
 		s := tl.Steps[i]
 		step := planStep{Index: i, Op: "range.cut", From: s.From, To: s.To,
 			FramesBefore: tl.FramesAfter(i), FramesAfter: tl.FramesAfter(i + 1)}

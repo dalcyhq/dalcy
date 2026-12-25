@@ -171,7 +171,11 @@ func (a *app) check(ctx context.Context) int {
 	if a.json {
 		res := checkResult{Copy: copied, Project: a.project, FPS: tl.FPS, Width: tl.Width, Height: tl.Height, Frames: tl.Frames(), Diagnostics: ds}
 		res.Revision = tl.Revision
-		res.Steps = planSteps(tl, 0)
+		all := make([]int, len(tl.Steps))
+		for i := range all {
+			all[i] = i
+		}
+		res.Steps = planSteps(tl, all)
 		for i, t := range tl.Tracks {
 			for _, c := range t.Clips {
 				var volume float64
