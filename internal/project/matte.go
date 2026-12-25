@@ -38,10 +38,42 @@ type Matte struct {
 	// a Source, Retime is the clip's own.
 	Retime *Retime `json:",omitempty"`
 	From   int     `json:",omitempty"`
-	// Source is the frame of the clip's media file that frame 0 of the matte belongs to, or nil for a matte that starts
-	// with the clip. Skip is then how many frames of the matte lie before the clip's first one.
-	Source *int `json:",omitempty"`
-	Skip   int  `json:",omitempty"`
+	// Source places the matte on the clip's media file, or is nil for a matte that starts with the clip. In is then the
+	// clip's first source frame.
+	Source *MatteSource `json:",omitempty"`
+	In     int          `json:",omitempty"`
+}
+
+// MatteSource gives each frame of a matte its time in the clip's media file, in the file's own time base, so that `fps`
+// keeps and drops the frames of both alike. Frame N has the timestamp round((N+First)*Mul/Div + Offset), in ticks of
+// TickNum/TickDen seconds.
+type MatteSource struct {
+	// First is the frame of the media file, at its own rate, that frame 0 of the matte is. It is 0, and Offset gives the
+	// place, when the two files differ in rate or the media file has no constant one.
+	First            int
+	Mul, Div         int64
+	Offset           float64
+	TickNum, TickDen int64
+}
+
+// matteSource places a matte whose frame 0 is at seconds in the media file.
+func matteSource(media, matte *ffmpeg.VideoStream, seconds float64) *MatteSource {
+	s := &MatteSource{TickNum: media.TickNum, TickDen: media.TickDen}
+	if s.TickNum <= 0 || s.TickDen <= 0 {
+		s.TickNum, s.TickDen = 1, 1000000
+	}
+	rate := media
+	if matte.RateNum > 0 && matte.RateDen > 0 && (!media.ConstantRate || media.RateNum <= 0 || media.RateDen <= 0 ||
+		math.Abs(media.FrameRate()/matte.FrameRate()-1) > 1e-4) {
+		rate = matte
+	}
+	s.Mul, s.Div = int64(rate.RateDen)*s.TickDen, int64(rate.RateNum)*s.TickNum
+	if rate == media {
+		s.First = int(math.Round(seconds * media.FrameRate())) // the nearest frame, as a start can lie between two
+	} else {
+		s.Offset = seconds * float64(s.TickDen) / float64(s.TickNum)
+	}
+	return s
 }
 
 // ClipFrame is the clip frame at which a layer with a retimed matte starts: the first one that shows source frame From
@@ -91,6 +123,7 @@ func (r *resolver) matte(tl *Timeline, p fieldPath, raw any, pc *PlacedClip, len
 		}
 		m.From = at
 	}
+	source, start := 0, 0.0 // the time of the matte's frame 0 in the clip's file, in frames and in seconds
 	if v, set := fields["source"]; set {
 		text, _ := v.(string)
 		switch {
@@ -106,12 +139,15 @@ func (r *resolver) matte(tl *Timeline, p fieldPath, raw any, pc *PlacedClip, len
 		if !ok {
 			return nil, false
 		}
-		m.Source, m.Skip, m.Retime = &at, pc.In-at, pc.Retime
+		t, _ := ParseTime(text) // r.frame has read it
+		source = at
+		start, _ = t.Seconds(tl.FPS)
+		m.Source, m.In, m.Retime = &MatteSource{}, pc.In, pc.Retime
 		need = pc.Out - pc.In
 		if rt := pc.Retime; rt != nil {
 			_, need = rt.SourceFrames(0, length)
 		}
-		need += m.Skip
+		need += pc.In - source
 	} else if m.Retime == nil {
 		m.From = 0
 	} else {
@@ -171,14 +207,18 @@ func (r *resolver) matte(tl *Timeline, p fieldPath, raw any, pc *PlacedClip, len
 		return nil, false
 	}
 	rng, packed, frames, why := matteFormat(v, tl.FPS)
+	if m.Source != nil && why == "" {
+		m.Source = matteSource(pc.Info.Video, v, start)
+		frames = max(frames, int(math.Round((start+v.Seconds())*float64(tl.FPS)))-source)
+	}
 	switch {
 	case why != "":
 		r.d.errorf(CodeMediaFile, p.child("file"), "matte file %s %s", file, why)
 		return nil, false
-	case m.Source != nil && (m.Skip < 0 || frames < need):
+	case m.Source != nil && (pc.In < source || frames < need):
 		r.d.errorf(CodeRange, p.child("file"), "matte file %s has the source frames %d to %d of %s at %d fps, and the clip shows %d to %d; "+
 			"take `in` and `out` within the matte, or make a matte of the range %s to %s and set `source` to its start",
-			file, *m.Source, *m.Source+frames, pc.Media, tl.FPS, pc.In, *m.Source+need, frameSeconds(pc.In, tl.FPS), frameSeconds(*m.Source+need, tl.FPS))
+			file, source, source+frames, pc.Media, tl.FPS, pc.In, source+need, frameSeconds(pc.In, tl.FPS), frameSeconds(source+need, tl.FPS))
 		return nil, false
 	case frames < need:
 		if pc != nil {

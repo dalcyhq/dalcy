@@ -895,7 +895,9 @@ rate.
 
 `source` on a clip's matte is the time in the clip's media file that frame 0 of the matte belongs to. The matte is then played by
 the clip's own `Retime` from the clip's `In`, so each picture has the matte frame of the source frame it shows, after a trim, a
-split, a constant speed or a speed ramp. The resolver refuses a clip that shows a source frame outside the file, a clip that is not
+split, a constant speed or a speed ramp. The program's rate can differ from the source's: `fps` then drops or repeats source
+frames, chosen by their timestamps. So before `fps`, `setpts` numbers the matte's frames as frames of the media file, in that file's
+time base, and `fps` drops the same ones from both. A matte of another rate than its source is placed by time. The resolver refuses a clip that shows a source frame outside the file, a clip that is not
 media, and `smooth`, whose added pictures lie between two source frames. `dalcy detect` reports the value as `matte_source`. dalcy
 cannot tell where a matte without `source` was made, so that one keeps starting with the clip. A layer's matte has `speed` and
 `from` instead.

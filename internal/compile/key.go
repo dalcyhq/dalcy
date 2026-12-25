@@ -2,6 +2,7 @@ package compile
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 
 	"github.com/dalcyhq/dalcy/internal/project"
@@ -47,10 +48,10 @@ func GarbageFilter(tl *project.Timeline, m *project.Mask, first int) string {
 
 // matteSource opens the matte file of m as an input of its own and writes the chain that makes its frames for the clip
 // frames [first, first+frames): the file is read from its first frame, so a cut or a part of a chunked render shows the
-// frames the whole render has. A matte with a speed is played as retimeHead plays a clip of that speed, and one that belongs
-// to source frames starts at the clip's first of them. The luma is
-// expanded from the range it is coded in to full range, so black is 0 and white 255, and inverted if m is. The result is
-// on pad name, in gray, at the file's own size; the caller scales it to a picture.
+// frames the whole render has. A matte with a speed is played as retimeHead plays a clip of that speed. One that belongs to
+// source frames first gets their times, so the program's rate keeps the same source frames of the matte and of the picture.
+// The luma is expanded from the range it is coded in to full range, so black is 0 and white 255, and inverted if m is. The
+// result is on pad name, in gray, at the file's own size; the caller scales it to a picture.
 func (g *graph) matteSource(m *project.Mask, name string, first, frames int) {
 	g.inputs = append(g.inputs, input{matte: m.Matte.File})
 	// The luma plane is taken as it is coded, so no converter changes its range; a limited-range file is then expanded
@@ -65,11 +66,18 @@ func (g *graph) matteSource(m *project.Mask, name string, first, frames int) {
 	if m.Invert {
 		luma += ",negate"
 	}
-	head := fmt.Sprintf("setpts=PTS-STARTPTS,fps=%d,trim=start_frame=%d:end_frame=%d,setpts=PTS-STARTPTS,",
-		g.tl.FPS, m.Matte.Skip+first, m.Matte.Skip+first+frames)
+	grid := frameGrid(g.tl.FPS)
+	if src := m.Matte.Source; src != nil {
+		// The first tpad gives the last frame an end that fps can see. fps starts at time 0 of the media file, as the
+		// picture's does, and the second tpad holds the last frame where the file ends a part of a frame early.
+		grid = fmt.Sprintf("tpad=stop_mode=clone:stop=1,settb=%d/%d,setpts='round((N+%d)*%d/%d+%s)',fps=%d:start_time=0,"+
+			"tpad=stop_mode=clone:stop=-1,", src.TickNum, src.TickDen, src.First, src.Mul, src.Div,
+			strconv.FormatFloat(src.Offset, 'f', -1, 64), g.tl.FPS)
+	}
+	head := fmt.Sprintf("%strim=start_frame=%d:end_frame=%d,setpts=PTS-STARTPTS,", grid, m.Matte.In+first, m.Matte.In+first+frames)
 	if m.Matte.Retime != nil {
 		at := m.Matte.ClipFrame() + first
-		head = retimeFrames(m.Matte.Retime, m.Matte.Skip-m.Matte.From, at, at+frames, g.tl.FPS)
+		head = retimeFrames(m.Matte.Retime, grid, m.Matte.In-m.Matte.From, at, at+frames, g.tl.FPS)
 	}
 	g.chain("[%d:v:0]%ssetsar=1,%s[%s]", len(g.inputs)-1, head, luma, name)
 }
